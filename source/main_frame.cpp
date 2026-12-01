@@ -1,5 +1,6 @@
 #include "main_frame.hpp"
 #include "cola.hpp"
+#include "memoria_page.hpp"
 #include "forwarder.hpp"
 #include "instalar_app.hpp"
 
@@ -452,6 +453,14 @@ MainFrame::MainFrame() : TabFrame()
                 }
             }
         }
+        {
+            // La memoria para sysmodules (5.1.1): lo del sistema, lo agregado y lo libre.
+            const memoria::Estado mem = memoria::leer();
+            if (mem.ok && mem.total) {
+                datos.memTotal = mem.total;
+                memoria::repartir(mem, datos.memSistema, datos.memAgregados);
+            }
+        }
         datos.hayNextendo = conNextendo;
         datos.nextendoFunciona = conNextendo && NextendoTab::working(nxlinks, nextendoActivo);
         /* Nextendo activo solo en la otra NAND: lo que «falla» es de aquella, esta
@@ -498,6 +507,9 @@ MainFrame::MainFrame() : TabFrame()
         const nlohmann::ordered_json links = nxlinks;
         auto ir = [this, tag, donar, copia, conBacan, packNuevo, appNueva, clavePack, llavesEstado, firmwareConsola, esErista, wbVersion, wbUrl, links](InicioTab::Destino d) {
             switch (d) {
+                case InicioTab::Destino::Memoria:
+                    brls::PopupFrame::open("menus/memoria/titulo"_i18n, new MemoriaPage(), "menus/memoria/sub"_i18n, "");
+                    return;
                 case InicioTab::Destino::Estado: {
                     // Rediseno: protecciones, Cliente OQB y apoyo (los datos de la consola ya estan en Inicio).
                     brls::Application::pushView(new EstadoFrame(donar, copia));

@@ -27,6 +27,9 @@ namespace memoria {
     };
 
     Estado leer();
+
+    // Lo que ocupan los sysmodules agregados (de la SD) y lo del sistema (el resto de lo usado).
+    void repartir(const Estado& e, uint64_t& sistema, uint64_t& agregados);
 }
 
 class MemoriaPage : public brls::AppletFrame

@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdint>
 
 #include <borealis.hpp>
 #include <functional>
@@ -12,7 +13,7 @@
 class InicioTab : public brls::View
 {
 public:
-    enum class Destino { Packs, App, Apps, Trucos, Partidas, Nextendo, Estado, Llaves, Warmboot };
+    enum class Destino { Packs, App, Apps, Trucos, Partidas, Nextendo, Estado, Llaves, Warmboot, Memoria };
 
     struct Datos {
         std::string ams, firmware, pack, packFecha, arranque, libre;
@@ -38,6 +39,8 @@ public:
         std::string fwAviso;
         bool fwAvisoGrave = false;       // la consola ya esta en ese firmware
         bool fwAvisoWarmboot = false;    // Mariko y el catalogo trae el warmboot: la franja se elige y A lo instala
+        // Memoria del área del sistema (5.1.1): lo del sistema, lo agregado (sysmodules de la SD) y lo libre, en bytes.
+        uint64_t memTotal = 0, memSistema = 0, memAgregados = 0;
     };
 
     InicioTab(Datos datos, std::function<void(Destino)> ir);

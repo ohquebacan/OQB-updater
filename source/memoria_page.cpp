@@ -107,11 +107,100 @@ namespace memoria {
     }
 }
 
+namespace memoria {
+    void repartir(const Estado& e, uint64_t& sistema, uint64_t& agregados)
+    {
+        agregados = 0;
+        for (const auto& p : e.procesos)
+            if (p.agregado) agregados += p.usado;
+        sistema = e.usado > agregados ? e.usado - agregados : 0;
+    }
+}
+
 namespace {
     std::string mb(uint64_t b)
     {
         return b >= 1024 * 1024 ? fmt::format("{:.1f} MB", b / (1024.0 * 1024.0)) : fmt::format("{} KB", (b + 1023) / 1024);
     }
+
+    /* La barra grande de arriba: sistema (gris), agregados (verde) y libre, con
+       su leyenda. Lo del sistema depende del firmware y de Atmosphère; lo que
+       importa para agregar sysmodules es lo libre. */
+    class BarraMemoria : public brls::View
+    {
+    public:
+        BarraMemoria(uint64_t total, uint64_t sistema, uint64_t agregados) : total(total), sistema(sistema), agregados(agregados)
+        {
+            this->setHeight(250);
+        }
+        void layout(NVGcontext*, brls::Style*, brls::FontStash*) override {}
+        void draw(NVGcontext* vg, int x, int y, unsigned width, unsigned height, brls::Style* style, brls::FrameContext* ctx) override
+        {
+            const uint64_t libre = total > sistema + agregados ? total - sistema - agregados : 0;
+            const double mbLibre = libre / (1024.0 * 1024.0);
+            const NVGcolor cLibre = this->a(mbLibre < 8 ? oqb::rojoTexto() : mbLibre < 16 ? oqb::doradoTexto() : oqb::verdeTexto());
+            const float px = x + 10.0f, w = width - 20.0f;
+            float py = y + 10.0f;
+            nvgFontFaceId(vg, ctx->fontStash->regular);
+
+            nvgFontSize(vg, 26.0f);
+            nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
+            nvgFillColor(vg, cLibre);
+            nvgBeginPath(vg);
+            nvgText(vg, px, py, fmt::format("menus/memoria/libres"_i18n, mb(libre)).c_str(), nullptr);
+            py += 44.0f;
+
+            // La barra.
+            const float bh = 22.0f, t = (float)total;
+            const float ws = w * (sistema / t), wa = w * (agregados / t);
+            nvgBeginPath(vg);
+            nvgRoundedRect(vg, px, py, w, bh, 8.0f);
+            nvgFillColor(vg, this->a(oqb::velo(30)));
+            nvgFill(vg);
+            nvgSave(vg);
+            nvgIntersectScissor(vg, px, py, ws + wa, bh);
+            nvgBeginPath(vg);
+            nvgRoundedRect(vg, px, py, w, bh, 8.0f);
+            nvgFillColor(vg, this->a(oqb::acentoFuerte()));
+            nvgFill(vg);
+            nvgRestore(vg);
+            nvgSave(vg);
+            nvgIntersectScissor(vg, px, py, ws, bh);
+            nvgBeginPath(vg);
+            nvgRoundedRect(vg, px, py, w, bh, 8.0f);
+            nvgFillColor(vg, this->a(oqb::grisTexto()));
+            nvgFill(vg);
+            nvgRestore(vg);
+            py += bh + 18.0f;
+
+            // La leyenda: un punto de color, el nombre y el tamaño.
+            const struct { NVGcolor c; std::string texto; } filas[] = {
+                {oqb::grisTexto(), fmt::format("menus/memoria/ley_sistema"_i18n, mb(sistema))},
+                {oqb::acentoFuerte(), fmt::format("menus/memoria/ley_agregados"_i18n, mb(agregados))},
+                {oqb::velo(60), fmt::format("menus/memoria/ley_libre"_i18n, mb(libre), mb(total))},
+            };
+            nvgFontSize(vg, 18.0f);
+            for (const auto& f : filas) {
+                nvgBeginPath(vg);
+                nvgCircle(vg, px + 8.0f, py + 10.0f, 7.0f);
+                nvgFillColor(vg, this->a(f.c));
+                nvgFill(vg);
+                nvgFillColor(vg, this->a(ctx->theme->textColor));
+                nvgBeginPath(vg);
+                nvgText(vg, px + 26.0f, py, f.texto.c_str(), nullptr);
+                py += 28.0f;
+            }
+            py += 6.0f;
+            nvgFontSize(vg, 16.0f);
+            nvgFillColor(vg, this->a(ctx->theme->descriptionColor));
+            nvgTextLineHeight(vg, 1.3f);
+            nvgBeginPath(vg);
+            nvgTextBox(vg, px, py, w, "menus/memoria/explica"_i18n.c_str(), nullptr);
+        }
+
+    private:
+        uint64_t total, sistema, agregados;
+    };
 }
 
 MemoriaPage::MemoriaPage() : brls::AppletFrame(true, true)
@@ -120,29 +209,44 @@ MemoriaPage::MemoriaPage() : brls::AppletFrame(true, true)
     const memoria::Estado e = memoria::leer();
 
     if (e.ok && e.total) {
-        const int pct = static_cast<int>(e.usado * 100 / e.total);
-        std::string texto = fmt::format("menus/memoria/resumen"_i18n, mb(e.usado), mb(e.total), pct, mb(e.total - e.usado));
-        texto += pct >= 95 ? "menus/memoria/llena"_i18n : pct >= 85 ? "menus/memoria/casi"_i18n : "menus/memoria/bien"_i18n;
-        brls::Label* resumen = new brls::Label(brls::LabelStyle::DESCRIPTION, texto, true);
-        lista->addView(resumen);
+        uint64_t sistema = 0, agregados = 0;
+        memoria::repartir(e, sistema, agregados);
+        lista->addView(new BarraMemoria(e.total, sistema, agregados));
     }
     else
         lista->addView(new brls::Label(brls::LabelStyle::DESCRIPTION, "menus/memoria/no_se_pudo"_i18n, true));
 
-    // Primero los sysmodules de la SD (los que se pueden apagar), después los del sistema.
-    for (int grupo = 0; grupo < 2; ++grupo) {
-        bool cabecera = false;
-        for (const auto& p : e.procesos) {
-            if (p.agregado != (grupo == 0)) continue;
-            if (!cabecera) {
-                lista->addView(new brls::Header(grupo == 0 ? "menus/memoria/agregados"_i18n : "menus/memoria/sistema"_i18n));
-                cabecera = true;
-            }
+    // Los agregados, uno por uno (los que se pueden apagar).
+    lista->addView(new brls::Header("menus/memoria/agregados"_i18n));
+    int nAgregados = 0;
+    for (const auto& p : e.procesos) {
+        if (!p.agregado) continue;
+        brls::ListItem* item = new brls::ListItem(p.nombre, "", fmt::format("{:016X}", p.programa));
+        item->setValue(p.usado ? mb(p.usado) : "—");
+        lista->addView(item);
+        ++nAgregados;
+    }
+    if (!nAgregados) lista->addView(new brls::Label(brls::LabelStyle::DESCRIPTION, "menus/memoria/sin_agregados"_i18n, true));
+
+    // Los del sistema, en una línea que abre la lista completa.
+    std::vector<memoria::Proceso> delSistema;
+    for (const auto& p : e.procesos)
+        if (!p.agregado) delSistema.push_back(p);
+    lista->addView(new brls::Header("menus/memoria/sistema"_i18n));
+    brls::ListItem* ver = new brls::ListItem(fmt::format("menus/memoria/ver_sistema"_i18n, delSistema.size()), "", "menus/memoria/ver_sistema_sub"_i18n);
+    ver->getClickEvent()->subscribe([delSistema](brls::View*) {
+        brls::List* l = new brls::List();
+        for (const auto& p : delSistema) {
             brls::ListItem* item = new brls::ListItem(p.nombre, "", fmt::format("{:016X}", p.programa));
             item->setValue(p.usado ? mb(p.usado) : "—");
-            lista->addView(item);
+            l->addView(item);
         }
-    }
+        brls::AppletFrame* frame = new brls::AppletFrame(true, true);
+        frame->setContentView(l);
+        brls::PopupFrame::open("menus/memoria/sistema"_i18n, frame, "", "");
+    });
+    lista->addView(ver);
+
     this->setTitle("menus/memoria/titulo"_i18n);
     this->setContentView(lista);
 }

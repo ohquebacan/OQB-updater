@@ -1083,6 +1083,15 @@
         "err_otro": "El servicio respondió algo inesperado (código {}). Prueba en unos minutos o manda el archivo a mano."
     },
     "memoria": {
+        "inicio": "Sysmodules: {} MB libres",
+        "libres": "{} libres para sysmodules",
+        "ley_sistema": "Sistema de la consola: {}",
+        "ley_agregados": "Agregados (pack, Nexus, apps): {}",
+        "ley_libre": "Libre: {} (de {} en total)",
+        "explica": "La consola reserva esta memoria para sus propios servicios y los sysmodules. La parte gris es del sistema: depende del firmware y de Atmosphère, y no la llena el pack. Lo que importa es lo libre: si se acaba, el próximo sysmodule no arranca y la consola puede quedarse en negro al encender.",
+        "sin_agregados": "No hay sysmodules agregados corriendo.",
+        "ver_sistema": "Ver los {} servicios del sistema",
+        "ver_sistema_sub": "Los de la consola: no se pueden apagar",
         "titulo": "Memoria del sistema",
         "sub": "Cuánto ocupan los sysmodules: si se llena, la consola puede no arrancar",
         "resumen": "Memoria del sistema: {} de {} ({} %). Quedan {} libres.",

@@ -1083,6 +1083,15 @@
     "err_otro": "O serviço respondeu algo inesperado (código {}). Tente em alguns minutos ou envie o arquivo manualmente."
   },
   "memoria": {
+      "inicio": "Sysmodules: {} MB livres",
+      "libres": "{} livres para sysmodules",
+      "ley_sistema": "Sistema do console: {}",
+      "ley_agregados": "Adicionados (pack, Nexus, apps): {}",
+      "ley_libre": "Livre: {} (de {} no total)",
+      "explica": "O console reserva esta memória para os próprios serviços e os sysmodules. A parte cinza é do sistema: depende do firmware e do Atmosphère, e não é o pack que a ocupa. O que importa é o livre: se acabar, o próximo sysmodule não inicia e o console pode ficar em preto ao ligar.",
+      "sin_agregados": "Não há sysmodules adicionados rodando.",
+      "ver_sistema": "Ver os {} serviços do sistema",
+      "ver_sistema_sub": "Os do console: não podem ser desligados",
       "titulo": "Memória do sistema",
       "sub": "Quanto ocupam os sysmodules: se encher, o console pode não iniciar",
       "resumen": "Memória do sistema: {} de {} ({} %). Restam {} livres.",

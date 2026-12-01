@@ -50,6 +50,7 @@ InicioTab::InicioTab(Datos d, std::function<void(Destino)> irA) : datos(std::mov
     if (this->datos.partidas >= 0) this->tarjetas.push_back({Destino::Partidas, 3, col++});
     if (this->datos.hayNextendo) this->tarjetas.push_back({Destino::Nextendo, 3, col++});
     this->tarjetas.push_back({Destino::Estado, 4, 0});
+    if (this->datos.memTotal) this->tarjetas.push_back({Destino::Memoria, 4, 1});
 
     this->registerAction("", brls::Key::DUP, [this] { return this->mover(-1, 0); }, true);
     this->registerAction("", brls::Key::DDOWN, [this] { return this->mover(1, 0); }, true);
@@ -374,10 +375,54 @@ void InicioTab::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
         py += th + 16.0f;
     }
 
-    // Estado y protección: una linea, a un boton de distancia.
+    // Estado y protección (y al lado, la memoria para sysmodules): una linea, a un boton de distancia.
+    const bool conMemoria = this->datos.memTotal > 0;
+    const float gapFila = 14.0f, anchoEstado = conMemoria ? (ancho - gapFila) * 0.5f : ancho;
+    for (int i = 0; i < (int)this->tarjetas.size(); ++i) {
+        if (this->tarjetas[i].destino != Destino::Memoria) continue;
+        const float bh = 54.0f, mx = px + anchoEstado + gapFila, mw = ancho - anchoEstado - gapFila;
+        const uint64_t libre = this->datos.memTotal > this->datos.memSistema + this->datos.memAgregados
+                                   ? this->datos.memTotal - this->datos.memSistema - this->datos.memAgregados : 0;
+        const double mbLibre = libre / (1024.0 * 1024.0);
+        const NVGcolor c = this->a(mbLibre < 8 ? oqb::rojoTexto() : mbLibre < 16 ? oqb::doradoTexto() : oqb::verdeTexto());
+        nvgBeginPath(vg);
+        nvgRoundedRect(vg, mx, py, mw, bh, 14.0f);
+        nvgFillColor(vg, tarjeta);
+        nvgFill(vg);
+        marcoFoco(i, mx, py, mw, bh, 14.0f);
+        nvgFontFaceId(vg, regular);
+        nvgFontSize(vg, 16.0f);
+        nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
+        nvgFillColor(vg, c);
+        nvgBeginPath(vg);
+        nvgText(vg, mx + 18.0f, py + 9.0f, fmt::format("menus/memoria/inicio"_i18n, (int)(mbLibre + 0.5)).c_str(), nullptr);
+        // La barra: sistema (gris), agregados (verde) y libre (vacío).
+        const float bx = mx + 18.0f, by = py + 34.0f, bw = mw - 36.0f, bhh = 8.0f;
+        const float t = (float)this->datos.memTotal;
+        const float fs = this->datos.memSistema / t, fa = this->datos.memAgregados / t;
+        nvgBeginPath(vg);
+        nvgRoundedRect(vg, bx, by, bw, bhh, 4.0f);
+        nvgFillColor(vg, this->a(oqb::velo(30)));
+        nvgFill(vg);
+        nvgSave(vg);
+        nvgIntersectScissor(vg, bx, by, bw * (fs + fa), bhh);
+        nvgBeginPath(vg);
+        nvgRoundedRect(vg, bx, by, bw, bhh, 4.0f);
+        nvgFillColor(vg, this->a(oqb::acentoFuerte()));
+        nvgFill(vg);
+        nvgRestore(vg);
+        nvgSave(vg);
+        nvgIntersectScissor(vg, bx, by, bw * fs, bhh);
+        nvgBeginPath(vg);
+        nvgRoundedRect(vg, bx, by, bw, bhh, 4.0f);
+        nvgFillColor(vg, this->a(oqb::grisTexto()));
+        nvgFill(vg);
+        nvgRestore(vg);
+    }
     for (int i = 0; i < (int)this->tarjetas.size(); ++i) {
         if (this->tarjetas[i].destino != Destino::Estado) continue;
         const float bh = 54.0f;
+        const float ancho = anchoEstado;  // la mitad, con la memoria al lado
         const NVGcolor violeta = oqb::oscuro() ? nvgRGB(187, 168, 255) : nvgRGB(75, 50, 168);   // el tono de Nextendo en Estado
         const NVGcolor c = this->a(this->datos.proteccionFalla ? oqb::rojoTexto()
                                    : this->datos.avisos ? oqb::doradoTexto()
@@ -398,7 +443,7 @@ void InicioTab::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
         nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
         nvgFillColor(vg, c);
         nvgBeginPath(vg);
-        nvgText(vg, px + 54.0f, py + bh / 2, linea.c_str(), nullptr);
+        nvgText(vg, px + 54.0f, py + bh / 2, cortar(vg, linea, ancho - 54.0f - 130.0f).c_str(), nullptr);
         nvgTextAlign(vg, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
         nvgFillColor(vg, tenue);
         nvgBeginPath(vg);

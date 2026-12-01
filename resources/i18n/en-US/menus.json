@@ -1062,6 +1062,15 @@
         "err_otro": "The service answered something unexpected (code {}). Try again in a few minutes or send the file by hand."
     },
     "memoria": {
+        "inicio": "Sysmodules: {} MB free",
+        "libres": "{} free for sysmodules",
+        "ley_sistema": "Console system: {}",
+        "ley_agregados": "Added (pack, Nexus, apps): {}",
+        "ley_libre": "Free: {} (of {} in total)",
+        "explica": "The console sets this memory aside for its own services and the sysmodules. The grey part is the system's: it depends on the firmware and Atmosphère, and the pack doesn't fill it. What matters is the free part: if it runs out, the next sysmodule won't start and the console may stay black at boot.",
+        "sin_agregados": "No added sysmodules are running.",
+        "ver_sistema": "See the {} system services",
+        "ver_sistema_sub": "The console's own: they can't be turned off",
         "titulo": "System memory",
         "sub": "How much the sysmodules use: if it fills up, the console may not boot",
         "resumen": "System memory: {} of {} ({} %). {} free.",
