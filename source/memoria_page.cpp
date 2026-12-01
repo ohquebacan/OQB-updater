@@ -162,7 +162,12 @@ namespace {
         /* Enfocable y sin marco: la pantalla abre aquí arriba, y con arriba se
            vuelve; si no, la lista bajaba al primer módulo y esto quedaba cortado. */
         brls::View* getDefaultFocus() override { return this; }
-        void onFocusGained() override { this->focused = true; }
+        // Sin el marco de foco, pero avisando a la lista para que se desplace hasta aquí.
+        void onFocusGained() override
+        {
+            this->focused = true;
+            if (this->hasParent()) this->getParent()->onChildFocusGained(this);
+        }
         void onFocusLost() override { this->focused = false; }
         void draw(NVGcontext* vg, int x, int y, unsigned width, unsigned height, brls::Style* style, brls::FrameContext* ctx) override
         {
