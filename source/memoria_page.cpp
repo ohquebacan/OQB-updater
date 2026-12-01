@@ -124,13 +124,14 @@ namespace {
         uint64_t programa;
         const char* clave;  // menus/memoria/m_<clave>
         int origen;
+        const char* nombre;  // si el sysmodule no trae toolbox.json
     };
     const Conocido CONOCIDOS[] = {
-        {0x420000000007E51A, "ovlloader", 0}, {0x420000000000000B, "syspatch", 0}, {0x00FF0000636C6BFF, "sysclk", 0},
-        {0x010000000000BD00, "missioncontrol", 0}, {0x0100000000000352, "emuiibo", 0},
-        {0x4200000000010690, "greeny", 1}, {0x0100000000057331, "nxmcp", 1}, {0x0000000000534C56, "saltynx", 1},
-        {0x690000000000000D, "syscon", 1}, {0x00FF0000A53BB665, "sysdvr", 1}, {0x0100000000000F12, "fizeau", 1},
-        {0x4200000000000010, "ldnmitm", 2}, {0x420000000000000E, "ftpd", 2}
+        {0x420000000007E51A, "ovlloader", 0, "nx-ovlloader"}, {0x420000000000000B, "syspatch", 0, "sys-patch"}, {0x00FF0000636C6BFF, "sysclk", 0, "sys-clk"},
+        {0x010000000000BD00, "missioncontrol", 0, "MissionControl"}, {0x0100000000000352, "emuiibo", 0, "emuiibo"},
+        {0x4200000000010690, "greeny", 1, "Greeny"}, {0x0100000000057331, "nxmcp", 1, "NX-MCP"}, {0x0000000000534C56, "saltynx", 1, "SaltyNX"},
+        {0x690000000000000D, "syscon", 1, "sys-con"}, {0x00FF0000A53BB665, "sysdvr", 1, "SysDVR"}, {0x0100000000000F12, "fizeau", 1, "Fizeau"},
+        {0x4200000000000010, "ldnmitm", 2, "ldn_mitm"}, {0x420000000000000E, "ftpd", 2, "sys-ftpd"}
     };
     const Conocido* conocido(uint64_t programa)
     {
@@ -251,6 +252,8 @@ MemoriaPage::MemoriaPage() : brls::AppletFrame(true, true)
         if (!p.agregado) continue;
         // Qué hace y de dónde viene; si no lo conocemos, se dice.
         const Conocido* c = conocido(p.programa);
+        // Sin toolbox.json el nombre es el número del título: si lo conocemos, el suyo.
+        const std::string nombre = c && p.nombre == fmt::format("{:016X}", p.programa) ? std::string(c->nombre) : p.nombre;
         std::string sub;
         if (c) {
             const char* origen = c->origen == 0 ? "menus/memoria/origen_pack" : c->origen == 1 ? "menus/memoria/origen_tienda" : "menus/memoria/origen_conocido";
@@ -258,7 +261,7 @@ MemoriaPage::MemoriaPage() : brls::AppletFrame(true, true)
         }
         else
             sub = "menus/memoria/origen_desconocido"_i18n;
-        brls::ListItem* item = new brls::ListItem(p.nombre, "", sub);
+        brls::ListItem* item = new brls::ListItem(nombre, "", sub);
         item->setValue(p.usado ? mb(p.usado) : "—");
         lista->addView(item);
         ++nAgregados;
