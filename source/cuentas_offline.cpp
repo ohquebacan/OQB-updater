@@ -158,7 +158,25 @@ namespace cuentasOffline {
 
     }  // namespace
 
-    Resultado vincular()
+    namespace {
+        // Lo leído al mostrar la pregunta (como linkalho, que lee los perfiles al abrir).
+        std::vector<Perfil> gPerfiles;
+        Resultado gLectura;
+        bool gLeido = false;
+
+        void guardarLectura(const Resultado& r, const std::vector<Perfil>& p)
+        {
+            gLectura = r;
+            gPerfiles = p;
+            gLeido = true;
+        }
+    }  // namespace
+
+    /* Lee los perfiles y su vinculación (con el servicio de cuentas vivo). Se
+       llama al mostrar la pregunta, como linkalho, que los lee al abrir: si se
+       consultaba justo antes de detener cuentas, nim o npns quedaban esperando
+       y abortaban con 2011-0301 a los pocos segundos (30-nov-2026). */
+    void leer()
     {
         Resultado r;
 
@@ -172,7 +190,7 @@ namespace cuentasOffline {
         log << fmt::format("acc:su={:X}\n", rc) << std::flush;
         if (R_FAILED(rc)) {
             r.error = true;
-            return r;
+            { guardarLectura(r, aVincular); return; }
         }
         AccountUid uids[ACC_USER_LIST_SIZE] = {};
         s32 cuantos = 0;
@@ -207,6 +225,17 @@ namespace cuentasOffline {
             r.error = true;
         serviceClose(&acc);
         log.flush();
+        guardarLectura(r, aVincular);
+    }
+
+    Resultado vincular()
+    {
+        if (!gLeido) leer();
+        gLeido = false;
+        Resultado r = gLectura;
+        std::vector<Perfil> aVincular = gPerfiles;
+        auto& log = registro();
+        Result rc = 0;
         if (r.error || aVincular.empty()) return r;
 
         const std::string lengua = idioma(), zona = zonaHoraria();
@@ -215,6 +244,13 @@ namespace cuentasOffline {
         actividad::paso("Deteniendo el servicio de cuentas");
         r.reiniciar = true;
         if (R_SUCCEEDED(pmshellInitialize())) {
+            /* Primero los que tienen una sesión abierta con cuentas: en el firmware 23,
+               si se apaga cuentas con ellos vivos, se cierran con 2011-0301 (nim,
+               npns y friends; pasaba igual con linkalho, 1-dic-2026). Se reinicia
+               al terminar, así que vuelven solos. */
+            pmshellTerminateProgram(0x010000000000002F);  // npns
+            pmshellTerminateProgram(0x010000000000000E);  // friends
+            pmshellTerminateProgram(0x0100000000000025);  // nim
             pmshellTerminateProgram(0x010000000000000C);  // BCAT
             pmshellTerminateProgram(0x010000000000001E);  // cuentas
             pmshellTerminateProgram(0x010000000000003E);  // OLSC

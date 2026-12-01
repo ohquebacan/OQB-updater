@@ -116,6 +116,18 @@ namespace {
 }
 
 namespace {
+    // Reinicio como linkalho: al payload en Erista, spsm en Mariko.
+    bool reiniciarYa(bool erista)
+    {
+        if (erista) {
+            util::rebootToPayload(RCM_PAYLOAD_PATH);
+            return false;
+        }
+        if (!util::prepareMarikoPayload()) return false;
+        util::shutDown(true);
+        return false;
+    }
+
     /* La página final de la limpieza: si se vincularon las cuentas, el botón
        reinicia (los servicios de cuentas quedaron detenidos). Mismo reinicio
        que al actualizar Atmosphère. */
@@ -127,15 +139,7 @@ namespace {
         {
             this->button->getClickEvent()->subscribe([reiniciar, erista](brls::View*) {
                 if (!*reiniciar) return;
-                if (erista) {
-                    util::rebootToPayload(RCM_PAYLOAD_PATH);
-                    return;
-                }
-                if (!util::prepareMarikoPayload()) {
-                    util::showDialogBoxInfo("menus/errors/mariko_payload_failed"_i18n);
-                    return;
-                }
-                util::shutDown(true);
+                if (!reiniciarYa(erista) && !erista) util::showDialogBoxInfo("menus/errors/mariko_payload_failed"_i18n);
             });
         }
         void draw(NVGcontext* vg, int x, int y, unsigned width, unsigned height, brls::Style* style, brls::FrameContext* ctx) override
@@ -351,6 +355,7 @@ ToolsTab::ToolsTab(const std::string& tag, const nlohmann::ordered_json& payload
                     if (r.juegosMal || r.partidasMal || r.cambio) t += "menus/tools/limpiar_emunand_fallos"_i18n;
                     *mensaje = t;
                 }
+                cuentasOffline::leer();  // antes de la pregunta, como linkalho
                 ProgressEvent::instance().setStep(ProgressEvent::instance().getMax());
             }));
             /* Al terminar: vincular las cuentas sin conexión (linkalho), para que
@@ -665,6 +670,7 @@ ToolsTab::ToolsTab(const std::string& tag, const nlohmann::ordered_json& payload
     // Vincular las cuentas sin conexión también por separado, sin limpiar nada.
     brls::ListItem* cuentasItem = new brls::ListItem("menus/tools/cuentas_offline"_i18n, "", "menus/tools/cuentas_offline_sub"_i18n);
     cuentasItem->getClickEvent()->subscribe([erista](brls::View*) {
+        cuentasOffline::leer();  // antes de la pregunta, como linkalho
         brls::StagedAppletFrame* frame = new brls::StagedAppletFrame();
         frame->setTitle("menus/tools/cuentas_offline"_i18n);
         frame->addStage(new ConfirmPage(frame, "menus/tools/cuentas_offline_pregunta"_i18n));

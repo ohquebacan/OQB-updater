@@ -189,20 +189,25 @@ namespace limpiarEmunand {
                     break;
                 }
                 actividad::detalle(fmt::format("{:016X}", s.application_id));
-                FsSaveDataExtraData extra{};
-                Result rc = fsReadSaveDataFileSystemExtraDataBySaveDataSpaceId(&extra, sizeof(extra), FsSaveDataSpaceId_User, s.save_data_id);
-                if (R_SUCCEEDED(rc)) {
-                    const auto& a = extra.attr;
-                    // Que sea exactamente la misma partida que se mostró.
-                    if (a.application_id != s.application_id || a.system_save_data_id || a.save_data_type != s.save_data_type ||
-                        a.uid.uid[0] != s.uid.uid[0] || a.uid.uid[1] != s.uid.uid[1] || a.save_data_rank != s.save_data_rank ||
-                        a.save_data_index != s.save_data_index)
-                        rc = MAKERESULT(Module_Libnx, LibnxError_BadInput);
-                    else
-                        rc = fsDeleteSaveDataFileSystemBySaveDataSpaceId(FsSaveDataSpaceId_User, s.save_data_id);
+                /* Por sus datos (juego, usuario, tipo, rango e índice), como JKSV:
+                   así se borra exactamente la partida que se mostró. Por número
+                   (BySaveDataSpaceId) el 30-nov-2026 las 20 partidas de una
+                   emuNAND dieron 2002-1002 («no se encontró») y quedaron todas.
+                   Si por datos falla, se prueba igual por número. */
+                const FsSaveDataAttribute attr = {.application_id = s.application_id,
+                                                  .uid = s.uid,
+                                                  .system_save_data_id = 0,
+                                                  .save_data_type = s.save_data_type,
+                                                  .save_data_rank = s.save_data_rank,
+                                                  .save_data_index = s.save_data_index};
+                Result rc = fsDeleteSaveDataFileSystemBySaveDataAttribute(FsSaveDataSpaceId_User, &attr);
+                Result rcNumero = 0;
+                if (R_FAILED(rc)) {
+                    rcNumero = fsDeleteSaveDataFileSystemBySaveDataSpaceId(FsSaveDataSpaceId_User, s.save_data_id);
+                    if (R_SUCCEEDED(rcNumero)) rc = 0;
                 }
                 R_SUCCEEDED(rc) ? ++r.partidas : ++r.partidasMal;
-                if (log) log << fmt::format("partida {} juego {} {:X}\n", hex(s.save_data_id), hex(s.application_id), rc);
+                if (log) log << fmt::format("partida {} juego {} datos={:X} numero={:X}\n", hex(s.save_data_id), hex(s.application_id), rc, rcNumero);
             }
         }
 

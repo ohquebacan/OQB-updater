@@ -25,5 +25,8 @@ namespace cuentasOffline {
         bool reiniciar = false;  // se detuvieron los servicios de cuentas: hay que reiniciar
     };
 
+    // Lee los perfiles con el servicio de cuentas vivo (al mostrar la pregunta, como linkalho).
+    void leer();
+    // Detiene los servicios y escribe la vinculación (lee antes si no se leyó).
     Resultado vincular();
 }
