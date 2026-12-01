@@ -515,6 +515,8 @@ BacanShopTab::BacanShopTab(const nlohmann::ordered_json& nxlinks, const std::vec
         if (conTrucos)
             agregarTrucos(this);
         agregarPartidas(this, nxlinks, !conTrucos);
+        // Las sugeridas también sin la tienda: en una consola nueva no salía nada debajo (1-dic-2026).
+        agregarSugerencias(this, nxlinks);
         return;
     }
 

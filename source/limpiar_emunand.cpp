@@ -101,10 +101,14 @@ namespace limpiarEmunand {
                     p.identidad.push_back("nexus:" + hex(id));
                     continue;
                 }
-                p.juegos.push_back(id);
                 bool instalado = false;
-                if (R_SUCCEEDED(nsIsAnyApplicationEntityInstalled(id, &instalado)) && instalado) ++p.conArchivos;
-                else instalado = false;
+                if (R_FAILED(nsIsAnyApplicationEntityInstalled(id, &instalado))) instalado = false;
+                /* Un acceso directo que funciona (el de OQB Updater, los de las apps)
+                   se queda: solo se quitan los rotos que vienen de la sysNAND. Antes
+                   «Todos los juegos» intentaba borrar hasta el de esta app (1-dic-2026). */
+                if ((id >> 56) == 0x05 && instalado) continue;
+                p.juegos.push_back(id);
+                if (instalado) ++p.conArchivos;
                 p.conContenido.push_back(instalado);
                 s32 n = 0;
                 if (R_FAILED(nsCountApplicationContentMeta(id, &n))) n = 0;  // sin contenido: solo queda el registro
