@@ -1082,6 +1082,17 @@
     "err_archivo": "Não foi possível montar o arquivo. Provavelmente o SD está cheio ou protegido contra gravação.",
     "err_otro": "O serviço respondeu algo inesperado (código {}). Tente em alguns minutos ou envie o arquivo manualmente."
   },
+  "memoria": {
+      "titulo": "Memória do sistema",
+      "sub": "Quanto ocupam os sysmodules: se encher, o console pode não iniciar",
+      "resumen": "Memória do sistema: {} de {} ({} %). Restam {} livres.",
+      "bien": "\n\nHá espaço de sobra para os módulos.",
+      "casi": "\n\nResta pouco: antes de adicionar outro sysmodule, desligue algum que não usa.",
+      "llena": "\n\nQuase cheia: provavelmente o próximo sysmodule não vai iniciar e o console fica em preto. Desligue algum dos adicionados.",
+      "no_se_pudo": "Não foi possível ler a memória do sistema. Provavelmente o app não tem permissão nesta inicialização: abra-o pelo atalho do HOME.",
+      "agregados": "Sysmodules adicionados (podem ser desligados)",
+      "sistema": "Serviços do sistema"
+  },
   "cola": {
       "fallo": "Não foi possível instalar {}.\n\n{}\n\nO que chegou a baixar ficou marcado: instale de novo para terminar.",
       "acceso_listo": "Atalho de {} criado",

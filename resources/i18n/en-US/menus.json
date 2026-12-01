@@ -1061,6 +1061,17 @@
         "err_archivo": "The file could not be created. The SD is probably full or write-protected.",
         "err_otro": "The service answered something unexpected (code {}). Try again in a few minutes or send the file by hand."
     },
+    "memoria": {
+        "titulo": "System memory",
+        "sub": "How much the sysmodules use: if it fills up, the console may not boot",
+        "resumen": "System memory: {} of {} ({} %). {} free.",
+        "bien": "\n\nThere's plenty of room for modules.",
+        "casi": "\n\nIt's getting low: before adding another sysmodule, turn off one you don't use.",
+        "llena": "\n\nAlmost full: most likely the next sysmodule won't start and the console will stay black. Turn off one of the added ones.",
+        "no_se_pudo": "Couldn't read the system memory. Most likely the app has no permission in this launch: open it from its HOME shortcut.",
+        "agregados": "Added sysmodules (can be turned off)",
+        "sistema": "System services"
+    },
     "cola": {
         "fallo": "{} could not be installed.\n\n{}\n\nWhat was already downloaded is marked: install it again to finish.",
         "acceso_listo": "Shortcut for {} created",

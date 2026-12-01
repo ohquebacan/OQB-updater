@@ -1082,6 +1082,17 @@
         "err_archivo": "No se pudo armar el archivo. Probablemente la SD está llena o protegida contra escritura.",
         "err_otro": "El servicio respondió algo inesperado (código {}). Prueba en unos minutos o manda el archivo a mano."
     },
+    "memoria": {
+        "titulo": "Memoria del sistema",
+        "sub": "Cuánto ocupan los sysmodules: si se llena, la consola puede no arrancar",
+        "resumen": "Memoria del sistema: {} de {} ({} %). Quedan {} libres.",
+        "bien": "\n\nHay espacio de sobra para los módulos.",
+        "casi": "\n\nQueda poca: antes de agregar otro sysmodule, conviene apagar alguno que no uses.",
+        "llena": "\n\nCasi llena: lo más probable es que el próximo sysmodule no arranque y la consola se quede en negro. Apaga alguno de los agregados.",
+        "no_se_pudo": "No se pudo leer la memoria del sistema. Probablemente la app no tiene permiso en este arranque: ábrela desde su acceso directo del HOME.",
+        "agregados": "Sysmodules agregados (se pueden apagar)",
+        "sistema": "Servicios del sistema"
+    },
     "cola": {
         "fallo": "{} no se pudo instalar.\n\n{}\n\nLo que alcanzó a bajar quedó marcado: vuelve a instalarlo para terminar.",
         "acceso_listo": "Acceso directo de {} creado",

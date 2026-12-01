@@ -27,6 +27,7 @@
 #include "home_rotos.hpp"
 #include "limpiar_emunand.hpp"
 #include "cuentas_offline.hpp"
+#include "memoria_page.hpp"
 #include "dialogue_page.hpp"
 #include "version_inicio.hpp"
 #include "net_page.hpp"
@@ -693,6 +694,12 @@ ToolsTab::ToolsTab(const std::string& tag, const nlohmann::ordered_json& payload
     siVisible(juegos, "cuentasoffline", cuentasItem);
     siVisible(juegos, "versioninicio", versionItem);
 
+    // Cuánta memoria del sistema ocupan los sysmodules (5.1.1).
+    brls::ListItem* memoriaItem = new brls::ListItem("menus/memoria/titulo"_i18n, "", "menus/memoria/sub"_i18n);
+    memoriaItem->getClickEvent()->subscribe([](brls::View*) {
+        brls::PopupFrame::open("menus/memoria/titulo"_i18n, new MemoriaPage(), "menus/memoria/sub"_i18n, "");
+    });
+    siVisible(consola, "memoria", memoriaItem);
     siVisible(consola, "protection", protectionCheck);
     if (erista) siVisible(consola, "rebootpayload", rebootPayload);
     siVisible(consola, "jccolor", JCcolor);
