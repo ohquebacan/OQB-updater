@@ -1062,6 +1062,8 @@
         "err_otro": "The service answered something unexpected (code {}). Try again in a few minutes or send the file by hand."
     },
     "memoria": {
+        "m_horizonoc": "Full overclock: CPU, GPU and memory",
+        "origen_oc": "From the OQB OC pack or the store",
         "m_ovlloader": "Loads the overlays (Ultrahand/Tesla) on L+down+R3",
         "m_syspatch": "Signature patches: lets installed games and apps open",
         "m_sysclk": "Changes the console's speed (sys-clk / overclock)",

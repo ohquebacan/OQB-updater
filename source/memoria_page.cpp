@@ -3,6 +3,7 @@
 #include <switch.h>
 
 #include <algorithm>
+#include <filesystem>
 #include <fstream>
 #include <map>
 
@@ -253,9 +254,18 @@ MemoriaPage::MemoriaPage() : brls::AppletFrame(true, true)
         // Qué hace y de dónde viene; si no lo conocemos, se dice.
         const Conocido* c = conocido(p.programa);
         // Sin toolbox.json el nombre es el número del título: si lo conocemos, el suyo.
-        const std::string nombre = c && p.nombre == fmt::format("{:016X}", p.programa) ? std::string(c->nombre) : p.nombre;
+        std::string nombre = c && p.nombre == fmt::format("{:016X}", p.programa) ? std::string(c->nombre) : p.nombre;
         std::string sub;
-        if (c) {
+        /* Horizon-OC usa el mismo número que sys-clk (es un derivado): se distingue
+           por su loader hoc.kip o su carpeta de ajustes. */
+        std::error_code ec;
+        const bool horizon = p.programa == 0x00FF0000636C6BFF &&
+                             (std::filesystem::exists("/atmosphere/kips/hoc.kip", ec) || std::filesystem::exists("/config/horizon-oc", ec));
+        if (horizon) {
+            nombre = "Horizon-OC";
+            sub = "menus/memoria/m_horizonoc"_i18n + "  ·  " + "menus/memoria/origen_oc"_i18n;
+        }
+        else if (c) {
             const char* origen = c->origen == 0 ? "menus/memoria/origen_pack" : c->origen == 1 ? "menus/memoria/origen_tienda" : "menus/memoria/origen_conocido";
             sub = i18n::getStr(std::string("menus/memoria/m_") + c->clave) + "  ·  " + i18n::getStr(origen);
         }

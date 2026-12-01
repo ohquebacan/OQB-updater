@@ -1083,6 +1083,8 @@
     "err_otro": "O serviço respondeu algo inesperado (código {}). Tente em alguns minutos ou envie o arquivo manualmente."
   },
   "memoria": {
+      "m_horizonoc": "Overclock completo: CPU, GPU e memória",
+      "origen_oc": "Do pack OQB OC ou da loja",
       "m_ovlloader": "Carrega os overlays (Ultrahand/Tesla) do L+baixo+R3",
       "m_syspatch": "Patches de assinatura: deixa abrir jogos e apps instalados",
       "m_sysclk": "Muda a velocidade do console (sys-clk / overclock)",
