@@ -118,6 +118,29 @@ namespace memoria {
 }
 
 namespace {
+    /* Los sysmodules que conocemos: qué hacen y de dónde vienen. 0 del pack OQB,
+       1 de la tienda (catálogo de OQB Updater), 2 conocido pero instalado aparte. */
+    struct Conocido {
+        uint64_t programa;
+        const char* clave;  // menus/memoria/m_<clave>
+        int origen;
+    };
+    const Conocido CONOCIDOS[] = {
+        {0x420000000007E51A, "ovlloader", 0}, {0x420000000000000B, "syspatch", 0}, {0x00FF0000636C6BFF, "sysclk", 0},
+        {0x010000000000BD00, "missioncontrol", 0}, {0x0100000000000352, "emuiibo", 0},
+        {0x4200000000010690, "greeny", 1}, {0x0100000000057331, "nxmcp", 1}, {0x0000000000534C56, "saltynx", 1},
+        {0x690000000000000D, "syscon", 1}, {0x00FF0000A53BB665, "sysdvr", 1}, {0x0100000000000F12, "fizeau", 1},
+        {0x4200000000000010, "ldnmitm", 2}, {0x420000000000000E, "ftpd", 2}
+    };
+    const Conocido* conocido(uint64_t programa)
+    {
+        for (const auto& c : CONOCIDOS)
+            if (c.programa == programa) return &c;
+        return nullptr;
+    }
+}
+
+namespace {
     std::string mb(uint64_t b)
     {
         return b >= 1024 * 1024 ? fmt::format("{:.1f} MB", b / (1024.0 * 1024.0)) : fmt::format("{} KB", (b + 1023) / 1024);
@@ -131,9 +154,14 @@ namespace {
     public:
         BarraMemoria(uint64_t total, uint64_t sistema, uint64_t agregados) : total(total), sistema(sistema), agregados(agregados)
         {
-            this->setHeight(250);
+            this->setHeight(300);
         }
         void layout(NVGcontext*, brls::Style*, brls::FontStash*) override {}
+        /* Enfocable y sin marco: la pantalla abre aquí arriba, y con arriba se
+           vuelve; si no, la lista bajaba al primer módulo y esto quedaba cortado. */
+        brls::View* getDefaultFocus() override { return this; }
+        void onFocusGained() override { this->focused = true; }
+        void onFocusLost() override { this->focused = false; }
         void draw(NVGcontext* vg, int x, int y, unsigned width, unsigned height, brls::Style* style, brls::FrameContext* ctx) override
         {
             const uint64_t libre = total > sistema + agregados ? total - sistema - agregados : 0;
@@ -221,7 +249,16 @@ MemoriaPage::MemoriaPage() : brls::AppletFrame(true, true)
     int nAgregados = 0;
     for (const auto& p : e.procesos) {
         if (!p.agregado) continue;
-        brls::ListItem* item = new brls::ListItem(p.nombre, "", fmt::format("{:016X}", p.programa));
+        // Qué hace y de dónde viene; si no lo conocemos, se dice.
+        const Conocido* c = conocido(p.programa);
+        std::string sub;
+        if (c) {
+            const char* origen = c->origen == 0 ? "menus/memoria/origen_pack" : c->origen == 1 ? "menus/memoria/origen_tienda" : "menus/memoria/origen_conocido";
+            sub = i18n::getStr(std::string("menus/memoria/m_") + c->clave) + "  ·  " + i18n::getStr(origen);
+        }
+        else
+            sub = "menus/memoria/origen_desconocido"_i18n;
+        brls::ListItem* item = new brls::ListItem(p.nombre, "", sub);
         item->setValue(p.usado ? mb(p.usado) : "—");
         lista->addView(item);
         ++nAgregados;
