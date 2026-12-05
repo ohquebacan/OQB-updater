@@ -894,16 +894,15 @@ namespace ports {
                 if (nspInstaller::isNspUrl(url)) {
                     // Un NSP: se baja entero y se instala con el instalador de Apps.
                     const std::string destino = "/config/aio-switch-updater/download.nsp";
-                    const long c = download::downloadFile(url, destino, OFF);
+                    // En partes de menos de 4 GB: en una SD FAT32 no cabe un archivo mas grande.
+                    const long c = nspInstaller::bajarEnPartes(url, destino);
                     ProgressEvent::instance().setStatusCode(c == 200 ? 0 : c);
                     if (c == 200 && !ProgressEvent::instance().getInterupt()) {
                         actividad::paso("menus/common/instalando_nsp"_i18n);
-                        if (R_FAILED(nspInstaller::installAndDelete(destino))) ProgressEvent::instance().setStatusCode(500);
+                        if (R_FAILED(nspInstaller::installAndDelete(destino))) ProgressEvent::instance().setStatusCode(STATUS_EXTRACT_FAILED);
                     }
-                    else {
-                        std::error_code ec;
-                        std::filesystem::remove(destino, ec);
-                    }
+                    // Lo que quede (fallo o cancelado) no se deja ocupando la SD.
+                    nspInstaller::borrarPartes(destino);
                     if (ProgressEvent::instance().getStatusCode() <= 399 && !ProgressEvent::instance().getInterupt()) {
                         appUpdates::recordInstalled(url, fecha);
                         marcarPendiente(url, false);

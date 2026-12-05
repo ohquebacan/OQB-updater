@@ -15,6 +15,8 @@
 #include <string>
 #include <vector>
 
+#include "constants.hpp"
+#include "download.hpp"
 #include "progress_event.hpp"
 #include "forwarder/ns_ex.hpp"
 
@@ -76,13 +78,64 @@ std::string contentId(const NcmContentId& id) {
     return out;
 }
 
-bool readPfs0(FILE* file, std::vector<PfsEntry>& entries, u64& dataOffset) {
+/* El NSP puede venir en partes de menos de 4 GB (NSP.00, NSP.01...): en una SD
+   FAT32 un archivo no pasa de 4 GB y los ports NSP pesan mas. Se lee como uno. */
+struct Fuente {
+    std::vector<FILE*> partes;
+    std::vector<u64> tam;
+    ~Fuente() { for (FILE* f : partes) std::fclose(f); }
+    bool abrir(const std::string& path) {
+        std::error_code ec;
+        std::vector<std::string> rutas;
+        if (std::filesystem::is_regular_file(path, ec)) rutas.push_back(path);
+        else for (int i = 0; i < 100; ++i) {
+            char suf[8];
+            std::snprintf(suf, sizeof(suf), ".%02d", i);
+            if (!std::filesystem::is_regular_file(path + suf, ec)) break;
+            rutas.push_back(path + suf);
+        }
+        for (const auto& r : rutas) {
+            FILE* f = std::fopen(r.c_str(), "rb");
+            if (!f) return false;
+            this->partes.push_back(f);
+            this->tam.push_back(std::filesystem::file_size(r, ec));
+        }
+        return !this->partes.empty();
+    }
+    bool leer(u64 offset, void* buffer, size_t size) {
+        u8* out = static_cast<u8*>(buffer);
+        size_t k = 0;
+        while (k < this->partes.size() && offset >= this->tam[k]) offset -= this->tam[k++];
+        while (size > 0) {
+            if (k >= this->partes.size()) return false;
+            const size_t n = static_cast<size_t>(std::min<u64>(size, this->tam[k] - offset));
+            if (std::fseek(this->partes[k], static_cast<long>(offset), SEEK_SET) != 0 || std::fread(out, 1, n, this->partes[k]) != n) return false;
+            out += n; size -= n; offset = 0; ++k;
+        }
+        return true;
+    }
+};
+
+std::vector<std::string> partesDe(const std::string& path) {
+    std::vector<std::string> v;
+    std::error_code ec;
+    if (std::filesystem::exists(path, ec)) v.push_back(path);
+    for (int i = 0; i < 100; ++i) {
+        char suf[8];
+        std::snprintf(suf, sizeof(suf), ".%02d", i);
+        if (!std::filesystem::exists(path + suf, ec)) break;
+        v.push_back(path + suf);
+    }
+    return v;
+}
+
+bool readPfs0(Fuente* file, std::vector<PfsEntry>& entries, u64& dataOffset) {
     Pfs0Header header{};
-    if (std::fread(&header, sizeof(header), 1, file) != 1 || header.magic != 0x30534650 || !header.count || header.count > 1024) return false;
+    if (!file->leer(0, &header, sizeof(header)) || header.magic != 0x30534650 || !header.count || header.count > 1024) return false;
     std::vector<Pfs0Entry> raw(header.count);
     std::vector<char> strings(header.stringsSize + 1, 0);
-    if (std::fread(raw.data(), sizeof(Pfs0Entry), raw.size(), file) != raw.size()) return false;
-    if (header.stringsSize > 0x100000 || std::fread(strings.data(), 1, header.stringsSize, file) != header.stringsSize) return false;
+    if (!file->leer(sizeof(header), raw.data(), raw.size() * sizeof(Pfs0Entry))) return false;
+    if (header.stringsSize > 0x100000 || !file->leer(sizeof(header) + raw.size() * sizeof(Pfs0Entry), strings.data(), header.stringsSize)) return false;
     dataOffset = sizeof(header) + raw.size() * sizeof(Pfs0Entry) + header.stringsSize;
     for (const auto& item : raw) {
         if (item.nameOffset >= header.stringsSize) return false;
@@ -96,11 +149,9 @@ const PfsEntry* findEntry(const std::vector<PfsEntry>& entries, const std::strin
     return nullptr;
 }
 
-bool readAt(FILE* file, u64 offset, void* buffer, size_t size) {
-    return std::fseek(file, static_cast<long>(offset), SEEK_SET) == 0 && std::fread(buffer, 1, size, file) == size;
-}
+bool readAt(Fuente* file, u64 offset, void* buffer, size_t size) { return file->leer(offset, buffer, size); }
 
-bool saveEntry(FILE* source, const PfsEntry& entry, u64 dataOffset, const std::string& destination) {
+bool saveEntry(Fuente* source, const PfsEntry& entry, u64 dataOffset, const std::string& destination) {
     std::filesystem::create_directories(std::filesystem::path(destination).parent_path());
     std::unique_ptr<FILE, decltype(&std::fclose)> out(std::fopen(destination.c_str(), "wb"), std::fclose);
     if (!out) return false;
@@ -161,7 +212,7 @@ std::vector<u8> makeInstallMeta(const PackagedMeta& packaged, const NcmContentIn
     return out;
 }
 
-Result importTicket(FILE* file, const std::vector<PfsEntry>& entries, u64 dataOffset) {
+Result importTicket(Fuente* file, const std::vector<PfsEntry>& entries, u64 dataOffset) {
     const PfsEntry* tik = nullptr;
     for (const auto& entry : entries) if (endsWith(entry.name, ".tik")) { tik = &entry; break; }
     if (!tik) return 0;
@@ -258,8 +309,8 @@ Result installAndDelete(const std::string& path) {
     if (log) std::fprintf(log.get(), "NSP: %s\n", path.c_str());
 #define NSP_FALLA(texto, valor) do { rc = (valor); anotar(texto, rc); return rc; } while (0)
 #define NSP_FALLA_META(texto, valor) do { rc = (valor); ncmContentStorageDeletePlaceHolder(&storage, &metaPh); ncmContentStorageClose(&storage); anotar(texto, rc); return rc; } while (0)
-    std::unique_ptr<FILE, decltype(&std::fclose)> file(std::fopen(path.c_str(), "rb"), std::fclose);
-    if (!file) NSP_FALLA("abrir el NSP", 0xBAD0B04);
+    std::unique_ptr<Fuente> file = std::make_unique<Fuente>();
+    if (!file->abrir(path)) NSP_FALLA("abrir el NSP", 0xBAD0B04);
     std::vector<PfsEntry> entries;
     u64 dataOffset = 0;
     if (!readPfs0(file.get(), entries, dataOffset)) NSP_FALLA("leer la cabecera PFS0", 0xBAD0B05);
@@ -393,13 +444,46 @@ Result installAndDelete(const std::string& path) {
     ncmContentStorageClose(&storage);
     std::error_code ec;
     std::filesystem::remove_all(TempDir, ec);
+    file.reset();
     if (R_SUCCEEDED(rc)) {
-        std::filesystem::remove(path, ec);
+        for (const auto& r : partesDe(path)) std::filesystem::remove(r, ec);
         ProgressEvent::instance().setStep(100);
     }
     anotar("fin", rc);
     return rc;
 #undef NSP_FALLA
 #undef NSP_FALLA_META
+}
+
+long bajarEnPartes(const std::string& url, const std::string& path) {
+    for (const auto& r : partesDe(path)) { std::error_code ec; std::filesystem::remove(r, ec); }
+    constexpr u64 Parte = 0xF0000000ull;  // 3.75 GB: cabe en FAT32
+    FILE* out = nullptr;
+    int n = -1;
+    u64 enParte = Parte;
+    bool fallo = false;
+    const long codigo = download::enVivo(url, [&](const std::uint8_t* d, std::size_t t) {
+        while (t > 0) {
+            if (enParte >= Parte) {
+                if (out) std::fclose(out);
+                char suf[8];
+                std::snprintf(suf, sizeof(suf), ".%02d", ++n);
+                out = std::fopen((path + suf).c_str(), "wb");
+                if (!out) { fallo = true; return false; }
+                enParte = 0;
+            }
+            const size_t k = static_cast<size_t>(std::min<u64>(t, Parte - enParte));
+            if (std::fwrite(d, 1, k, out) != k) { fallo = true; return false; }
+            d += k; t -= k; enParte += k;
+        }
+        return true;
+    });
+    if (out) std::fclose(out);
+    if (fallo) return STATUS_EXTRACT_FAILED;
+    return codigo == 0 ? STATUS_DOWNLOAD_FAILED : codigo;
+}
+
+void borrarPartes(const std::string& path) {
+    for (const auto& r : partesDe(path)) { std::error_code ec; std::filesystem::remove(r, ec); }
 }
 }

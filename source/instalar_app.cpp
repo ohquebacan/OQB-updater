@@ -68,10 +68,11 @@ void agregarEtapasApp(brls::StagedAppletFrame* frame, const nlohmann::ordered_js
     }
     else if (nspInstaller::isNspUrl(url)) {
         const std::string destino = "/config/aio-switch-updater/download.nsp";
-        pasos.push_back({"menus/common/downloading"_i18n, [url, destino]() { download::downloadFile(url, destino, OFF); }});
+        pasos.push_back({"menus/common/downloading"_i18n, [url, destino]() { nspInstaller::bajarEnPartes(url, destino); }});
         pasos.push_back({"menus/common/instalando_nsp"_i18n, [url, destino, fecha]() {
             if (R_SUCCEEDED(nspInstaller::installAndDelete(destino)))
                 appUpdates::recordInstalled(url, fecha);
+            nspInstaller::borrarPartes(destino);
         }});
     }
     else {
