@@ -19,7 +19,9 @@
 #include "extract.hpp"
 #include "forwarder.hpp"
 #include "fs.hpp"
+#include "download.hpp"
 #include "list_download_tab.hpp"
+#include "nsp_installer.hpp"
 #include "oqb_theme.hpp"
 #include "progress_event.hpp"
 #include "utils.hpp"
@@ -232,11 +234,14 @@ namespace {
     std::vector<ports::Port> leerPorts(const nlohmann::ordered_json& nxlinks)
     {
         std::vector<ports::Port> out;
-        const auto sec = nxlinks.find("ports");
-        if (sec == nxlinks.end() || !sec->is_object()) return out;
         const std::set<std::string> pendientes = leerPendientes();
         util::LecturaSwitch lectura;  // /switch se lee una vez para todas las marcas
         const nlohmann::ordered_json registro = appUpdates::installed();
+        /* "ports_nsp" (5.2.1): ports que son un NSP; van aparte para que las
+           versiones anteriores, que no los saben instalar, no los vean. */
+        for (const char* clave : {"ports", "ports_nsp"}) {
+        const auto sec = nxlinks.find(clave);
+        if (sec == nxlinks.end() || !sec->is_object()) continue;
         for (const auto& [nombre, datos] : sec->items()) {
             if (!datos.is_object()) continue;
             ports::Port p;
@@ -297,6 +302,8 @@ namespace {
                    reemplaza el .nro del juego; el espanol y el ingles son los
                    mismos archivos): cuentan solo si esta app las instalo. */
                 if (!p.secciones.empty() && !(registro.is_object() && registro.contains(parte.url))) parte.instalada = false;
+                // Un NSP no deja archivos en la SD: cuenta si esta app lo instalo.
+                if (nspInstaller::isNspUrl(parte.url)) parte.instalada = !pendientes.count(parte.url) && registro.is_object() && registro.contains(parte.url);
                 if (const auto* e = versionDe(nxlinks, parte.url)) {
                     const auto f = e->find("fecha");
                     if (f != e->end() && f->is_string() && f->get<std::string>() > p.fecha) p.fecha = f->get<std::string>();
@@ -314,6 +321,7 @@ namespace {
                 p.partes.push_back(parte);
             }
             if (!p.partes.empty()) out.push_back(p);
+        }
         }
         return out;
     }
@@ -872,6 +880,25 @@ namespace ports {
             pasos.push_back({titulo, [url, fecha, nroPath, titulo, pisadas]() {
                 actividad::paso(titulo);
                 marcarPendiente(url, true);
+                if (nspInstaller::isNspUrl(url)) {
+                    // Un NSP: se baja entero y se instala con el instalador de Apps.
+                    const std::string destino = "/config/aio-switch-updater/download.nsp";
+                    const long c = download::downloadFile(url, destino, OFF);
+                    ProgressEvent::instance().setStatusCode(c == 200 ? 0 : c);
+                    if (c == 200 && !ProgressEvent::instance().getInterupt()) {
+                        actividad::paso("menus/common/instalando_nsp"_i18n);
+                        if (R_FAILED(nspInstaller::installAndDelete(destino))) ProgressEvent::instance().setStatusCode(500);
+                    }
+                    else {
+                        std::error_code ec;
+                        std::filesystem::remove(destino, ec);
+                    }
+                    if (ProgressEvent::instance().getStatusCode() <= 399 && !ProgressEvent::instance().getInterupt()) {
+                        appUpdates::recordInstalled(url, fecha);
+                        marcarPendiente(url, false);
+                    }
+                    return;
+                }
                 const zipvivo::Indice idx = zipvivo::leerIndice(url);
                 if (!idx.entradas.empty()) guardarLista(url, fecha, archivosDelIndice(idx));
                 if (idx.apto) {
@@ -917,7 +944,9 @@ namespace ports {
            instalar igual se revisa parte por parte). */
         long long necesita = 0;
         for (int i : aInstalar) {
-            const long long b = port.partes[i].descomprimido > 0 ? port.partes[i].descomprimido : port.partes[i].bytes;
+            long long b = port.partes[i].descomprimido > 0 ? port.partes[i].descomprimido : port.partes[i].bytes;
+            // Un NSP se baja entero y despues se instala: ocupa el doble mientras tanto.
+            if (nspInstaller::isNspUrl(port.partes[i].url)) b *= 2;
             if (b <= 0) {
                 necesita = 0;
                 break;
@@ -1004,7 +1033,7 @@ namespace ports {
             for (const auto& otro : todos) {
                 if (otro.nombre == port.nombre) continue;
                 for (const auto& pt : otro.partes) {
-                    if (!pt.instalada) continue;
+                    if (!pt.instalada || nspInstaller::isNspUrl(pt.url)) continue;
                     actividad::paso(fmt::format("menus/ports/revisando_comparte"_i18n, otro.nombre));
                     bool ok = true;
                     for (const auto& f : archivosDe(nxlinks, pt.url, ok)) deOtros.insert(minusculas(f));
@@ -1014,7 +1043,13 @@ namespace ports {
 
             std::set<std::string> archivos;
             int sinIndice = 0;
+            bool hayNsp = false;
             for (const auto& pt : port.partes) {
+                if (nspInstaller::isNspUrl(pt.url)) {
+                    hayNsp = true;
+                    progress.incrementStep(1);
+                    continue;
+                }
                 actividad::paso(fmt::format("menus/ports/leyendo_lista"_i18n, port.nombre));
                 bool ok = true;
                 for (const auto& f : archivosDe(nxlinks, pt.url, ok)) archivos.insert(f);
@@ -1066,7 +1101,7 @@ namespace ports {
                     appUpdates::forgetInstalled(pt.url);
                     marcarPendiente(pt.url, false);
                 }
-                *resultado = fmt::format("menus/ports/eliminado"_i18n, port.nombre);
+                *resultado = hayNsp ? fmt::format("menus/ports/eliminado_nsp"_i18n, port.nombre) : fmt::format("menus/ports/eliminado"_i18n, port.nombre);
             }
             else
                 *resultado = "menus/ports/eliminar_sin_red"_i18n;

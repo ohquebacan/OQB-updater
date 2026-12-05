@@ -22,7 +22,7 @@ DATA		:=	data
 INCLUDES	:=	include include/vendor /lib/borealis/library/include/borealis/extern/nlohmann
 APP_TITLE	:=	All in One OQB Updater
 APP_AUTHOR	:=	OHQUEBACAN
-APP_VERSION :=	5.2.0
+APP_VERSION :=	5.2.1
 TARGET		:=	$(notdir $(CURDIR))
 
 ROMFS				:=	resources

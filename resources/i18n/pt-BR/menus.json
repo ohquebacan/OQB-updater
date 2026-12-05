@@ -1168,6 +1168,7 @@
       "eliminando": "Excluindo",
       "eliminando_de": "Excluindo {}",
       "eliminado": "{} foi excluído.",
+      "eliminado_nsp": "{} não conta mais como instalado. Apague o jogo pelo HOME: Configurações do sistema › Gerenciamento de dados.",
       "eliminar_sin_red": "Não foi possível ler a lista de arquivos do port: provavelmente não há internet. Conecte-se e exclua de novo para terminar.",
     "menu": "Ports",
     "titulo": "PORTS",
