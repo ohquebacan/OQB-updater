@@ -252,6 +252,8 @@ namespace {
             if (fijo != datos.end() && fijo->is_number_integer() && fijo->get<int>() > 0) p.fijo = fijo->get<int>();
             const auto dest = datos.find("destacado");
             p.destacado = dest != datos.end() && dest->is_boolean() && dest->get<bool>();
+            const auto cred = datos.find("creditos");
+            if (cred != datos.end() && cred->is_string()) p.creditos = cred->get<std::string>();
             const auto partes = datos.find("partes");
             if (partes == datos.end() || !partes->is_array()) continue;
             /* Con "secciones" (4.8.0, ports propios): cada una con sus partes,
@@ -488,6 +490,15 @@ namespace {
             nvgBeginPath(vg);
             nvgText(vg, px, dy, (est == 1 ? "menus/ports/estado_si"_i18n : est == 2 ? "menus/ports/estado_medias"_i18n : "menus/ports/estado_no"_i18n).c_str(), nullptr);
             nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
+            // Quien hizo el port.
+            if (!this->port.creditos.empty()) {
+                const std::string c = fmt::format("menus/ports/creditos"_i18n, this->port.creditos);
+                nvgFontSize(vg, 14.0f);
+                nvgTextLineHeight(vg, 1.35f);
+                nvgFillColor(vg, tenue);
+                nvgBeginPath(vg);
+                nvgTextBox(vg, px, dy + 22.0f, lado, c.c_str(), nullptr);
+            }
 
             // A la derecha: nombre, explicacion, partes, espacio y boton.
             const float rx = px + lado + 40.0f, rw = x + width - m - rx;

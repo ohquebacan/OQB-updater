@@ -1169,6 +1169,7 @@
         "eliminando_de": "Eliminando {}",
         "eliminado": "{} quedó eliminado.",
         "eliminado_nsp": "{} ya no cuenta como instalado. El juego se borra desde el HOME: Configuración del sistema › Gestión de datos.",
+        "creditos": "Port de {}",
         "eliminar_sin_red": "No se pudo leer la lista de archivos del port: probablemente no hay internet. Lo que se alcanzó a borrar ya no está; conéctate y vuelve a eliminarlo para terminar.",
         "menu": "Ports",
         "titulo": "PORTS",

@@ -1148,6 +1148,7 @@
         "eliminando_de": "Deleting {}",
         "eliminado": "{} was deleted.",
         "eliminado_nsp": "{} no longer counts as installed. Delete the game from the HOME Menu: System Settings › Data Management.",
+        "creditos": "Port by {}",
         "eliminar_sin_red": "Couldn't read the port's file list: probably no internet. Connect and delete it again to finish.",
         "menu": "Ports",
         "titulo": "PORTS",

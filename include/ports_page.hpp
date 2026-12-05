@@ -41,6 +41,7 @@ namespace ports {
         std::string fecha;           // la subida mas nueva de sus partes (ISO 8601), para «Recientes»
         int fijo = 0;                // > 0: arriba en «Recientes», 1 primero (5.2.0)
         bool destacado = false;      // en el filtro «Destacados» (5.2.0)
+        std::string creditos;        // quien hizo el port (5.2.2), debajo de la portada
 
         long long total() const;
         // Del juego base (sin DLC ni actualizacion).
