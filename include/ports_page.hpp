@@ -1,11 +1,13 @@
 #pragma once
 
+#include <switch.h>
+
 #include <borealis.hpp>
 #include <json.hpp>
 #include <string>
 #include <vector>
 
-/* Pestana Ports (4.6.0): los ports del catalogo de alucardiio-yt como grilla
+/* Pestana Ports (4.6.0): los ports del catalogo como grilla
    de portadas, con chips (L/R) y buscador (X). Los que vienen en varias partes
    («X (PARTE 1)», «X (PARTE 2)») son un solo juego: el catalogo los agrupa en
    "ports" y aca se instalan todas sus partes juntas, una detras de otra
@@ -37,6 +39,8 @@ namespace ports {
         std::string nro;             // el .nro en la SD, si esta instalado (para el acceso directo)
         int imagen = -1;             // textura de la portada (-1 sin pedir, 0 sin icono)
         std::string fecha;           // la subida mas nueva de sus partes (ISO 8601), para «Recientes»
+        int fijo = 0;                // > 0: arriba en «Recientes», 1 primero (5.2.0)
+        bool destacado = false;      // en el filtro «Destacados» (5.2.0)
 
         long long total() const;
         // Del juego base (sin DLC ni actualizacion).
@@ -82,11 +86,28 @@ private:
     nlohmann::ordered_json nxlinks;
     std::vector<ports::Port> todos;
     int chip = 0, elegido = 0, primeraFila = 0, columnas = 6;
+    std::vector<int> chipsVisibles() const;  // 0 todos, 1 instalados, 2 a medias, 3 en partes
     int orden = 0;  // 0 recientes, 1 mas pesados, 2 mas livianos, 3 A-Z (Y lo cambia)
     int genInstalaciones = -1;
     int fuente = -1;
     bool fuenteIntentada = false;
     std::string filtro;
+
+    /* Carrusel de destacados (5.2.0): arriba de todo en «Todos» sin buscar;
+       se entra con arriba desde la primera fila y pasa solo cada 6 s. */
+    bool enCarrusel = false;
+    int carr = 0;
+    double carrCambio = 0;
+    std::vector<int> destacados() const;
+    bool hayCarrusel() const;
+    /* Stick derecho: recorre la lista rapido, con una barra al costado.
+       ZL/ZR: saltan de grupo en grupo segun el orden (letra, mes, tamano). */
+    PadState pad;
+    float stickX = 0, stickY = 0;
+    double stickAcum = 0, ultimoFrame = 0, barraHasta = 0;
+    std::string grupoDe(const ports::Port& p) const;
+    void saltarGrupo(int dir);
+    bool stickActivo() const { return stickX * stickX + stickY * stickY > 0.09f; }
 
     void releer();
     std::vector<int> visibles() const;

@@ -2,6 +2,8 @@
 #include "ports_page.hpp"
 
 #include <algorithm>
+#include <cmath>
+#include <ctime>
 #include <cctype>
 #include <filesystem>
 #include <fstream>
@@ -191,6 +193,11 @@ namespace {
         nvgStroke(vg);
     }
 
+    double ahora()
+    {
+        return (double)armGetSystemTick() / (double)armGetSystemTickFreq();
+    }
+
     // Una pildora de texto; devuelve su ancho.
     float pildora(NVGcontext* vg, float x, float cy, const std::string& t, float tam, NVGcolor fondo, NVGcolor color, float alto = 0)
     {
@@ -236,6 +243,10 @@ namespace {
             p.nombre = nombre;
             const auto act = datos.find("actualizacion");
             p.actualizacion = act != datos.end() && act->is_boolean() && act->get<bool>();
+            const auto fijo = datos.find("fijo");
+            if (fijo != datos.end() && fijo->is_number_integer() && fijo->get<int>() > 0) p.fijo = fijo->get<int>();
+            const auto dest = datos.find("destacado");
+            p.destacado = dest != datos.end() && dest->is_boolean() && dest->get<bool>();
             const auto partes = datos.find("partes");
             if (partes == datos.end() || !partes->is_array()) continue;
             /* Con "secciones" (4.8.0, ports propios): cada una con sus partes,
@@ -1100,25 +1111,67 @@ PortsPage::PortsPage(const nlohmann::ordered_json& nxlinks) : nxlinks(nxlinks)
 {
     this->releer();
 
-    this->registerAction("", brls::Key::DUP, [this] { this->mover(-this->columnas); return true; }, true);
-    this->registerAction("", brls::Key::DDOWN, [this] { this->mover(this->columnas); return true; }, true);
+    padInitializeDefault(&this->pad);
+    this->carrCambio = this->ultimoFrame = ahora();
+
+    /* La interfaz convierte el stick derecho en la cruceta: aqui lo maneja
+       draw() (recorrido rapido), asi que esas pulsaciones se ignoran. */
+    this->registerAction("", brls::Key::DUP, [this] {
+        if (this->stickActivo() || this->enCarrusel) return true;
+        if (this->elegido < this->columnas && this->hayCarrusel()) {
+            this->enCarrusel = true;
+            this->carrCambio = ahora();
+            return true;
+        }
+        this->mover(-this->columnas);
+        return true;
+    }, true);
+    this->registerAction("", brls::Key::DDOWN, [this] {
+        if (this->stickActivo()) return true;
+        if (this->enCarrusel) {
+            this->enCarrusel = false;
+            return true;
+        }
+        this->mover(this->columnas);
+        return true;
+    }, true);
     this->registerAction("", brls::Key::DRIGHT, [this] {
+        if (this->stickActivo()) return true;
+        if (this->enCarrusel) {
+            const int n = this->destacados().size();
+            if (n > 0) this->carr = (this->carr + 1) % n;
+            this->carrCambio = ahora();
+            return true;
+        }
         if ((this->elegido + 1) % this->columnas != 0) this->mover(1);
         return true;
     }, true);
-    // En la primera columna, izquierda vuelve al menu.
+    // En la primera columna (o el primer destacado), izquierda vuelve al menu.
     this->registerAction("", brls::Key::DLEFT, [this] {
+        if (this->stickActivo()) return true;
+        if (this->enCarrusel) {
+            if (this->carr == 0) return false;
+            this->carr--;
+            this->carrCambio = ahora();
+            return true;
+        }
         if (this->elegido % this->columnas == 0) return false;
         this->mover(-1);
         return true;
     }, true);
     this->registerAction("", brls::Key::L, [this] {
-        this->chip = (this->chip + 3) % 4;
+        const std::vector<int> ids = this->chipsVisibles();
+        const int i = std::find(ids.begin(), ids.end(), this->chip) - ids.begin();
+        this->chip = ids[(i + ids.size() - 1) % ids.size()];
+        this->enCarrusel = false;
         this->elegido = this->primeraFila = 0;
         return true;
     }, true);
     this->registerAction("menus/ports/hint_filtro"_i18n, brls::Key::R, [this] {
-        this->chip = (this->chip + 1) % 4;
+        const std::vector<int> ids = this->chipsVisibles();
+        const int i = std::find(ids.begin(), ids.end(), this->chip) - ids.begin();
+        this->chip = ids[(i + 1) % ids.size()];
+        this->enCarrusel = false;
         this->elegido = this->primeraFila = 0;
         return true;
     });
@@ -1127,14 +1180,21 @@ PortsPage::PortsPage(const nlohmann::ordered_json& nxlinks) : nxlinks(nxlinks)
         if (brls::Swkbd::openForText([&q](std::string t) { q = t; }, "menus/ports/buscar_titulo"_i18n, "", 48, this->filtro, 0, "menus/nextendo/search_ok"_i18n, ""))
             this->filtro = q;
         this->elegido = this->primeraFila = 0;
+        this->enCarrusel = false;
         return true;
     });
     this->registerAction("menus/ports/hint_orden"_i18n, brls::Key::Y, [this] {
         this->orden = (this->orden + 1) % 4;
+        this->enCarrusel = false;
         this->elegido = this->primeraFila = 0;
         return true;
     });
     this->registerAction("menus/ports/hint_ver"_i18n, brls::Key::A, [this] {
+        if (this->enCarrusel) {
+            const auto d = this->destacados();
+            if (!d.empty()) ports::abrir(this->nxlinks, this->todos[d[this->carr % d.size()]]);
+            return true;
+        }
         const auto v = this->visibles();
         if (this->elegido >= 0 && this->elegido < (int)v.size()) ports::abrir(this->nxlinks, this->todos[v[this->elegido]]);
         return true;
@@ -1165,6 +1225,91 @@ void PortsPage::releer()
     this->todos = std::move(nuevos);
 }
 
+std::vector<int> PortsPage::destacados() const
+{
+    std::vector<int> out;
+    for (int i = 0; i < (int)this->todos.size(); ++i)
+        if (this->todos[i].destacado) out.push_back(i);
+    // Los fijos primero, en su orden; el resto como viene en el catalogo.
+    std::stable_sort(out.begin(), out.end(), [this](int a, int b) {
+        const int fa = this->todos[a].fijo, fb = this->todos[b].fijo;
+        if ((fa > 0) != (fb > 0)) return fa > 0;
+        return fa < fb;
+    });
+    return out;
+}
+
+bool PortsPage::hayCarrusel() const
+{
+    if (this->chip != 0 || !this->filtro.empty()) return false;
+    for (const auto& p : this->todos)
+        if (p.destacado) return true;
+    return false;
+}
+
+std::string PortsPage::grupoDe(const ports::Port& p) const
+{
+    switch (this->orden) {
+        case 1:
+        case 2: {
+            const long long t = p.total();
+            const long long gb = 1024LL * 1024 * 1024;
+            if (t <= 0) return "?";
+            if (t >= 10 * gb) return "+10 GB";
+            if (t >= 5 * gb) return "5–10 GB";
+            if (t >= 2 * gb) return "2–5 GB";
+            if (t >= gb) return "1–2 GB";
+            return "< 1 GB";
+        }
+        case 3: {
+            const unsigned char c = p.nombre.empty() ? '#' : (unsigned char)p.nombre[0];
+            return std::isalpha(c) ? std::string(1, (char)std::toupper(c)) : "#";
+        }
+        default: {
+            if (p.fijo > 0) return "menus/ports/grupo_fijos"_i18n;
+            int a = 0, m = 0, d = 0;
+            if (p.fecha.size() < 10 || std::sscanf(p.fecha.c_str(), "%d-%d-%d", &a, &m, &d) != 3 || m < 1 || m > 12) return "menus/ports/grupo_sin_fecha"_i18n;
+            std::tm tm{};
+            tm.tm_year = a - 1900;
+            tm.tm_mon = m - 1;
+            tm.tm_mday = d;
+            tm.tm_hour = 12;
+            const std::time_t subida = std::mktime(&tm);
+            if (subida > 0 && std::difftime(std::time(nullptr), subida) < 7 * 86400.0) return "menus/ports/grupo_semana"_i18n;
+            return fmt::format("{} {}", i18n::getStr("menus/ports/mes_" + std::to_string(m)), a);
+        }
+    }
+}
+
+void PortsPage::saltarGrupo(int dir)
+{
+    const auto v = this->visibles();
+    const int n = v.size();
+    if (n == 0) return;
+    int i = std::clamp(this->elegido, 0, n - 1);
+    std::vector<std::string> g(n);
+    for (int k = 0; k < n; ++k) g[k] = this->grupoDe(this->todos[v[k]]);
+    if (dir > 0) {
+        while (i < n && g[i] == g[this->elegido]) ++i;
+        if (i >= n) return;
+    }
+    else {
+        // Al principio del grupo actual; si ya estaba ahi, al del anterior.
+        while (i > 0 && g[i - 1] == g[this->elegido]) --i;
+        if (i == this->elegido) {
+            if (i == 0) return;
+            --i;
+            while (i > 0 && g[i - 1] == g[i]) --i;
+        }
+    }
+    this->elegido = i;
+}
+
+std::vector<int> PortsPage::chipsVisibles() const
+{
+    return {0, 1, 2, 3};
+}
+
 std::vector<int> PortsPage::visibles() const
 {
     std::vector<int> out;
@@ -1192,7 +1337,11 @@ std::vector<int> PortsPage::visibles() const
                 return this->orden == 1 ? tx > ty : tx < ty;
             }
             case 3: return minusculas(x.nombre) < minusculas(y.nombre);
-            default: return x.fecha > y.fecha;
+            default:
+                /* Los fijos arriba, en su orden (1 primero); despues lo mas nuevo. */
+                if ((x.fijo > 0) != (y.fijo > 0)) return x.fijo > 0;
+                if (x.fijo != y.fijo) return x.fijo < y.fijo;
+                return x.fecha > y.fecha;
         }
     });
     return out;
@@ -1226,6 +1375,48 @@ void PortsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
     const NVGcolor borde = this->a(ctx->theme->sidebarSeparatorColor);
     const NVGcolor foco = this->a(ctx->theme->highlightColor1);
     const bool conFoco = this->isFocused();
+
+    // Control: stick derecho (recorrido rapido), ZL/ZR (grupos) y el carrusel.
+    const double t = ahora();
+    const double dt = std::min(0.1, t - this->ultimoFrame);
+    this->ultimoFrame = t;
+    padUpdate(&this->pad);
+    {
+        const HidAnalogStickState st = padGetStickPos(&this->pad, 1);
+        this->stickX = st.x / 32767.0f;
+        this->stickY = st.y / 32767.0f;
+    }
+    const auto dest = this->destacados();
+    if (this->carr >= (int)dest.size()) this->carr = 0;
+    if (!this->hayCarrusel()) this->enCarrusel = false;
+    if (conFoco && !this->enCarrusel) {
+        const float m = std::fabs(this->stickY);
+        if (m > 0.2f && std::fabs(this->stickY) >= std::fabs(this->stickX)) {
+            // De 3 a 30 filas por segundo segun cuanto se inclina.
+            const float f = (m - 0.2f) / 0.8f;
+            this->stickAcum += (3.0 + 27.0 * f * f) * dt;
+            while (this->stickAcum >= 1.0) {
+                this->stickAcum -= 1.0;
+                this->mover(this->stickY > 0 ? -this->columnas : this->columnas);
+            }
+            this->barraHasta = t + 1.0;
+        }
+        else
+            this->stickAcum = 0.7;  // el primer toque mueve casi enseguida
+        const u64 down = padGetButtonsDown(&this->pad);
+        if (down & HidNpadButton_ZR) {
+            this->saltarGrupo(1);
+            this->barraHasta = t + 1.3;
+        }
+        if (down & HidNpadButton_ZL) {
+            this->saltarGrupo(-1);
+            this->barraHasta = t + 1.3;
+        }
+    }
+    if (!dest.empty() && !this->enCarrusel && t - this->carrCambio > 6.0) {
+        this->carr = (this->carr + 1) % dest.size();
+        this->carrCambio = t;
+    }
 
     const float lx = x + 36.0f, lw = width - 72.0f;
     float ly = y + 30.0f;
@@ -1262,6 +1453,83 @@ void PortsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
     }
     ly += 84.0f;
 
+    // Carrusel de destacados: se va al bajar por la lista.
+    if (this->hayCarrusel() && !dest.empty() && (this->primeraFila == 0 || this->enCarrusel)) {
+        const float alto = 150.0f, gap = 14.0f;
+        const float grandeW = lw * 0.52f;
+        const float chicoW = (lw - grandeW - 2 * gap) / 2;
+        const int n = dest.size();
+        for (int k = 0; k < std::min(3, n); ++k) {
+            ports::Port& p = this->todos[dest[(this->carr + k) % n]];
+            const float cx = k == 0 ? lx : lx + grandeW + gap + (k - 1) * (chicoW + gap);
+            const float w = k == 0 ? grandeW : chicoW;
+            nvgBeginPath(vg);
+            nvgRoundedRect(vg, cx, ly, w, alto, 16.0f);
+            nvgFillColor(vg, k == 0 ? this->a(oqb::velo(oqb::oscuro() ? 22 : 16)) : fondo);
+            nvgFill(vg);
+            if (k == 0 && this->enCarrusel && conFoco) {
+                nvgBeginPath(vg);
+                nvgRoundedRect(vg, cx - 5.0f, ly - 5.0f, w + 10.0f, alto + 10.0f, 20.0f);
+                nvgStrokeColor(vg, foco);
+                nvgStrokeWidth(vg, 3.0f);
+                nvgStroke(vg);
+            }
+            const float lado = alto - 24.0f;
+            const int img = this->portada(vg, p);
+            nvgBeginPath(vg);
+            nvgRoundedRect(vg, cx + 12.0f, ly + 12.0f, lado, lado, 12.0f);
+            if (img > 0)
+                nvgFillPaint(vg, nvgImagePattern(vg, cx + 12.0f, ly + 12.0f, lado, lado, 0, img, this->getAlpha()));
+            else
+                nvgFillColor(vg, this->a(oqb::velo(30)));
+            nvgFill(vg);
+            const float tx = cx + lado + 26.0f, tw = w - lado - 40.0f;
+            if (tw < 40.0f) continue;
+            if (k == 0) {
+                nvgFontSize(vg, 13.0f);
+                nvgFillColor(vg, this->a(oqb::doradoTexto()));
+                nvgBeginPath(vg);
+                nvgText(vg, tx, ly + 30.0f, "menus/ports/destacado"_i18n.c_str(), nullptr);
+                nvgFontSize(vg, 22.0f);
+                nvgFillColor(vg, texto);
+                nvgBeginPath(vg);
+                nvgText(vg, tx, ly + 60.0f, cortar(vg, p.nombre, tw).c_str(), nullptr);
+                const std::string meta = p.partesDe(0) > 1 ? (p.totalDe(0) > 0 ? fmt::format("menus/ports/meta_partes"_i18n, tamano(p.totalDe(0)), p.partesDe(0))
+                                                                                : fmt::format("menus/ports/partes"_i18n, p.partesDe(0)))
+                                                             : tamano(p.total());
+                nvgFontSize(vg, 14.0f);
+                nvgFillColor(vg, tenue);
+                nvgBeginPath(vg);
+                nvgText(vg, tx, ly + 90.0f, cortar(vg, meta, tw).c_str(), nullptr);
+                const int e = p.estado();
+                const char* clave = e == 1 ? "menus/ports/estado_si" : (e == 2 ? "menus/ports/estado_medias" : "menus/ports/estado_no");
+                nvgFillColor(vg, e == 1 ? this->a(oqb::esmeralda()) : (e == 2 ? this->a(oqb::doradoTexto()) : tenue));
+                nvgBeginPath(vg);
+                nvgText(vg, tx, ly + 114.0f, i18n::getStr(clave).c_str(), nullptr);
+            }
+            else {
+                nvgFontSize(vg, 15.0f);
+                nvgFillColor(vg, texto);
+                nvgBeginPath(vg);
+                nvgText(vg, tx, ly + alto / 2, cortar(vg, p.nombre, tw).c_str(), nullptr);
+            }
+        }
+        // Puntos: cual se ve de cuantos.
+        if (n > 1) {
+            const float pw = 6.0f, larga = 18.0f, sep = 6.0f;
+            float px = lx + lw / 2 - ((n - 1) * (pw + sep) + larga) / 2;
+            for (int k = 0; k < n; ++k) {
+                const bool sel = k == this->carr;
+                nvgBeginPath(vg);
+                nvgRoundedRect(vg, px, ly + alto + 10.0f, sel ? larga : pw, pw, pw / 2);
+                nvgFillColor(vg, sel ? foco : borde);
+                nvgFill(vg);
+                px += (sel ? larga : pw) + sep;
+            }
+        }
+        ly += alto + 30.0f;
+    }
+
     // Buscador y chips en una fila.
     int instalados = 0, aMedias = 0, enPartes = 0;
     for (const auto& p : this->todos) {
@@ -1289,7 +1557,7 @@ void PortsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
                                       fmt::format("menus/ports/chip_medias"_i18n, aMedias), fmt::format("menus/ports/chip_partes"_i18n, enPartes)};
         float cx = lx + bw + 12.0f;
         nvgFontSize(vg, 14.0f);
-        for (int i = 0; i < 4; ++i) {
+        for (const int i : this->chipsVisibles()) {
             const float w = nvgTextBounds(vg, 0, 0, chips[i].c_str(), nullptr, nullptr) + 26.0f;
             const bool sel = i == this->chip;
             const bool ambar = i == 2 && aMedias > 0;
@@ -1386,6 +1654,32 @@ void PortsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
         nvgFillColor(vg, tenue);
         nvgBeginPath(vg);
         nvgText(vg, cx, cy + lado + 36.0f, meta.c_str(), nullptr);
+    }
+    // La barra del recorrido rapido: donde va y en que grupo.
+    if (t < this->barraHasta && v.size() > 1) {
+        const float top = ly, bot = y + height - 16.0f;
+        const float bx = lx + lw + 16.0f;
+        nvgBeginPath(vg);
+        nvgRoundedRect(vg, bx, top, 4.0f, bot - top, 2.0f);
+        nvgFillColor(vg, borde);
+        nvgFill(vg);
+        const float fy = top + (bot - top - 40.0f) * this->elegido / (float)(v.size() - 1);
+        nvgBeginPath(vg);
+        nvgRoundedRect(vg, bx - 1.0f, fy, 6.0f, 40.0f, 3.0f);
+        nvgFillColor(vg, foco);
+        nvgFill(vg);
+        const std::string et = fmt::format("menus/ports/barra"_i18n, this->grupoDe(this->todos[v[this->elegido]]), this->elegido + 1, v.size());
+        nvgFontSize(vg, 18.0f);
+        const float ew = nvgTextBounds(vg, 0, 0, et.c_str(), nullptr, nullptr) + 32.0f;
+        nvgBeginPath(vg);
+        nvgRoundedRect(vg, bx - 14.0f - ew, fy, ew, 40.0f, 20.0f);
+        nvgFillColor(vg, this->a(nvgRGBA(10, 10, 8, 225)));
+        nvgFill(vg);
+        nvgFillColor(vg, this->a(nvgRGB(245, 243, 236)));
+        nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+        nvgBeginPath(vg);
+        nvgText(vg, bx - 14.0f - ew / 2, fy + 21.0f, et.c_str(), nullptr);
+        nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
     }
     if (v.empty()) {
         nvgFontSize(vg, 17.0f);
