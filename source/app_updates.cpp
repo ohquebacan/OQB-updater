@@ -132,7 +132,10 @@ namespace appUpdates {
         {
             auto* v = static_cast<std::vector<uint8_t>*>(destino);
             const size_t total = tam * n;
-            if (v->size() + total > (4u << 20))
+            /* Tope de seguridad. Era 4 MB y el 5-dic-2026 iconos.zip lo pasó con
+               los ports nuevos: la descarga se cortaba y los ports recientes
+               salían sin imagen. */
+            if (v->size() + total > (32u << 20))
                 return 0;  // un iconos.zip no pesa eso: algo anda mal, se corta
             const uint8_t* p = static_cast<const uint8_t*>(datos);
             v->insert(v->end(), p, p + total);
