@@ -19,6 +19,11 @@
 #include "download.hpp"
 #include "progress_event.hpp"
 #include "forwarder/ns_ex.hpp"
+#include "actividad.hpp"
+
+#include <borealis.hpp>
+
+using namespace brls::i18n::literals;
 
 namespace {
 constexpr size_t BufferSize = 1024 * 1024;
@@ -255,6 +260,244 @@ Result updateRecord(NcmContentMetaDatabase& db, const PackagedMeta& packaged, co
     fwd::ns_ex::Exit();
     return rc;
 }
+
+NcmContentId idDeNombre(const std::string& name) {
+    NcmContentId id{};
+    const std::string h = name.substr(0, name.find('.'));
+    auto hex = [](char c) -> u8 { return c <= '9' ? c - '0' : (std::tolower(c) - 'a' + 10); };
+    for (size_t i = 0; i < 16 && i * 2 + 1 < h.size(); i++) id.c[i] = (hex(h[i * 2]) << 4) | hex(h[i * 2 + 1]);
+    return id;
+}
+
+// Lee el .cnmt de un .cnmt.nca que ya esta en un placeholder de ncm.
+Result leerCnmt(const std::string& contentPath, PackagedMeta& packaged) {
+    FsFileSystem metaFs;
+    Result rc = fsOpenFileSystemWithId(&metaFs, 0, FsFileSystemType_ContentMeta, contentPath.c_str(), FsContentAttributes_All);
+    if (R_FAILED(rc)) return rc;
+    FsDir dir;
+    rc = fsFsOpenDirectory(&metaFs, "/", FsDirOpenMode_ReadFiles, &dir);
+    if (R_FAILED(rc)) { fsFsClose(&metaFs); return rc; }
+    FsDirectoryEntry dirEntry{};
+    s64 readCount = 0;
+    std::string cnmtName;
+    while (R_SUCCEEDED(fsDirRead(&dir, &readCount, 1, &dirEntry)) && readCount == 1)
+        if (endsWith(dirEntry.name, ".cnmt")) { cnmtName = dirEntry.name; break; }
+    fsDirClose(&dir);
+    if (cnmtName.empty()) { fsFsClose(&metaFs); return 0xBAD0B08; }
+    FsFile metaFile;
+    rc = fsFsOpenFile(&metaFs, ("/" + cnmtName).c_str(), FsOpenMode_Read, &metaFile);
+    if (R_FAILED(rc)) { fsFsClose(&metaFs); return rc; }
+    s64 metaSize = 0;
+    rc = fsFileGetSize(&metaFile, &metaSize);
+    std::vector<u8> metaData(metaSize > 0 && metaSize < 0x1000000 ? metaSize : 0);
+    u64 actual = 0;
+    if (R_SUCCEEDED(rc) && !metaData.empty()) rc = fsFileRead(&metaFile, 0, metaData.data(), metaData.size(), FsReadOption_None, &actual);
+    fsFileClose(&metaFile);
+    fsFsClose(&metaFs);
+    if (R_FAILED(rc)) return rc;
+    if (metaData.empty() || actual != metaData.size() || !readMeta(metaData.data(), metaData.size(), packaged)) return 0xBAD0B09;
+    return 0;
+}
+
+Result importarTicket(std::vector<u8>& tikData, std::vector<u8>& certData) {
+    if (tikData.empty()) return 0;
+    if (certData.empty()) return 0xBAD0B01;
+    Service es;
+    Result rc = smGetService(&es, "es");
+    if (R_SUCCEEDED(rc)) {
+        rc = serviceDispatch(&es, 1,
+            .buffer_attrs = { SfBufferAttr_HipcMapAlias | SfBufferAttr_In, SfBufferAttr_HipcMapAlias | SfBufferAttr_In },
+            .buffers = { { tikData.data(), tikData.size() }, { certData.data(), certData.size() } });
+        serviceClose(&es);
+    }
+    return rc;
+}
+
+constexpr Result NoEsPfs0 = 0xBAD0B20;
+
+/* Instala mientras baja, como DBI: cada NCA va directo de la red a su
+   placeholder de ncm, sin pasar por un NSP en la SD (ocupa una vez, no dos). */
+Result instalarEnVivo(const std::string& url, long* http) {
+    *http = 0;
+    std::unique_ptr<FILE, decltype(&std::fclose)> log(std::fopen(LogPath, "w"), std::fclose);
+    auto anotar = [&log](const std::string& linea, Result r) {
+        if (!log) return;
+        std::fprintf(log.get(), "%s: 0x%X (modulo %u, descripcion %u)\n", linea.c_str(), r, R_MODULE(r), R_DESCRIPTION(r));
+        std::fflush(log.get());
+    };
+    if (log) std::fprintf(log.get(), "NSP en vivo: %s\n", url.c_str());
+    Result rc = ncmInitialize();
+    if (R_FAILED(rc)) { anotar("iniciar ncm", rc); return rc; }
+    struct NcmGuard { ~NcmGuard() { ncmExit(); } } ncmGuard;
+    NcmContentStorage storage;
+    rc = ncmOpenContentStorage(&storage, NcmStorageId_SdCard);
+    if (R_FAILED(rc)) { anotar("abrir el almacenamiento de la SD", rc); return rc; }
+
+    struct Item {
+        PfsEntry e;
+        bool nca = false, guardar = false, empezado = false, creado = false;
+        NcmContentId id{};
+        NcmPlaceHolderId ph{};
+        std::vector<u8> datos;
+    };
+    std::vector<Item> items;
+    std::vector<u8> cab, pend;
+    u64 dataOffset = 0, pos = 0, pendOff = 0;
+    size_t cur = 0;
+    bool cabLista = false, noPfs = false;
+    Result err = 0;
+    constexpr size_t Bloque = 4 * 1024 * 1024;
+    pend.reserve(Bloque + 512 * 1024);
+
+    auto vaciar = [&](Item& it) -> bool {
+        if (pend.empty()) return true;
+        err = ncmContentStorageWritePlaceHolder(&storage, &it.ph, pendOff, pend.data(), pend.size());
+        pendOff += pend.size();
+        pend.clear();
+        if (R_FAILED(err)) anotar("escribir " + it.e.name, err);
+        return R_SUCCEEDED(err);
+    };
+    auto recibir = [&](const u8* d, size_t t) -> bool {
+        while (t > 0) {
+            if (!cabLista) {
+                size_t need = sizeof(Pfs0Header);
+                if (cab.size() >= sizeof(Pfs0Header)) {
+                    Pfs0Header h{};
+                    std::memcpy(&h, cab.data(), sizeof(h));
+                    if (h.magic != 0x30534650 || !h.count || h.count > 1024 || h.stringsSize > 0x100000) { noPfs = true; return false; }
+                    need = sizeof(h) + h.count * sizeof(Pfs0Entry) + h.stringsSize;
+                }
+                const size_t k = std::min(t, need - cab.size());
+                cab.insert(cab.end(), d, d + k);
+                d += k; t -= k; pos += k;
+                if (cab.size() == need && need > sizeof(Pfs0Header)) {
+                    Pfs0Header h{};
+                    std::memcpy(&h, cab.data(), sizeof(h));
+                    const char* strings = reinterpret_cast<const char*>(cab.data()) + sizeof(h) + h.count * sizeof(Pfs0Entry);
+                    for (u32 i = 0; i < h.count; i++) {
+                        Pfs0Entry raw{};
+                        std::memcpy(&raw, cab.data() + sizeof(h) + i * sizeof(Pfs0Entry), sizeof(raw));
+                        if (raw.nameOffset >= h.stringsSize) { noPfs = true; return false; }
+                        Item it;
+                        it.e = {std::string(strings + raw.nameOffset, strnlen(strings + raw.nameOffset, h.stringsSize - raw.nameOffset)), raw.offset, raw.size};
+                        it.nca = endsWith(it.e.name, ".nca") && it.e.size > 0;
+                        it.guardar = (endsWith(it.e.name, ".tik") && it.e.size <= 0x10000) || (endsWith(it.e.name, ".cert") && it.e.size <= 0x100000);
+                        if (it.nca) it.id = idDeNombre(it.e.name);
+                        items.push_back(std::move(it));
+                    }
+                    std::sort(items.begin(), items.end(), [](const Item& a, const Item& b) { return a.e.offset < b.e.offset; });
+                    dataOffset = need;
+                    cabLista = true;
+                }
+                continue;
+            }
+            if (cur >= items.size()) { pos += t; return true; }
+            Item& it = items[cur];
+            const u64 ini = dataOffset + it.e.offset, fin = ini + it.e.size;
+            if (pos < ini) {
+                const size_t k = static_cast<size_t>(std::min<u64>(t, ini - pos));
+                d += k; t -= k; pos += k;
+                continue;
+            }
+            if (!it.empezado) {
+                // Entradas encimadas: no es un NSP normal.
+                if (pos != ini) { err = 0xBAD0B21; anotar("entradas encimadas en el NSP", err); return false; }
+                it.empezado = true;
+                if (it.nca) {
+                    err = ncmContentStorageGeneratePlaceHolderId(&storage, &it.ph);
+                    if (R_SUCCEEDED(err)) {
+                        ncmContentStorageDeletePlaceHolder(&storage, &it.ph);
+                        err = ncmContentStorageCreatePlaceHolder(&storage, &it.id, &it.ph, it.e.size);
+                    }
+                    if (R_FAILED(err)) { anotar("crear el placeholder de " + it.e.name, err); return false; }
+                    it.creado = true;
+                    pendOff = 0;
+                }
+                if (it.guardar) it.datos.reserve(it.e.size);
+            }
+            const size_t k = static_cast<size_t>(std::min<u64>(t, fin - pos));
+            if (it.nca) {
+                pend.insert(pend.end(), d, d + k);
+                if (pend.size() >= Bloque && !vaciar(it)) return false;
+            } else if (it.guardar) {
+                it.datos.insert(it.datos.end(), d, d + k);
+            }
+            d += k; t -= k; pos += k;
+            if (pos == fin) {
+                if (it.nca && !vaciar(it)) return false;
+                cur++;
+                // Las entradas vacias se cierran solas.
+                while (cur < items.size() && items[cur].e.size == 0) cur++;
+            }
+        }
+        return true;
+    };
+    auto limpiar = [&]() {
+        for (auto& it : items) if (it.creado) ncmContentStorageDeletePlaceHolder(&storage, &it.ph);
+    };
+
+    const long codigo = download::enVivo(url, recibir);
+    *http = codigo;
+    if (noPfs) { limpiar(); ncmContentStorageClose(&storage); anotar("no es un NSP (PFS0)", NoEsPfs0); return NoEsPfs0; }
+    if (codigo != 200 || R_FAILED(err) || !cabLista || cur < items.size()) {
+        rc = R_FAILED(err) ? err : 0xBAD0B22;
+        anotar("descarga incompleta (HTTP " + std::to_string(codigo) + ")", rc);
+        limpiar();
+        ncmContentStorageClose(&storage);
+        return rc;
+    }
+    actividad::paso("menus/common/instalando_nsp"_i18n);
+
+    Item* meta = nullptr;
+    for (auto& it : items) if (it.nca && endsWith(it.e.name, ".cnmt.nca")) { meta = &it; break; }
+    PackagedMeta packaged;
+    char phPath[FS_MAX_PATH] = {};
+    if (!meta) rc = 0xBAD0B06;
+    else rc = ncmContentStorageGetPlaceHolderPath(&storage, phPath, sizeof(phPath), &meta->ph);
+    if (R_SUCCEEDED(rc)) rc = leerCnmt(phPath, packaged);
+    if (R_FAILED(rc)) { anotar("leer el .cnmt", rc); limpiar(); ncmContentStorageClose(&storage); return rc; }
+
+    NcmContentInfo metaInfo{};
+    metaInfo.content_id = meta->id;
+    metaInfo.content_type = NcmContentType_Meta;
+    ncmU64ToContentInfoSize(meta->e.size, &metaInfo);
+    std::vector<NcmContentInfo> contents;
+    contents.push_back(metaInfo);
+    for (const auto& item : packaged.contents) contents.push_back(item.info);
+
+    std::vector<u8> tik, cert;
+    for (auto& it : items) {
+        if (endsWith(it.e.name, ".tik") && tik.empty()) tik = it.datos;
+        if (endsWith(it.e.name, ".cert") && cert.empty()) cert = it.datos;
+    }
+    rc = importarTicket(tik, cert);
+    anotar("ticket", rc);
+    for (const auto& info : contents) {
+        if (R_FAILED(rc)) break;
+        Item* it = nullptr;
+        for (auto& x : items) if (x.creado && std::memcmp(&x.id, &info.content_id, sizeof(NcmContentId)) == 0) { it = &x; break; }
+        if (!it) { rc = 0xBAD0B0A; anotar("falta " + contentId(info.content_id) + " en el NSP", rc); break; }
+        // Al reinstalar o actualizar, el mismo NCA ya puede estar registrado.
+        ncmContentStorageDelete(&storage, &info.content_id);
+        rc = ncmContentStorageRegister(&storage, &info.content_id, &it->ph);
+        if (R_FAILED(rc)) anotar("registrar " + it->e.name, rc);
+    }
+    anotar(fmt_contenidos(contents.size()), rc);
+    if (R_SUCCEEDED(rc)) {
+        NcmContentMetaDatabase db;
+        rc = ncmOpenContentMetaDatabase(&db, NcmStorageId_SdCard);
+        if (R_SUCCEEDED(rc)) {
+            rc = updateRecord(db, packaged, metaInfo);
+            ncmContentMetaDatabaseClose(&db);
+        }
+        anotar("registro en el menu HOME", rc);
+    }
+    // Lo que no se registro (o sobro) no se deja ocupando la SD.
+    limpiar();
+    ncmContentStorageClose(&storage);
+    anotar("fin", rc);
+    return rc;
+}
 }
 
 namespace nspInstaller {
@@ -485,5 +728,23 @@ long bajarEnPartes(const std::string& url, const std::string& path) {
 
 void borrarPartes(const std::string& path) {
     for (const auto& r : partesDe(path)) { std::error_code ec; std::filesystem::remove(r, ec); }
+}
+
+long bajarEInstalar(const std::string& url, Result* resultado) {
+    long http = 0;
+    Result rc = instalarEnVivo(url, &http);
+    if (rc == NoEsPfs0) {
+        // Algo raro: se baja entero y se instala como antes.
+        const std::string destino = "/config/aio-switch-updater/download.nsp";
+        http = bajarEnPartes(url, destino);
+        rc = 0xBAD0B22;
+        if (http == 200 && !ProgressEvent::instance().getInterupt()) {
+            actividad::paso("menus/common/instalando_nsp"_i18n);
+            rc = installAndDelete(destino);
+        }
+        borrarPartes(destino);
+    }
+    *resultado = rc;
+    return http;
 }
 }

@@ -15,4 +15,7 @@ namespace nspInstaller {
        en FAT32; installAndDelete las lee como un solo archivo. 200 si bajo bien. */
     long bajarEnPartes(const std::string& url, const std::string& path);
     void borrarPartes(const std::string& path);
+    /* Baja e instala a la vez, sin guardar el NSP en la SD (ocupa una vez su
+       tamano, no dos). Devuelve el codigo HTTP y deja en resultado lo de ncm. */
+    long bajarEInstalar(const std::string& url, Result* resultado);
 }

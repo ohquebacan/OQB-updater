@@ -13,6 +13,7 @@
 #include "fs.hpp"
 #include "list_download_tab.hpp"
 #include "nsp_installer.hpp"
+#include "progress_event.hpp"
 #include "utils.hpp"
 #include "worker_page.hpp"
 
@@ -67,12 +68,13 @@ void agregarEtapasApp(brls::StagedAppletFrame* frame, const nlohmann::ordered_js
         }});
     }
     else if (nspInstaller::isNspUrl(url)) {
-        const std::string destino = "/config/aio-switch-updater/download.nsp";
-        pasos.push_back({"menus/common/downloading"_i18n, [url, destino]() { nspInstaller::bajarEnPartes(url, destino); }});
-        pasos.push_back({"menus/common/instalando_nsp"_i18n, [url, destino, fecha]() {
-            if (R_SUCCEEDED(nspInstaller::installAndDelete(destino)))
+        // Se instala mientras baja, sin guardar el NSP en la SD.
+        pasos.push_back({"menus/common/downloading"_i18n, [url, fecha]() {
+            Result r = 0;
+            if (nspInstaller::bajarEInstalar(url, &r) == 200 && R_SUCCEEDED(r))
                 appUpdates::recordInstalled(url, fecha);
-            nspInstaller::borrarPartes(destino);
+            else
+                ProgressEvent::instance().setStatusCode(R_FAILED(r) ? STATUS_EXTRACT_FAILED : STATUS_DOWNLOAD_FAILED);
         }});
     }
     else {

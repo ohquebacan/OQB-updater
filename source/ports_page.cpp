@@ -254,6 +254,10 @@ namespace {
             p.destacado = dest != datos.end() && dest->is_boolean() && dest->get<bool>();
             const auto cred = datos.find("creditos");
             if (cred != datos.end() && cred->is_string()) p.creditos = cred->get<std::string>();
+            const auto ver = datos.find("version");
+            if (ver != datos.end() && ver->is_string()) p.version = ver->get<std::string>();
+            const auto actz = datos.find("actualizado");
+            if (actz != datos.end() && actz->is_string()) p.actualizado = actz->get<std::string>();
             const auto partes = datos.find("partes");
             if (partes == datos.end() || !partes->is_array()) continue;
             /* Con "secciones" (4.8.0, ports propios): cada una con sus partes,
@@ -306,6 +310,13 @@ namespace {
                 if (!p.secciones.empty() && !(registro.is_object() && registro.contains(parte.url))) parte.instalada = false;
                 // Un NSP no deja archivos en la SD: cuenta si esta app lo instalo.
                 if (nspInstaller::isNspUrl(parte.url)) parte.instalada = !pendientes.count(parte.url) && registro.is_object() && registro.contains(parte.url);
+                /* Subida de nuevo despues de instalarla (5.3.0): falta, pero se
+                   muestra como version nueva y se instala solo esa parte. */
+                if (parte.instalada && !nspInstaller::isNspUrl(parte.url) && registro.is_object() && registro.contains(parte.url) &&
+                    appUpdates::hasUpdate(nxlinks, registro, parte.url)) {
+                    parte.instalada = false;
+                    parte.nueva = true;
+                }
                 if (const auto* e = versionDe(nxlinks, parte.url)) {
                     const auto f = e->find("fecha");
                     if (f != e->end() && f->is_string() && f->get<std::string>() > p.fecha) p.fecha = f->get<std::string>();
@@ -486,18 +497,24 @@ namespace {
                 dy += 28.0f;
             }
             nvgFontSize(vg, 15.0f);
-            nvgFillColor(vg, est == 1 ? this->a(oqb::verdeTexto()) : est == 2 ? this->a(oqb::doradoTexto()) : tenue);
+            const bool nueva = this->port.versionNueva();
+            nvgFillColor(vg, nueva ? this->a(nvgRGB(143, 211, 240)) : est == 1 ? this->a(oqb::verdeTexto()) : est == 2 ? this->a(oqb::doradoTexto()) : tenue);
             nvgBeginPath(vg);
-            nvgText(vg, px, dy, (est == 1 ? "menus/ports/estado_si"_i18n : est == 2 ? "menus/ports/estado_medias"_i18n : "menus/ports/estado_no"_i18n).c_str(), nullptr);
+            nvgText(vg, px, dy, (nueva ? "menus/ports/estado_nueva"_i18n : est == 1 ? "menus/ports/estado_si"_i18n : est == 2 ? "menus/ports/estado_medias"_i18n : "menus/ports/estado_no"_i18n).c_str(), nullptr);
             nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
-            // Quien hizo el port.
-            if (!this->port.creditos.empty()) {
-                const std::string c = fmt::format("menus/ports/creditos"_i18n, this->port.creditos);
-                nvgFontSize(vg, 14.0f);
-                nvgTextLineHeight(vg, 1.35f);
-                nvgFillColor(vg, tenue);
-                nvgBeginPath(vg);
-                nvgTextBox(vg, px, dy + 22.0f, lado, c.c_str(), nullptr);
+            // Su version, si se actualizo hace poco, y quien hizo el port.
+            {
+                std::string c;
+                if (!this->port.version.empty()) c = fmt::format("menus/ports/version"_i18n, this->port.version);
+                if (this->port.recienActualizado()) c += (c.empty() ? "" : " · ") + "menus/ports/actualizado"_i18n;
+                if (!this->port.creditos.empty()) c += (c.empty() ? "" : "\n") + fmt::format("menus/ports/creditos"_i18n, this->port.creditos);
+                if (!c.empty()) {
+                    nvgFontSize(vg, 14.0f);
+                    nvgTextLineHeight(vg, 1.35f);
+                    nvgFillColor(vg, tenue);
+                    nvgBeginPath(vg);
+                    nvgTextBox(vg, px, dy + 22.0f, lado, c.c_str(), nullptr);
+                }
             }
 
             // A la derecha: nombre, explicacion, partes, espacio y boton.
@@ -521,6 +538,7 @@ namespace {
 
             const std::string explica = this->port.conSecciones() ? "menus/ports/explica_secciones"_i18n
                                         : this->port.actualizacion ? "menus/ports/explica_actualizacion"_i18n
+                                        : this->port.versionNueva() ? "menus/ports/explica_nueva"_i18n
                                         : est == 2               ? "menus/ports/explica_medias"_i18n
                                         : this->port.partes.size() > 1 ? fmt::format("menus/ports/explica_partes"_i18n, this->port.partes.size())
                                                                        : "menus/ports/explica_una"_i18n;
@@ -778,9 +796,11 @@ namespace {
         {
             if (this->port.conSecciones()) {
                 const int e = this->estadoMarcado();
+                if (e == 2 && this->port.versionNueva()) return "menus/ports/boton_actualizar"_i18n;
                 return e == 1 ? "menus/ports/boton_reinstalar_marcado"_i18n : e == 2 ? "menus/ports/boton_faltan"_i18n : "menus/ports/boton_marcado"_i18n;
             }
             const int est = this->port.estado();
+            if (est == 2 && this->port.versionNueva()) return "menus/ports/boton_actualizar"_i18n;
             if (est == 1) return "menus/ports/boton_reinstalar"_i18n;
             if (est == 2) return "menus/ports/boton_faltan"_i18n;
             if (this->port.partes.size() > 1) return fmt::format("menus/ports/boton_todas"_i18n, this->port.partes.size());
@@ -824,6 +844,26 @@ namespace ports {
     }
 
     int Port::instaladas() const { return this->instaladasDe(0); }
+
+    bool Port::versionNueva() const
+    {
+        for (const auto& p : this->partes)
+            if (p.nueva) return true;
+        return false;
+    }
+
+    bool Port::recienActualizado() const
+    {
+        int a = 0, m = 0, d = 0;
+        if (this->actualizado.size() < 10 || std::sscanf(this->actualizado.c_str(), "%d-%d-%d", &a, &m, &d) != 3) return false;
+        std::tm t{};
+        t.tm_year = a - 1900;
+        t.tm_mon = m - 1;
+        t.tm_mday = d;
+        t.tm_hour = 12;
+        const std::time_t cuando = std::mktime(&t), ahora = std::time(nullptr);
+        return cuando != (std::time_t)-1 && ahora >= cuando - 86400 && ahora - cuando <= 15 * 86400;
+    }
 
     int Port::estado() const
     {
@@ -892,17 +932,11 @@ namespace ports {
                 actividad::paso(titulo);
                 marcarPendiente(url, true);
                 if (nspInstaller::isNspUrl(url)) {
-                    // Un NSP: se baja entero y se instala con el instalador de Apps.
-                    const std::string destino = "/config/aio-switch-updater/download.nsp";
-                    // En partes de menos de 4 GB: en una SD FAT32 no cabe un archivo mas grande.
-                    const long c = nspInstaller::bajarEnPartes(url, destino);
-                    ProgressEvent::instance().setStatusCode(c == 200 ? 0 : c);
-                    if (c == 200 && !ProgressEvent::instance().getInterupt()) {
-                        actividad::paso("menus/common/instalando_nsp"_i18n);
-                        if (R_FAILED(nspInstaller::installAndDelete(destino))) ProgressEvent::instance().setStatusCode(STATUS_EXTRACT_FAILED);
-                    }
-                    // Lo que quede (fallo o cancelado) no se deja ocupando la SD.
-                    nspInstaller::borrarPartes(destino);
+                    // Un NSP: se instala mientras baja, sin guardarlo en la SD.
+                    Result r = 0;
+                    const long c = nspInstaller::bajarEInstalar(url, &r);
+                    ProgressEvent::instance().setStatusCode(c == 200 ? 0 : (c ? c : STATUS_DOWNLOAD_FAILED));
+                    if (c == 200 && R_FAILED(r)) ProgressEvent::instance().setStatusCode(STATUS_EXTRACT_FAILED);
                     if (ProgressEvent::instance().getStatusCode() <= 399 && !ProgressEvent::instance().getInterupt()) {
                         appUpdates::recordInstalled(url, fecha);
                         marcarPendiente(url, false);
@@ -955,8 +989,6 @@ namespace ports {
         long long necesita = 0;
         for (int i : aInstalar) {
             long long b = port.partes[i].descomprimido > 0 ? port.partes[i].descomprimido : port.partes[i].bytes;
-            // Un NSP se baja entero y despues se instala: ocupa el doble mientras tanto.
-            if (nspInstaller::isNspUrl(port.partes[i].url)) b *= 2;
             if (b <= 0) {
                 necesita = 0;
                 break;
@@ -1363,8 +1395,9 @@ std::vector<int> PortsPage::visibles() const
         const ports::Port& p = this->todos[i];
         if (!q.empty() && minusculas(p.nombre).find(q) == std::string::npos) continue;
         const int e = p.estado();
-        if (this->chip == 1 && e != 1) continue;
-        if (this->chip == 2 && e != 2) continue;
+        const bool nueva = p.versionNueva();
+        if (this->chip == 1 && e != 1 && !nueva) continue;
+        if (this->chip == 2 && (e != 2 || nueva)) continue;
         if (this->chip == 3 && p.partesDe(0) < 2) continue;
         out.push_back(i);
     }
@@ -1547,8 +1580,9 @@ void PortsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
                 nvgBeginPath(vg);
                 nvgText(vg, tx, ly + 90.0f, cortar(vg, meta, tw).c_str(), nullptr);
                 const int e = p.estado();
-                const char* clave = e == 1 ? "menus/ports/estado_si" : (e == 2 ? "menus/ports/estado_medias" : "menus/ports/estado_no");
-                nvgFillColor(vg, e == 1 ? this->a(oqb::esmeralda()) : (e == 2 ? this->a(oqb::doradoTexto()) : tenue));
+                const bool nueva = p.versionNueva();
+                const char* clave = nueva ? "menus/ports/estado_nueva" : e == 1 ? "menus/ports/estado_si" : (e == 2 ? "menus/ports/estado_medias" : "menus/ports/estado_no");
+                nvgFillColor(vg, nueva ? this->a(nvgRGB(143, 211, 240)) : e == 1 ? this->a(oqb::esmeralda()) : (e == 2 ? this->a(oqb::doradoTexto()) : tenue));
                 nvgBeginPath(vg);
                 nvgText(vg, tx, ly + 114.0f, i18n::getStr(clave).c_str(), nullptr);
             }
@@ -1579,8 +1613,9 @@ void PortsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
     int instalados = 0, aMedias = 0, enPartes = 0;
     for (const auto& p : this->todos) {
         const int e = p.estado();
-        instalados += e == 1;
-        aMedias += e == 2;
+        const bool nueva = p.versionNueva();
+        instalados += e == 1 || nueva;
+        aMedias += e == 2 && !nueva;
         enPartes += p.partesDe(0) > 1;
     }
     {
@@ -1667,13 +1702,18 @@ void PortsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
             nvgStroke(vg);
         }
         // Marcas sobre la portada.
-        if (p.actualizacion)
+        const bool nueva = p.versionNueva();
+        if (nueva)
+            pildora(vg, cx + 7.0f, cy + 17.0f, "menus/ports/pildora_nueva"_i18n, 11.0f, this->a(nvgRGBA(10, 10, 8, 210)), this->a(nvgRGB(143, 211, 240)), 20.0f);
+        else if (p.recienActualizado())
+            pildora(vg, cx + 7.0f, cy + 17.0f, "menus/ports/pildora_actualizado"_i18n, 11.0f, this->a(nvgRGBA(10, 10, 8, 210)), this->a(nvgRGB(157, 234, 154)), 20.0f);
+        else if (p.actualizacion)
             pildora(vg, cx + 7.0f, cy + 17.0f, "menus/ports/actualizacion"_i18n, 11.0f, this->a(nvgRGBA(10, 10, 8, 210)), this->a(nvgRGB(143, 211, 240)), 20.0f);
         else if (p.partesDe(0) > 1)
             pildora(vg, cx + 7.0f, cy + 17.0f, fmt::format("menus/ports/partes"_i18n, p.partesDe(0)), 11.0f, this->a(nvgRGBA(10, 10, 8, 210)), this->a(nvgRGB(242, 209, 107)), 20.0f);
         const int e = p.estado();
         if (e == 1) check(vg, cx + lado - 20.0f, cy + lado - 20.0f, 13.0f, this->a(oqb::esmeralda()), this->a(nvgRGB(6, 20, 12)));
-        if (e == 2) {
+        if (e == 2 && !nueva) {
             const int faltan = p.partesDe(0) - p.instaladas();
             nvgBeginPath(vg);
             nvgRoundedRectVarying(vg, cx, cy + lado - 26.0f, lado, 26.0f, 0, 0, 14.0f, 14.0f);

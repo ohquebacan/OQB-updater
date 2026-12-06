@@ -20,6 +20,7 @@ namespace ports {
         long long descomprimido = 0;  // lo que ocupa en la SD (0 si no se sabe)
         bool instalada = false;
         int seccion = 0;  // indice en Port::secciones (0 si el port no tiene secciones)
+        bool nueva = false;  // instalada, pero el catalogo tiene otra subida (5.3.0): cuenta como que falta
     };
 
     /* Una seccion de un port (4.8.0): el juego base, un DLC, una actualizacion,
@@ -42,6 +43,10 @@ namespace ports {
         int fijo = 0;                // > 0: arriba en «Recientes», 1 primero (5.2.0)
         bool destacado = false;      // en el filtro «Destacados» (5.2.0)
         std::string creditos;        // quien hizo el port (5.2.2), debajo de la portada
+        std::string version;         // su version (5.3.0), en la ficha
+        std::string actualizado;     // AAAA-MM-DD en que se actualizo en el catalogo (5.3.0)
+        bool versionNueva() const;   // instalado y con alguna parte subida de nuevo
+        bool recienActualizado() const;  // actualizado hace 15 dias o menos
 
         long long total() const;
         // Del juego base (sin DLC ni actualizacion).
