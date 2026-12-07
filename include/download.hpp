@@ -36,4 +36,8 @@ namespace download {
        progreso como downloadFile. Devuelve el codigo HTTP (0 si se corto). */
     long enVivo(const std::string& url, const std::function<bool(const std::uint8_t*, std::size_t)>& recibir);
 
+    /* Lo mismo, pero solo los bytes desde..hasta (inclusive). Devuelve 206 si
+       el servidor dio el trozo. */
+    long enVivoRango(const std::string& url, std::uint64_t desde, std::uint64_t hasta, const std::function<bool(const std::uint8_t*, std::size_t)>& recibir);
+
 }  // namespace download

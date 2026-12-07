@@ -289,6 +289,8 @@ namespace {
                     if (a.contains("icono") && a["icono"].is_string()) fwd::agregarIconoPropio(nro.substr(nro.rfind('/') + 1), a["icono"].get<std::string>());
                 }
             }
+            // "parches" (5.4.0): por zip nuevo, de que subidas viene y que archivos cambiaron.
+            const auto parches = datos.find("parches");
             if (urls.empty()) {
                 p.secciones.clear();
                 for (const auto& u : *partes)
@@ -304,6 +306,15 @@ namespace {
                     if (d != e->end() && d->is_number_integer()) parte.descomprimido = d->get<long long>();
                 }
                 parte.instalada = !pendientes.count(parte.url) && appUpdates::isInstalled(nxlinks, parte.url);
+                if (parches != datos.end() && parches->is_object() && parches->contains(parte.url)) {
+                    const auto& pj = (*parches)[parte.url];
+                    if (pj.is_object() && pj.contains("de") && pj["de"].is_array() && pj.contains("archivos") && pj["archivos"].is_array()) {
+                        for (const auto& d : pj["de"])
+                            if (d.is_string()) parte.parcheDe.push_back(d.get<std::string>());
+                        for (const auto& f : pj["archivos"])
+                            if (f.is_string() && !f.get<std::string>().empty()) parte.parcheArchivos.push_back(f.get<std::string>());
+                    }
+                }
                 /* Con secciones, las partes comparten archivos (la actualizacion
                    reemplaza el .nro del juego; el espanol y el ingles son los
                    mismos archivos): cuentan solo si esta app las instalo. */
@@ -316,6 +327,18 @@ namespace {
                     appUpdates::hasUpdate(nxlinks, registro, parte.url)) {
                     parte.instalada = false;
                     parte.nueva = true;
+                }
+                /* La subida cambio de nombre (5.4.0): si esta app instalo la de
+                   antes y la nueva todavia no, es una actualizacion y basta con
+                   bajar los archivos que cambiaron. */
+                if (!parte.parcheArchivos.empty() && !pendientes.count(parte.url) && registro.is_object() && !registro.contains(parte.url)) {
+                    for (const auto& d : parte.parcheDe)
+                        if (registro.contains(d) && !pendientes.count(d)) {
+                            parte.instalada = false;
+                            parte.nueva = true;
+                            parte.soloParche = true;
+                            break;
+                        }
                 }
                 if (const auto* e = versionDe(nxlinks, parte.url)) {
                     const auto f = e->find("fecha");
@@ -928,7 +951,9 @@ namespace ports {
                 for (const auto& otra : port.partes)
                     if (otra.seccion != port.partes[i].seccion && port.secciones[otra.seccion].grupo == g) pisadas.push_back(otra.url);
             }
-            pasos.push_back({titulo, [url, fecha, nroPath, titulo, pisadas]() {
+            const bool soloParche = port.partes[i].soloParche;
+            const std::vector<std::string> parcheArchivos = port.partes[i].parcheArchivos, parcheDe = port.partes[i].parcheDe;
+            pasos.push_back({titulo, [url, fecha, nroPath, titulo, pisadas, soloParche, parcheArchivos, parcheDe]() {
                 actividad::paso(titulo);
                 marcarPendiente(url, true);
                 if (nspInstaller::isNspUrl(url)) {
@@ -945,6 +970,23 @@ namespace ports {
                 }
                 const zipvivo::Indice idx = zipvivo::leerIndice(url);
                 if (!idx.entradas.empty()) guardarLista(url, fecha, archivosDelIndice(idx));
+                /* Actualizacion (5.4.0): solo los archivos que cambiaron. Si algo
+                   no se puede, se instala la parte entera como siempre. */
+                if (soloParche && idx.apto) {
+                    brls::Logger::info("ports: {} solo {} archivos", url, parcheArchivos.size());
+                    if (nroPath->empty() && !idx.nro.empty()) *nroPath = idx.nro;
+                    const long c = zipvivo::instalarSolo(url, idx, parcheArchivos);
+                    if (c == 200 && !ProgressEvent::instance().getInterupt()) {
+                        ProgressEvent::instance().setStatusCode(0);
+                        appUpdates::recordInstalled(url, fecha);
+                        marcarPendiente(url, false);
+                        for (const auto& u : parcheDe) appUpdates::forgetInstalled(u);
+                        for (const auto& u : pisadas) appUpdates::forgetInstalled(u);
+                        return;
+                    }
+                    brls::Logger::info("ports: {} sin parche ({}); se instala entera", url, c);
+                    if (ProgressEvent::instance().getInterupt()) return;
+                }
                 if (idx.apto) {
                     if (nroPath->empty() && !idx.nro.empty()) *nroPath = idx.nro;
                     const long c = zipvivo::instalar(url, idx);
@@ -969,6 +1011,7 @@ namespace ports {
                     appUpdates::recordInstalled(url, fecha);
                     marcarPendiente(url, false);
                     for (const auto& u : pisadas) appUpdates::forgetInstalled(u);
+                    for (const auto& u : parcheDe) appUpdates::forgetInstalled(u);
                 }
             }});
         }
@@ -988,6 +1031,7 @@ namespace ports {
            instalar igual se revisa parte por parte). */
         long long necesita = 0;
         for (int i : aInstalar) {
+            if (port.partes[i].soloParche) continue;  // unos pocos archivos: lo revisa la instalacion
             long long b = port.partes[i].descomprimido > 0 ? port.partes[i].descomprimido : port.partes[i].bytes;
             if (b <= 0) {
                 necesita = 0;

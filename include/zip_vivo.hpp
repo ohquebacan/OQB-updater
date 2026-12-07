@@ -42,4 +42,10 @@ namespace zipvivo {
        parte se marca pendiente y se vuelve a instalar entera. */
     long instalar(const std::string& url, const Indice& indice);
 
+    /* Solo algunos archivos del zip (5.4.0): cada uno se baja con un pedido
+       parcial (su cabecera y sus datos) y se escribe en su lugar. Los nombres,
+       como en el indice (sin la carpeta envoltorio). Devuelve 200 si quedaron
+       todos; si falta alguno en el zip, STATUS_CORRUPT_ARCHIVE sin tocar nada. */
+    long instalarSolo(const std::string& url, const Indice& indice, const std::vector<std::string>& archivos);
+
 }  // namespace zipvivo

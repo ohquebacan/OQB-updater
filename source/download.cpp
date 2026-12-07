@@ -665,6 +665,14 @@ namespace download {
 
     long enVivo(const std::string& url, const std::function<bool(const std::uint8_t*, std::size_t)>& recibir)
     {
+        return enVivoRango(url, 0, 0, recibir);
+    }
+
+    long enVivoRango(const std::string& url, std::uint64_t desde, std::uint64_t hasta, const std::function<bool(const std::uint8_t*, std::size_t)>& recibir)
+    {
+        // desde == hasta == 0: el archivo entero (enVivo).
+        const bool conRango = desde != 0 || hasta != 0;
+        const std::string r = std::to_string(desde) + "-" + std::to_string(hasta);
         CURL* curl = curl_easy_init();
         download::protegerSockets(curl);
         if (!curl) return 0;
@@ -677,6 +685,7 @@ namespace download {
         curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
         curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);
         curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L);
+        if (conRango) curl_easy_setopt(curl, CURLOPT_RANGE, r.c_str());
         curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, alVivo);
         curl_easy_setopt(curl, CURLOPT_WRITEDATA, &v);
         // Bloques grandes: menos llamadas y escrituras mas largas en la SD.

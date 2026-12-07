@@ -375,4 +375,49 @@ namespace zipvivo {
         return 200;
     }
 
+    long instalarSolo(const std::string& url, const Indice& indice, const std::vector<std::string>& archivos)
+    {
+        // Primero se busca todo: si falta uno, no se toca nada.
+        std::vector<const Entrada*> elegidas;
+        std::uint64_t ocupa = 0;
+        for (const auto& nombre : archivos) {
+            const auto it = std::find_if(indice.entradas.begin(), indice.entradas.end(), [&nombre](const Entrada& e) { return e.nombre == nombre; });
+            if (it == indice.entradas.end()) return STATUS_CORRUPT_ARCHIVE;
+            elegidas.push_back(&*it);
+            ocupa += it->descomprimido;
+        }
+        s64 libre = 0;
+        if (R_SUCCEEDED(fs::getFreeStorageSD(libre)) && (std::uint64_t)libre < ocupa + (32ull << 20))
+            return STATUS_NO_SPACE;
+        for (const Entrada* e : elegidas) {
+            // La cabecera local dice cuanto mide el nombre y el extra antes de los datos.
+            std::string cab;
+            if (download::rango(url, e->posicion, e->posicion + 29, cab) != 206 || cab.size() != 30 || u32(cab, 0) != 0x04034b50)
+                return STATUS_CORRUPT_ARCHIVE;
+            const std::uint64_t fin = e->posicion + 30 + u16(cab, 26) + u16(cab, 28) + e->comprimido;
+            /* Se escribe aparte y se cambia de nombre al final: si se corta o
+               el CRC no da, el archivo de antes sigue entero. */
+            std::vector<Entrada> una(1, *e);
+            una[0].posicion = 0;
+            una[0].nombre = e->nombre + ".oqbnuevo";
+            const std::string temporal = std::string(ROOT_PATH) + una[0].nombre, destino = std::string(ROOT_PATH) + e->nombre;
+            long codigo = 0, error = 0;
+            bool completo = false;
+            {
+                Escritor escritor(una);
+                codigo = download::enVivoRango(url, e->posicion, fin - 1, [&escritor](const std::uint8_t* d, std::size_t n) { return escritor.recibir(d, n); });
+                error = escritor.error();
+                completo = escritor.completo();
+            }
+            if (error || codigo != 206 || !completo) {
+                std::remove(temporal.c_str());
+                if (error) return error;
+                return codigo == 0 ? STATUS_DOWNLOAD_FAILED : (codigo >= 400 ? codigo : STATUS_INCOMPLETE_DOWNLOAD);
+            }
+            std::remove(destino.c_str());
+            if (std::rename(temporal.c_str(), destino.c_str()) != 0) return STATUS_EXTRACT_FAILED;
+        }
+        return 200;
+    }
+
 }  // namespace zipvivo

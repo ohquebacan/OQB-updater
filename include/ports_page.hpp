@@ -21,6 +21,11 @@ namespace ports {
         bool instalada = false;
         int seccion = 0;  // indice en Port::secciones (0 si el port no tiene secciones)
         bool nueva = false;  // instalada, pero el catalogo tiene otra subida (5.3.0): cuenta como que falta
+        /* Actualizacion por partes (5.4.0): el catalogo dice de que subida viene
+           ("de") y que archivos cambiaron ("archivos"). Si esta app instalo una
+           de las de antes, se bajan solo esos archivos del zip nuevo. */
+        std::vector<std::string> parcheDe, parcheArchivos;
+        bool soloParche = false;
     };
 
     /* Una seccion de un port (4.8.0): el juego base, un DLC, una actualizacion,
