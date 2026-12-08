@@ -198,7 +198,11 @@ void WorkerPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned hei
         }
         else {
             this->progressDisp->setProgress(ProgressEvent::instance().getStep(), ProgressEvent::instance().getMax());
+            // El "0%" no tiene padre y no seguia el fundido de la pagina.
+            nvgSave(vg);
+            nvgGlobalAlpha(vg, this->getAlpha());
             this->progressDisp->frame(ctx);
+            nvgRestore(vg);
             if (ProgressEvent::instance().getTotal()) {
                 this->label->setText(formatLabelText(ProgressEvent::instance().getSpeed(), ProgressEvent::instance().getNow(), ProgressEvent::instance().getTotal()));
             }
@@ -212,12 +216,7 @@ void WorkerPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned hei
             // mientras la pagina se iba o llegaba con el fundido.
             nvgSave(vg);
             nvgGlobalAlpha(vg, this->getAlpha());
-            // Con la transparencia de la vista: si no, la Trifuerza quedaba encima
-    // mientras la pagina se iba o llegaba con el fundido.
-    nvgSave(vg);
-    nvgGlobalAlpha(vg, this->getAlpha());
-    drawIconoCarga(vg, this->x + this->width / 2.0f, this->y + this->height / 2.0f - 145.0f, tAnim);
-    nvgRestore(vg);
+            drawIconoCarga(vg, this->x + this->width / 2.0f, this->y + this->height / 2.0f - 145.0f, tAnim);
             nvgRestore(vg);
 
             this->drawCascada(vg, this->x + this->width / 2.0f, this->y + this->height / 2.0f + style->CrashFrame.buttonHeight + 28.0f, this->width * 0.8f, ctx);
@@ -300,7 +299,11 @@ void WorkerPage::drawCola(NVGcontext* vg, int x, int y, unsigned width, unsigned
         else
             texto = e.pasos > 1 ? fmt::format("{} ({}/{})", e.paso, e.pasoNum, e.pasos) : e.paso;
         this->progressDisp->setProgress(ProgressEvent::instance().getStep(), ProgressEvent::instance().getMax());
+        // El "0%" no tiene padre y no seguia el fundido de la pagina.
+        nvgSave(vg);
+        nvgGlobalAlpha(vg, this->getAlpha());
         this->progressDisp->frame(ctx);
+        nvgRestore(vg);
     }
     else if (antes >= 0) {
         texto = fmt::format("menus/cola/en_cola"_i18n, antes + (e.trabajando ? 1 : 0));
@@ -313,7 +316,10 @@ void WorkerPage::drawCola(NVGcontext* vg, int x, int y, unsigned width, unsigned
     this->label->frame(ctx);
 
     const float tAnim = std::chrono::duration<float>(std::chrono::steady_clock::now() - this->inicioAnimacion).count();
+    nvgSave(vg);
+    nvgGlobalAlpha(vg, this->getAlpha());
     drawIconoCarga(vg, this->x + this->width / 2.0f, this->y + this->height / 2.0f - 145.0f, tAnim);
+    nvgRestore(vg);
     if (e.actualId == this->colaId)
         this->drawCascada(vg, this->x + this->width / 2.0f, this->y + this->height / 2.0f + style->CrashFrame.buttonHeight + 28.0f, this->width * 0.8f, ctx);
 
