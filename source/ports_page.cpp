@@ -734,11 +734,41 @@ namespace {
             nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
             nvgBeginPath(vg);
             nvgText(vg, rx + 54.0f, ry + bh / 2 + 1, boton.c_str(), nullptr);
-            if (this->port.partes.size() > 1) {
+            // Instalado (aunque sea a medias): al lado, el boton rojo de X para eliminar.
+            float finBotones = rx + bw;
+            bool algoInstalado = false;
+            for (const auto& pt : this->port.partes) algoInstalado = algoInstalado || pt.instalada;
+            if (algoInstalado) {
+                const std::string elim = "menus/ports/eliminar"_i18n;
+                nvgFontSize(vg, 19.0f);
+                const float ex = rx + bw + 16.0f, ew = nvgTextBounds(vg, 0, 0, elim.c_str(), nullptr, nullptr) + 90.0f;
+                const NVGcolor rojo = this->a(nvgRGB(214, 48, 49)), blanco = this->a(nvgRGB(255, 255, 255));
+                nvgBeginPath(vg);
+                nvgRoundedRect(vg, ex, ry, ew, bh, 14.0f);
+                nvgFillColor(vg, rojo);
+                nvgFill(vg);
+                nvgBeginPath(vg);
+                nvgCircle(vg, ex + 30.0f, ry + bh / 2, 12.0f);
+                nvgFillColor(vg, blanco);
+                nvgFill(vg);
+                nvgFontSize(vg, 14.0f);
+                nvgFillColor(vg, rojo);
+                nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+                nvgBeginPath(vg);
+                nvgText(vg, ex + 30.0f, ry + bh / 2 + 1, "X", nullptr);
+                nvgFontSize(vg, 19.0f);
+                nvgFillColor(vg, blanco);
+                nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+                nvgBeginPath(vg);
+                nvgText(vg, ex + 54.0f, ry + bh / 2 + 1, elim.c_str(), nullptr);
+                finBotones = ex + ew;
+            }
+            if (this->port.partes.size() > 1 && !algoInstalado) {
                 nvgFontSize(vg, 14.0f);
                 nvgFillColor(vg, tenue);
+                nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
                 nvgBeginPath(vg);
-                nvgText(vg, rx + bw + 18.0f, ry + bh / 2, "menus/ports/cancelar_nota"_i18n.c_str(), nullptr);
+                nvgText(vg, finBotones + 18.0f, ry + bh / 2, "menus/ports/cancelar_nota"_i18n.c_str(), nullptr);
             }
             if (est == 1 && !this->port.nro.empty()) {
                 nvgFontSize(vg, 15.0f);
