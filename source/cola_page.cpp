@@ -72,6 +72,14 @@ namespace {
 
         void draw(NVGcontext* vg, int x, int y, unsigned width, unsigned height, brls::Style* style, brls::FrameContext* ctx) override
         {
+            nvgSave(vg);
+            nvgGlobalAlpha(vg, this->getAlpha());
+            this->dibujar(vg, x, y, width, height, ctx);
+            nvgRestore(vg);
+        }
+
+        void dibujar(NVGcontext* vg, int x, int y, unsigned width, unsigned height, brls::FrameContext* ctx)
+        {
             nvgBeginPath(vg);
             nvgRect(vg, x, y, width, height);
             nvgFillColor(vg, nvgRGB(0, 0, 0));
