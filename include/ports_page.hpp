@@ -97,6 +97,7 @@ private:
     nlohmann::ordered_json nxlinks;
     std::vector<ports::Port> todos;
     int chip = 0, elegido = 0, primeraFila = 0, columnas = 6;
+    void hintVerTodo();  // "B Ver todo" en la barra solo con una busqueda puesta
     std::vector<int> chipsVisibles() const;  // 0 todos, 1 instalados, 2 a medias, 3 en partes
     int orden = 0;  // 0 recientes, 1 mas pesados, 2 mas livianos, 3 A-Z (Y lo cambia)
     int genInstalaciones = -1;

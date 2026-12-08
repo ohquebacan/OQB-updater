@@ -1350,6 +1350,18 @@ PortsPage::PortsPage(const nlohmann::ordered_json& nxlinks) : nxlinks(nxlinks)
             this->filtro = q;
         this->elegido = this->primeraFila = 0;
         this->enCarrusel = false;
+        this->hintVerTodo();
+        return true;
+    });
+    /* Con una busqueda puesta, B vuelve a la lista completa: el teclado no
+       deja confirmar un texto vacio (lo toma como cancelar) y no habia otra
+       forma de salir de los resultados. */
+    this->registerAction("", brls::Key::B, [this] {
+        if (this->filtro.empty()) return false;
+        this->filtro.clear();
+        this->elegido = this->primeraFila = 0;
+        this->enCarrusel = false;
+        this->hintVerTodo();
         return true;
     });
     this->registerAction("menus/ports/hint_orden"_i18n, brls::Key::Y, [this] {
@@ -1375,6 +1387,12 @@ PortsPage::~PortsPage()
     NVGcontext* vg = brls::Application::getNVGContext();
     for (auto& p : this->todos)
         if (p.imagen > 0) nvgDeleteImage(vg, p.imagen);
+}
+
+void PortsPage::hintVerTodo()
+{
+    this->updateActionHint(brls::Key::B, this->filtro.empty() ? "" : "menus/ports/hint_ver_todo"_i18n);
+    brls::Application::getGlobalHintsUpdateEvent()->fire();
 }
 
 void PortsPage::releer()
