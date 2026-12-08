@@ -1136,7 +1136,14 @@
         "esperando_corto": "Downloads",
         "salir_pregunta": "Downloads are still running. If you exit now they stop; anything left half-way can be installed again later.",
         "seguir": "Stay",
-        "salir": "Exit anyway"
+        "salir": "Exit anyway",
+        "apagar_pantalla": "Screen off",
+        "pantalla_pregunta": "How do you want the screen while it downloads?\n\nAny button turns it back on, and it turns on by itself when it finishes.",
+        "pantalla_tenue": "Dim, with the progress",
+        "pantalla_apagada": "Fully off",
+        "aod_mas": "{} more queued",
+        "aod_espera": "Queued, after {}",
+        "aod_despertar": "Any button turns the screen on"
     },
     "ports": {
         "revisando_comparte": "Checking what it shares with {}",

@@ -1,6 +1,7 @@
 #include "dialogo_centrado.hpp"
 #include "led.hpp"
 #include "worker_page.hpp"
+#include "cola_page.hpp"
 #include "confirm_page.hpp"
 #include "oqb_theme.hpp"
 
@@ -214,7 +215,7 @@ void WorkerPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned hei
     }
 }
 
-WorkerPage* WorkerPage::deCola(brls::StagedAppletFrame* frame, std::function<int()> agregar)
+WorkerPage* WorkerPage::deCola(brls::StagedAppletFrame* frame, std::function<int()> agregar, bool apagarPantalla)
 {
     WorkerPage* w = new WorkerPage(frame, "", nullptr);
     w->colaId = -1;
@@ -235,6 +236,15 @@ WorkerPage* WorkerPage::deCola(brls::StagedAppletFrame* frame, std::function<int
         }
         return true;
     });
+    // Ports (bajan mucho): − deja la pantalla negra o apagada mientras baja.
+    if (apagarPantalla)
+        w->registerAction("menus/cola/apagar_pantalla"_i18n, brls::Key::MINUS, [w] {
+            const cola::Estado e = cola::estado();
+            bool sigue = w->colaId > 0 && e.actualId == w->colaId;
+            for (int i : e.esperaIds) sigue = sigue || i == w->colaId;
+            if (sigue) apagarPantallaDescarga(w->colaId);
+            return true;
+        });
     return w;
 }
 

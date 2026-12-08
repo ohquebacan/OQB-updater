@@ -1157,7 +1157,14 @@
       "esperando_corto": "Downloads",
       "salir_pregunta": "Ainda há downloads em andamento. Se sair agora eles param; o que ficou pela metade pode ser instalado depois.",
       "seguir": "Ficar",
-      "salir": "Sair mesmo assim"
+      "salir": "Sair mesmo assim",
+    "apagar_pantalla": "Desligar tela",
+    "pantalla_pregunta": "Como você quer a tela enquanto baixa?\n\nQualquer botão a liga de novo, e ela liga sozinha ao terminar.",
+    "pantalla_tenue": "Escura, com o progresso",
+    "pantalla_apagada": "Totalmente desligada",
+    "aod_mas": "mais {} na fila",
+    "aod_espera": "Na fila, depois de {}",
+    "aod_despertar": "Qualquer botão liga a tela"
   },
   "ports": {
       "revisando_comparte": "Verificando o que compartilha com {}",

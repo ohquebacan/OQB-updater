@@ -6,6 +6,9 @@
 
 /* La cola de descargas (5.0.0): lo que se instala ahora con su barra, lo que
    espera (se puede quitar o cambiar de orden) y lo ultimo terminado. */
+// Pantalla negra (o apagada) mientras baja ese trabajo de la cola; la enciende cualquier boton.
+void apagarPantallaDescarga(int id);
+
 class ColaPage : public brls::View
 {
 public:

@@ -6,6 +6,11 @@
 #include "confirm_page.hpp"
 #include "worker_page.hpp"
 #include "oqb_theme.hpp"
+#include "dialogo_centrado.hpp"
+
+#include <switch.h>
+#include <fstream>
+#include <chrono>
 
 namespace i18n = brls::i18n;
 using namespace i18n::literals;
@@ -31,7 +36,152 @@ namespace {
         nvgText(vg, x, y, s.c_str(), nullptr);
     }
 
+    /* Pantalla negra mientras baja un port (como en Bacán Shop): negra con una
+       Trifuerza tenue que respira y cambia de lugar cada minuto (para no marcar
+       una OLED), o con la luz apagada del todo. Cualquier boton la enciende, y
+       se enciende sola cuando ese trabajo termina. */
+    const char PREF_PANTALLA[] = "/config/aio-switch-updater/pantalla_descarga.txt";
+
+    std::string prefPantalla()
+    {
+        std::ifstream f(PREF_PANTALLA);
+        std::string s;
+        std::getline(f, s);
+        return s;
+    }
+
+    class PantallaNegra : public brls::View
+    {
+    public:
+        PantallaNegra(int id, bool apagar) : id(id), apagada(apagar), inicio(std::chrono::steady_clock::now())
+        {
+            if (this->apagada && R_FAILED(appletSetLcdBacklightOffEnabled(true))) this->apagada = false;
+            for (brls::Key k : {brls::Key::A, brls::Key::B, brls::Key::X, brls::Key::Y, brls::Key::L, brls::Key::R, brls::Key::PLUS,
+                                brls::Key::MINUS, brls::Key::LSTICK, brls::Key::RSTICK, brls::Key::DUP, brls::Key::DDOWN, brls::Key::DLEFT,
+                                brls::Key::DRIGHT})
+                this->registerAction("", k, [this] { this->encender(); return true; }, true);
+        }
+        ~PantallaNegra() override
+        {
+            if (this->apagada) appletSetLcdBacklightOffEnabled(false);
+        }
+        brls::View* getDefaultFocus() override { return this; }
+        void layout(NVGcontext* vg, brls::Style* style, brls::FontStash* stash) override {}
+        void onFocusGained() override { this->focused = true; }
+        void onFocusLost() override { this->focused = false; }
+
+        void draw(NVGcontext* vg, int x, int y, unsigned width, unsigned height, brls::Style* style, brls::FrameContext* ctx) override
+        {
+            nvgBeginPath(vg);
+            nvgRect(vg, x, y, width, height);
+            nvgFillColor(vg, nvgRGB(0, 0, 0));
+            nvgFill(vg);
+            // Termino (o se cancelo): se enciende sola y queda el resultado a la vista.
+            const cola::Estado e = cola::estado();
+            bool sigue = e.actualId == this->id;
+            for (int w : e.esperaIds) sigue = sigue || w == this->id;
+            if (!sigue) {
+                this->encender();
+                return;
+            }
+            if (this->apagada) return;
+            const float t = std::chrono::duration<float>(std::chrono::steady_clock::now() - this->inicio).count();
+            // Lo que se ve, como en Bacan Shop: el juego, en que va, % y velocidad.
+            std::string l1, l2;
+            if (e.actualId == this->id) {
+                l1 = e.actual;
+                double frac = e.total > 0 ? e.ahora / e.total : (e.max > 0 ? (double)e.step / e.max : 0);
+                frac = std::max(0.0, std::min(1.0, frac));
+                l2 = e.paso;
+                l2 += " · " + std::to_string((int)std::lround(frac * 100)) + " %";
+                if (e.velocidad > 0) l2 += " · " + mb(e.velocidad) + "/s";
+                const int mas = (int)e.esperaIds.size();
+                if (mas > 0) l2 += " · " + fmt::format("menus/cola/aod_mas"_i18n, mas);
+            }
+            else {
+                l1 = fmt::format("menus/cola/aod_espera"_i18n, e.actual);
+                l2 = "menus/cola/aod_despertar"_i18n;
+            }
+            // Respira despacio, siempre tenue; todo el bloque cambia de lugar cada
+            // minuto para no marcar una OLED.
+            const float alfa = 0.135f + 0.065f * std::sin(t * 2.0f * (float)M_PI / 5.0f);
+            const float blockW = 640.0f, side = 84.0f, blockH = side + 90.0f, margen = 60.0f;
+            const uint32_t minuto = (uint32_t)(t / 60.0f);
+            uint32_t h = minuto * 2654435761u + 0x9E3779B9u;
+            h ^= h >> 15;
+            const float fx = minuto == 0 ? 0.5f : (h & 0xFFFF) / 65535.0f;
+            const float fy = minuto == 0 ? 0.5f : ((h >> 16) & 0xFFFF) / 65535.0f;
+            const float bx = x + margen + fx * std::max(1.0f, width - 2 * margen - blockW);
+            const float by = y + margen + fy * std::max(1.0f, height - 2 * margen - blockH);
+            const float cx = bx + blockW / 2;
+            const float s = side / 2.0f, th = s * std::sqrt(3.0f) / 2;
+            auto tri = [&](float tcx, float top) {
+                nvgMoveTo(vg, tcx, top);
+                nvgLineTo(vg, tcx + s / 2, top + th);
+                nvgLineTo(vg, tcx - s / 2, top + th);
+                nvgClosePath(vg);
+            };
+            NVGcolor c = oqb::acentoBase(false);
+            c.a = alfa;
+            nvgBeginPath(vg);
+            tri(cx, by);
+            tri(cx - s / 2, by + th);
+            tri(cx + s / 2, by + th);
+            nvgFillColor(vg, c);
+            nvgFill(vg);
+            nvgFontFaceId(vg, ctx->fontStash->regular);
+            nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_TOP);
+            float ty = by + 2 * th + 22.0f;
+            nvgFontSize(vg, 22.0f);
+            nvgFillColor(vg, nvgRGBAf(0.93f, 0.93f, 0.90f, 0.30f));
+            nvgBeginPath(vg);
+            nvgText(vg, cx, ty, l1.c_str(), nullptr);
+            ty += 32.0f;
+            nvgFontSize(vg, 18.0f);
+            nvgFillColor(vg, nvgRGBAf(0.93f, 0.93f, 0.90f, 0.24f));
+            nvgBeginPath(vg);
+            nvgText(vg, cx, ty, l2.c_str(), nullptr);
+        }
+
+    private:
+        int id;
+        bool apagada;
+        bool cerrando = false;
+        std::chrono::steady_clock::time_point inicio;
+
+        void encender()
+        {
+            if (this->cerrando) return;
+            this->cerrando = true;
+            if (this->apagada) {
+                appletSetLcdBacklightOffEnabled(false);
+                this->apagada = false;
+            }
+            brls::Application::popView(brls::ViewAnimation::FADE);
+        }
+    };
+
+    void apagarPantalla(int id)
+    {
+        auto abrir = [id](bool apagar) { brls::Application::pushView(new PantallaNegra(id, apagar), brls::ViewAnimation::FADE); };
+        const std::string pref = prefPantalla();
+        if (pref == "tenue" || pref == "apagada") {
+            abrir(pref == "apagada");
+            return;
+        }
+        // La primera vez se pregunta y se recuerda.
+        brls::Dialog* d = new DialogoCentrado("menus/cola/pantalla_pregunta"_i18n, 400);
+        for (const bool apagar : {false, true})
+            d->addButton(apagar ? "menus/cola/pantalla_apagada"_i18n : "menus/cola/pantalla_tenue"_i18n, [d, apagar, abrir](brls::View*) {
+                std::ofstream(PREF_PANTALLA) << (apagar ? "apagada" : "tenue");
+                d->close([abrir, apagar] { abrir(apagar); });
+            });
+        d->open();
+    }
+
 }  // namespace
+
+void apagarPantallaDescarga(int id) { apagarPantalla(id); }
 
 ColaPage::ColaPage()
 {
@@ -216,7 +366,11 @@ InstalacionPage::InstalacionPage(int id, const std::string& nombre) : id(id), no
         brls::Application::popView();
         return true;
     });
-    this->registerAction("", brls::Key::MINUS, [] { return true; }, true);
+    // − apaga la pantalla mientras baja; al terminar ya no hace falta.
+    this->registerAction("menus/cola/apagar_pantalla"_i18n, brls::Key::MINUS, [this] {
+        if (this->fase != 2) apagarPantalla(this->id);
+        return true;
+    });
 }
 
 void InstalacionPage::abrir(int id, const std::string& nombre)
@@ -288,6 +442,7 @@ void InstalacionPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigne
             this->fase = 2;
             this->updateActionHint(brls::Key::B, "menus/common/back"_i18n);
             this->setActionAvailable(brls::Key::X, false);
+            this->setActionAvailable(brls::Key::MINUS, false);
             this->registerAction("menus/common/ok"_i18n, brls::Key::A, [] {
                 brls::Application::popView();
                 return true;

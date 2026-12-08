@@ -1157,7 +1157,14 @@
         "esperando_corto": "Descargas",
         "salir_pregunta": "Todavía hay descargas en curso. Si sales ahora se cortan; lo que quedó a medias se puede volver a instalar después.",
         "seguir": "Seguir aquí",
-        "salir": "Salir igual"
+        "salir": "Salir igual",
+        "apagar_pantalla": "Apagar pantalla",
+        "pantalla_pregunta": "¿Cómo quieres la pantalla mientras baja?\n\nCualquier botón la vuelve a encender, y se enciende sola al terminar.",
+        "pantalla_tenue": "Tenue, con el avance",
+        "pantalla_apagada": "Apagada del todo",
+        "aod_mas": "{} más en cola",
+        "aod_espera": "En cola, detrás de {}",
+        "aod_despertar": "Cualquier botón enciende la pantalla"
     },
     "ports": {
         "revisando_comparte": "Revisando qué comparte con {}",

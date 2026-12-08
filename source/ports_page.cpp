@@ -465,7 +465,9 @@ namespace {
                 });
             }
             // Instalado: Y vuelve a crear el acceso directo del menu HOME.
-            if (this->port.estado() == 1 && (!this->port.nro.empty() || !this->port.accesos.empty())) {
+            bool traeNsp = false;
+            for (const auto& pt : this->port.partes) traeNsp = traeNsp || nspInstaller::isNspUrl(pt.url);
+            if (this->port.estado() == 1 && !traeNsp && (!this->port.nro.empty() || !this->port.accesos.empty())) {
                 const std::vector<std::string> nros = this->port.accesos.empty() ? std::vector<std::string>{this->port.nro} : this->port.accesos;
                 const std::string nombre = this->port.nombre;
                 this->registerAction("menus/ports/acceso_directo"_i18n, brls::Key::Y, [nros, nombre] {
@@ -770,7 +772,9 @@ namespace {
                 nvgBeginPath(vg);
                 nvgText(vg, finBotones + 18.0f, ry + bh / 2, "menus/ports/cancelar_nota"_i18n.c_str(), nullptr);
             }
-            if (est == 1 && !this->port.nro.empty()) {
+            bool conNsp = false;
+            for (const auto& pt : this->port.partes) conNsp = conNsp || nspInstaller::isNspUrl(pt.url);
+            if (est == 1 && !conNsp && !this->port.nro.empty()) {
                 nvgFontSize(vg, 15.0f);
                 nvgTextLineHeight(vg, 1.35f);
                 nvgFillColor(vg, tenue);
@@ -1235,6 +1239,10 @@ namespace ports {
         auto nroPath = std::make_shared<std::string>();
         const std::vector<std::string> propios = port.accesos;
         const std::string nombre = port.nombre;
+        /* Si el port trae su NSP, ese ya crea su entrada en el HOME: ofrecer
+           ademas el acceso directo del .nro la duplicaba (Steven Universe). */
+        bool traeNsp = false;
+        for (const auto& pt : port.partes) traeNsp = traeNsp || nspInstaller::isNspUrl(pt.url);
         std::vector<cola::Paso> pasos = pasosDe(nxlinks, port, aInstalar, nroPath);
         pasos.push_back({"", [nxlinks]() { appUpdates::precalentar(nxlinks); }});
         // La pantalla de siempre, mirando ese trabajo de la cola.
@@ -1243,14 +1251,15 @@ namespace ports {
         // Lo que va a ocupar, para que lo siguiente que se encole lo descuente del espacio libre.
         long long bytes = 0;
         for (int i : aInstalar) bytes += port.partes[i].descomprimido > 0 ? port.partes[i].descomprimido : port.partes[i].bytes;
-        frame->addStage(WorkerPage::deCola(frame, [nombre, pasos, nroPath, propios, bytes]() {
+        frame->addStage(WorkerPage::deCola(frame, [nombre, pasos, nroPath, propios, bytes, traeNsp]() {
             // Ya en la cola (se toco Instalar dos veces): se muestra ese, no se baja otra vez.
             if (const int ya = cola::idDe(nombre)) return ya;
-            return cola::agregar(nombre, pasos, [nroPath, propios]() {
+            return cola::agregar(nombre, pasos, [nroPath, propios, traeNsp]() {
+                if (traeNsp) return std::vector<std::string>{};
                 if (!propios.empty()) return propios;
                 return nroPath->empty() ? std::vector<std::string>{} : std::vector<std::string>{*nroPath};
             }, bytes);
-        }));
+        }, true));
         frame->addStage((new ConfirmPage_Done(frame, "menus/common/all_done"_i18n))->returnToList());
         brls::Application::pushView(frame);
     }

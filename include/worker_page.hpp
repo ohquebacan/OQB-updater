@@ -52,7 +52,7 @@ public:
     /* La misma pantalla para un trabajo de la cola (los ports, 5.0.0): muestra
        su avance con la Trifuerza, la barra y la cascada; B lo manda a la cola
        y se sigue usando la app; X lo cancela. */
-    static WorkerPage* deCola(brls::StagedAppletFrame* frame, std::function<int()> agregar);
+    static WorkerPage* deCola(brls::StagedAppletFrame* frame, std::function<int()> agregar, bool apagarPantalla = false);
 
     void draw(NVGcontext* vg, int x, int y, unsigned width, unsigned height, brls::Style* style, brls::FrameContext* ctx) override;
     void layout(NVGcontext* vg, brls::Style* style, brls::FontStash* stash) override;
