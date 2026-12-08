@@ -298,10 +298,13 @@ void ColaPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
                 return true;
             }, !e.trabajando);
             brls::Application::getGlobalHintsUpdateEvent()->fire();
+            // La barra no mira "available": un texto vacio es lo que la oculta.
             this->setActionAvailable(brls::Key::Y, limpiar);
             this->setActionAvailable(brls::Key::X, quitar);
             this->setActionAvailable(brls::Key::A, ver);
-            if (quitar) this->updateActionHint(brls::Key::X, this->cursor == 0 ? "menus/common/cancel"_i18n : "menus/cola/quitar_corto"_i18n);
+            this->updateActionHint(brls::Key::Y, limpiar ? "menus/cola/limpiar"_i18n : "");
+            this->updateActionHint(brls::Key::A, ver ? "menus/cola/ver"_i18n : "");
+            this->updateActionHint(brls::Key::X, !quitar ? "" : this->cursor == 0 ? "menus/common/cancel"_i18n : "menus/cola/quitar_corto"_i18n);
         }
     }
 
@@ -378,7 +381,7 @@ void ColaPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
         for (const auto& h : e.hechos) {
             if (ly > y + height - 40) break;
             const bool bien = h.error.empty() && !h.cancelado;
-            const std::string marca = bien ? "✓  " : "✗  ";
+            const std::string marca;  // la fuente no trae ✓ ni ✗: el color ya lo dice
             const std::string estado = h.cancelado ? "menus/cola/cancelado"_i18n : h.error;
             texto(vg, lx, ly, marca + h.nombre, 18.0f, bien ? this->a(oqb::verdeTexto()) : this->a(oqb::rojoTexto()));
             if (!estado.empty()) texto(vg, lx + ancho, ly, estado, 16.0f, gris, NVG_ALIGN_RIGHT);
