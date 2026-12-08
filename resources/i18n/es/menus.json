@@ -1146,6 +1146,7 @@
         "terminados": "TERMINADOS",
         "cancelado": "Cancelado",
         "quitar": "Quitar / cancelar",
+        "quitar_corto": "Quitar",
         "subir": "Subir",
         "bajar": "Bajar",
         "limpiar": "Limpiar terminados",

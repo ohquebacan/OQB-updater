@@ -78,8 +78,10 @@ namespace {
             nvgFill(vg);
             // Termino (o se cancelo): se enciende sola y queda el resultado a la vista.
             const cola::Estado e = cola::estado();
-            bool sigue = e.actualId == this->id;
-            for (int w : e.esperaIds) sigue = sigue || w == this->id;
+            // id 0: toda la cola (desde Descargas); si no, ese trabajo.
+            bool sigue = this->id == 0 ? (e.trabajando || !e.esperaIds.empty()) : e.actualId == this->id;
+            if (this->id != 0)
+                for (int w : e.esperaIds) sigue = sigue || w == this->id;
             if (!sigue) {
                 this->encender();
                 return;
@@ -88,7 +90,7 @@ namespace {
             const float t = std::chrono::duration<float>(std::chrono::steady_clock::now() - this->inicio).count();
             // Lo que se ve, como en Bacan Shop: el juego, en que va, % y velocidad.
             std::string l1, l2;
-            if (e.actualId == this->id) {
+            if (e.trabajando && (this->id == 0 || e.actualId == this->id)) {
                 l1 = e.actual;
                 double frac = e.total > 0 ? e.ahora / e.total : (e.max > 0 ? (double)e.step / e.max : 0);
                 frac = std::max(0.0, std::min(1.0, frac));
@@ -218,30 +220,35 @@ ColaPage::ColaPage()
         this->mover(0);
         return true;
     });
-    this->registerAction("menus/cola/subir"_i18n, brls::Key::L, [this] {
+    this->registerAction("", brls::Key::L, [this] {
         if (this->cursor > 1) {
             cola::mover(this->cursor - 1, -1);
             --this->cursor;
         }
         return true;
-    });
-    this->registerAction("menus/cola/bajar"_i18n, brls::Key::R, [this] {
+    }, true);
+    this->registerAction("", brls::Key::R, [this] {
         const cola::Estado e = cola::estado();
         if (this->cursor >= 1 && this->cursor < (int)e.espera.size()) {
             cola::mover(this->cursor - 1, 1);
             ++this->cursor;
         }
         return true;
-    });
+    }, true);
     this->registerAction("menus/cola/limpiar"_i18n, brls::Key::Y, [] {
         cola::limpiarHechos();
         return true;
     });
-    // − la cierra (si no, borealis lo usa para el contador de FPS).
-    this->registerAction("", brls::Key::MINUS, [] {
-        brls::Application::popView();
+    /* −: mientras algo se instala, pantalla tenue con el avance (o apagada)
+       hasta que termine toda la cola; si no hay nada, la cierra (si no,
+       borealis lo usa para el contador de FPS). */
+    this->registerAction("menus/cola/apagar_pantalla"_i18n, brls::Key::MINUS, [] {
+        if (cola::estado().trabajando)
+            apagarPantalla(0);
+        else
+            brls::Application::popView();
         return true;
-    }, true);
+    });
 }
 
 void ColaPage::mover(int d)
@@ -265,6 +272,30 @@ void ColaPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
     }
     const cola::Estado e = cola::estado();
     if (this->cursor > (int)e.espera.size()) this->cursor = e.espera.size();
+    /* La barra de abajo solo con lo que aplica: si no, no cabia y el ultimo
+       boton (A Ver) quedaba cortado. */
+    {
+        const bool limpiar = !e.hechos.empty();
+        const bool quitar = this->cursor > 0 || e.trabajando;
+        const bool ver = this->cursor > 0 || e.trabajando;
+        const int estado = e.trabajando | (limpiar << 1) | (quitar << 2) | (ver << 3) | ((this->cursor == 0) << 4);
+        if (estado != this->hints) {
+            this->hints = estado;
+            // −: con algo instalandose se ve "Apagar pantalla"; sin nada, cierra sin mostrarse.
+            this->registerAction(e.trabajando ? "menus/cola/apagar_pantalla"_i18n : "", brls::Key::MINUS, [] {
+                if (cola::estado().trabajando)
+                    apagarPantalla(0);
+                else
+                    brls::Application::popView();
+                return true;
+            }, !e.trabajando);
+            brls::Application::getGlobalHintsUpdateEvent()->fire();
+            this->setActionAvailable(brls::Key::Y, limpiar);
+            this->setActionAvailable(brls::Key::X, quitar);
+            this->setActionAvailable(brls::Key::A, ver);
+            if (quitar) this->updateActionHint(brls::Key::X, this->cursor == 0 ? "menus/common/cancel"_i18n : "menus/cola/quitar_corto"_i18n);
+        }
+    }
 
     const float lx = x + 50.0f, ancho = width - 100.0f;
     float ly = y + 30.0f;

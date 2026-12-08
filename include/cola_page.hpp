@@ -26,6 +26,7 @@ public:
 private:
     int cursor = 0;  // 0: lo actual; 1..n: la espera
     void mover(int d);
+    int hints = -1;  // que botones se muestran abajo (se rehace al cambiar)
 };
 
 /* La pantalla de siempre al instalar un port, pero sobre la cola (5.0.0):

@@ -1125,6 +1125,7 @@
         "terminados": "FINISHED",
         "cancelado": "Cancelled",
         "quitar": "Remove / cancel",
+        "quitar_corto": "Remove",
         "subir": "Move up",
         "bajar": "Move down",
         "limpiar": "Clear finished",
