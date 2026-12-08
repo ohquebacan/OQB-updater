@@ -964,7 +964,16 @@ namespace ports {
         for (int k = 0; k < total; ++k) {
             const int i = aInstalar[k];
             const std::string url = port.partes[i].url;
-            const std::string fecha = appUpdates::published(nxlinks, url);
+            /* Sin fecha (el catalogo de fechas todavia no tiene esta subida:
+               GitHub lo sirve con unos minutos de cache) la parte no quedaba
+               registrada y seguia como faltante: vale la hora de ahora. */
+            std::string fecha = appUpdates::published(nxlinks, url);
+            if (fecha.empty()) {
+                char b[32];
+                const std::time_t t = std::time(nullptr);
+                std::strftime(b, sizeof(b), "%Y-%m-%dT%H:%M:%SZ", std::gmtime(&t));
+                fecha = b;
+            }
             const bool varias = port.partes.size() > 1;
             std::string titulo = varias ? fmt::format("menus/ports/bajando"_i18n, i + 1, port.partes.size()) : "menus/ports/bajando_una"_i18n;
             if (port.conSecciones()) {
