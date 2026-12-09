@@ -8,6 +8,7 @@
    espera (se puede quitar o cambiar de orden) y lo ultimo terminado. */
 // Pantalla negra (o apagada) mientras baja ese trabajo de la cola; la enciende cualquier boton.
 void apagarPantallaDescarga(int id);
+void elegirPantallaDescarga();
 
 class ColaPage : public brls::View
 {

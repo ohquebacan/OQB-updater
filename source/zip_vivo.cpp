@@ -50,14 +50,17 @@ namespace zipvivo {
                 "sept", "warmboot_mariko", "payloads", "themes", "games", "ReiNX", "sxos",
             };
             std::string candidato;
+            bool traeRaizSd = false;  // ver extract::detectWrapperDir
             for (const auto& n : nombres) {
                 const auto barra = n.find('/');
                 if (barra == std::string::npos || barra == 0) return "";
                 const std::string arriba = n.substr(0, barra);
                 if (candidato.empty()) candidato = arriba;
                 else if (candidato != arriba) return "";
+                const auto barra2 = n.find('/', barra + 1);
+                if (barra2 != std::string::npos && raizSd.count(n.substr(barra + 1, barra2 - barra - 1))) traeRaizSd = true;
             }
-            if (candidato.empty() || raizSd.count(candidato)) return "";
+            if (candidato.empty() || raizSd.count(candidato) || !traeRaizSd) return "";
             return candidato + "/";
         }
 

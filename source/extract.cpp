@@ -202,6 +202,10 @@ namespace extract {
 
         std::string candidate;
         bool ok = (gi.number_entry > 0);
+        // Solo es envoltorio si adentro trae carpetas de la raiz de la SD
+        // (sd_out/switch/...). Un port con su carpeta de juego sola arriba
+        // (SvR2011/pac/...) va tal cual: si no, se volcaba en la raiz.
+        bool traeRaizSd = false;
 
         for (uLong i = 0; ok && i < gi.number_entry; ++i) {
             char szFilename[0x301] = "";
@@ -223,13 +227,16 @@ namespace extract {
                 ok = false;
                 break;
             }
+            const auto slash2 = entry.find('/', slash + 1);
+            if (slash2 != std::string::npos && sdRoot.count(entry.substr(slash + 1, slash2 - slash - 1)))
+                traeRaizSd = true;
 
             unzGoToNextFile(zfile);
         }
 
         unzClose(zfile);
 
-        if (!ok || candidate.empty() || sdRoot.count(candidate)) {
+        if (!ok || candidate.empty() || sdRoot.count(candidate) || !traeRaizSd) {
             return "";
         }
         return candidate + "/";

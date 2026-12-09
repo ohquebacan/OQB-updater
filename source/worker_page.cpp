@@ -254,6 +254,11 @@ WorkerPage* WorkerPage::deCola(brls::StagedAppletFrame* frame, std::function<int
             if (sigue) apagarPantallaDescarga(w->colaId);
             return true;
         });
+    if (apagarPantalla)
+        w->registerAction("menus/cola/pantalla_como"_i18n, brls::Key::PLUS, [] {
+            elegirPantallaDescarga();
+            return true;
+        });
     return w;
 }
 

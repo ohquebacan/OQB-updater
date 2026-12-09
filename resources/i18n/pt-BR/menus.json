@@ -1163,6 +1163,9 @@
     "pantalla_pregunta": "Como você quer a tela enquanto baixa?\n\nQualquer botão a liga de novo, e ela liga sozinha ao terminar.",
     "pantalla_tenue": "Escura, com o progresso",
     "pantalla_apagada": "Totalmente desligada",
+    "pantalla_como": "Como a tela desliga",
+    "pantalla_cambiar": "Ao apertar − enquanto baixa (agora: {}):\n\n• Escura, com o progresso: preta, só com a porcentagem. Melhor no Switch OLED.\n• Totalmente desligada: sem luz, nada aparece. Gasta menos bateria no Switch comum e Lite.\n\nO download continua; qualquer botão liga a tela.",
+    "pantalla_guardada": "Salvo: com − a tela ficará assim",
     "aod_mas": "mais {} na fila",
     "aod_espera": "Na fila, depois de {}",
     "aod_despertar": "Qualquer botão liga a tela"

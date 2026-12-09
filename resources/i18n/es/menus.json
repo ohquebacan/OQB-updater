@@ -1163,6 +1163,9 @@
         "pantalla_pregunta": "¿Cómo quieres la pantalla mientras baja?\n\nCualquier botón la vuelve a encender, y se enciende sola al terminar.",
         "pantalla_tenue": "Tenue, con el avance",
         "pantalla_apagada": "Apagada del todo",
+        "pantalla_como": "Cómo se apaga la pantalla",
+        "pantalla_cambiar": "Al pulsar − mientras baja (ahora: {}):\n\n• Tenue, con el avance: negra, solo con el porcentaje. Mejor en Switch OLED.\n• Apagada del todo: sin luz, no se ve nada. Gasta menos batería en Switch normal y Lite.\n\nLa descarga sigue; cualquier botón la enciende.",
+        "pantalla_guardada": "Guardado: con − la pantalla quedará así",
         "aod_mas": "{} más en cola",
         "aod_espera": "En cola, detrás de {}",
         "aod_despertar": "Cualquier botón enciende la pantalla"

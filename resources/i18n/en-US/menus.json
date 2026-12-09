@@ -1142,6 +1142,9 @@
         "pantalla_pregunta": "How do you want the screen while it downloads?\n\nAny button turns it back on, and it turns on by itself when it finishes.",
         "pantalla_tenue": "Dim, with the progress",
         "pantalla_apagada": "Fully off",
+        "pantalla_como": "How the screen turns off",
+        "pantalla_cambiar": "When you press − while downloading (now: {}):\n\n• Dim, with the progress: black, only the percentage. Best on Switch OLED.\n• Fully off: backlight off, nothing shows. Uses less battery on Switch and Lite.\n\nThe download keeps going; any button turns it on.",
+        "pantalla_guardada": "Saved: − will leave the screen like this",
         "aod_mas": "{} more queued",
         "aod_espera": "Queued, after {}",
         "aod_despertar": "Any button turns the screen on"

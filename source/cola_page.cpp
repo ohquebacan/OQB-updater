@@ -189,9 +189,25 @@ namespace {
         d->open();
     }
 
+    /* +: cambia cómo se ve la pantalla al apagarla (como en Bacán Shop). Antes
+       solo se preguntaba la primera vez y no había forma de cambiarlo. */
+    void elegirPantalla()
+    {
+        const bool apagada = prefPantalla() == "apagada";
+        const std::string ahora = apagada ? "menus/cola/pantalla_apagada"_i18n : "menus/cola/pantalla_tenue"_i18n;
+        brls::Dialog* d = new DialogoCentrado(fmt::format("menus/cola/pantalla_cambiar"_i18n, ahora), 420);
+        for (const bool apagar : {false, true})
+            d->addButton(apagar ? "menus/cola/pantalla_apagada"_i18n : "menus/cola/pantalla_tenue"_i18n, [d, apagar](brls::View*) {
+                std::ofstream(PREF_PANTALLA) << (apagar ? "apagada" : "tenue");
+                d->close([] { brls::Application::notify("menus/cola/pantalla_guardada"_i18n); });
+            });
+        d->open();
+    }
+
 }  // namespace
 
 void apagarPantallaDescarga(int id) { apagarPantalla(id); }
+void elegirPantallaDescarga() { elegirPantalla(); }
 
 ColaPage::ColaPage()
 {
@@ -213,7 +229,7 @@ ColaPage::ColaPage()
         if (!id) return true;
         brls::StagedAppletFrame* frame = new brls::StagedAppletFrame();
         frame->setTitle(nombre);
-        frame->addStage(WorkerPage::deCola(frame, [id]() { return id; }));
+        frame->addStage(WorkerPage::deCola(frame, [id]() { return id; }, true));
         frame->addStage((new ConfirmPage_Done(frame, "menus/common/all_done"_i18n))->returnToList());
         brls::Application::pushView(frame);
         return true;
@@ -255,6 +271,10 @@ ColaPage::ColaPage()
             apagarPantalla(0);
         else
             brls::Application::popView();
+        return true;
+    });
+    this->registerAction("menus/cola/pantalla_como"_i18n, brls::Key::PLUS, [] {
+        elegirPantalla();
         return true;
     });
 }
@@ -411,6 +431,10 @@ InstalacionPage::InstalacionPage(int id, const std::string& nombre) : id(id), no
     // − apaga la pantalla mientras baja; al terminar ya no hace falta.
     this->registerAction("menus/cola/apagar_pantalla"_i18n, brls::Key::MINUS, [this] {
         if (this->fase != 2) apagarPantalla(this->id);
+        return true;
+    });
+    this->registerAction("menus/cola/pantalla_como"_i18n, brls::Key::PLUS, [] {
+        elegirPantalla();
         return true;
     });
 }

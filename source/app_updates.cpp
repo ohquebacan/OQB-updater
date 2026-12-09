@@ -263,8 +263,11 @@ namespace appUpdates {
         const auto anotada = installed.find(url);
         if (anotada == installed.end() || !anotada->is_string() || anotada->get<std::string>().empty())
             return false;
+        /* Solo si se publico despues de instalarla (fechas ISO: se comparan como
+           texto). Con "!=" una parte instalada cuando el catalogo aun no tenia
+           su fecha (se anota la hora de ese momento) salia como version nueva. */
         const std::string publicada = text(*app, "fecha");
-        return !publicada.empty() && publicada != anotada->get<std::string>();
+        return !publicada.empty() && publicada > anotada->get<std::string>();
     }
 
     std::string installedVersion(const std::string& url)
