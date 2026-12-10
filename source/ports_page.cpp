@@ -478,6 +478,19 @@ namespace {
                     return true;
                 });
             }
+            /* Instalado y con su propio NSP (5.4.5): Y vuelve a instalar solo el
+               NSP, que es el que pone la entrada en el HOME. El juego no se baja. */
+            if (this->port.estado() == 1 && traeNsp) {
+                std::vector<int> nsps;
+                for (int i = 0; i < (int)this->port.partes.size(); ++i)
+                    if (nspInstaller::isNspUrl(this->port.partes[i].url)) nsps.push_back(i);
+                const nlohmann::ordered_json nx = this->nxlinks;
+                const ports::Port p = this->port;
+                this->registerAction("menus/ports/acceso_directo"_i18n, brls::Key::Y, [nx, p, nsps] {
+                    ports::instalar(nx, p, nsps);
+                    return true;
+                });
+            }
         }
         ~PortDetalle() override
         {
@@ -774,13 +787,13 @@ namespace {
             }
             bool conNsp = false;
             for (const auto& pt : this->port.partes) conNsp = conNsp || nspInstaller::isNspUrl(pt.url);
-            if (est == 1 && !conNsp && !this->port.nro.empty()) {
+            if (est == 1 && (conNsp || !this->port.nro.empty())) {
                 nvgFontSize(vg, 15.0f);
                 nvgTextLineHeight(vg, 1.35f);
                 nvgFillColor(vg, tenue);
                 nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
                 nvgBeginPath(vg);
-                nvgTextBox(vg, rx, ry + bh + 18.0f, rw, "menus/ports/acceso_directo_nota"_i18n.c_str(), nullptr);
+                nvgTextBox(vg, rx, ry + bh + 18.0f, rw, (conNsp ? "menus/ports/acceso_directo_nota_nsp"_i18n : "menus/ports/acceso_directo_nota"_i18n).c_str(), nullptr);
             }
         }
 

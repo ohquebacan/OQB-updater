@@ -1230,6 +1230,7 @@
         "descomprimiendo_una": "Extracting",
         "acceso_directo": "Shortcut",
         "acceso_directo_nota": "Press Y to create its HOME menu shortcut again. If the icon got stuck loading, this fixes it.",
+        "acceso_directo_nota_nsp": "Press Y to reinstall its HOME menu entry (the NSP) without downloading the game again. Useful if you deleted it or its icon is missing.",
         "elegir": "Choose what to install",
         "elegir_que": "What do you want to install?",
         "solo_juego": "Game only",
