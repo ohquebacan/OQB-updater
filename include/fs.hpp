@@ -18,4 +18,8 @@ namespace fs {
     void createTree(std::string path);
     std::set<std::string> readLineByLine(const std::string& path);
     Result getFreeStorageSD(s64& free);
+    /* Abre `path` para escribir `tamano` bytes. Pasado 4 GB lo crea como
+       archivo grande de la Switch (en FAT32 una carpeta 00, 01... con el bit
+       de archivo; en exFAT un archivo normal), asi no falla en FAT32. */
+    FILE* abrirParaEscribir(const std::string& path, std::uint64_t tamano);
 }  // namespace fs

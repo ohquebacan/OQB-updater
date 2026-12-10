@@ -141,7 +141,7 @@ namespace extract {
             unz_file_info info{};
             unzGetCurrentFileInfo(zfile, &info, NULL, 0, NULL, 0, NULL, 0);
             void* buf = malloc(WRITE_BUFFER_SIZE);
-            FILE* outfile = fopen(filename.c_str(), "wb");
+            FILE* outfile = fs::abrirParaEscribir(filename, info.uncompressed_size);
             if (!outfile) {
                 free(buf);
                 return false;

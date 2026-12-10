@@ -5,6 +5,7 @@
 #include <fstream>
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
 
 #include "constants.hpp"
 
@@ -145,6 +146,21 @@ namespace fs {
             return true;
         }
         return false;
+    }
+
+    FILE* abrirParaEscribir(const std::string& path, std::uint64_t tamano)
+    {
+        if (tamano < 0xFFFFFFFFull) return std::fopen(path.c_str(), "wb");
+        FsFileSystem* sd = fsdevGetDeviceFileSystem("sdmc");
+        std::string r = path;
+        if (r.rfind("sdmc:", 0) == 0) r = r.substr(5);
+        if (!sd || r.empty() || r[0] != '/') return std::fopen(path.c_str(), "wb");
+        char p[FS_MAX_PATH] = {};
+        std::snprintf(p, sizeof(p), "%s", r.c_str());
+        // Lo que hubiera: archivo (grande o no) o una carpeta 00/01 sin el bit.
+        if (R_FAILED(fsFsDeleteFile(sd, p))) fsFsDeleteDirectoryRecursively(sd, p);
+        if (R_FAILED(fsFsCreateFile(sd, p, (s64)tamano, FsCreateOption_BigFile))) return nullptr;
+        return std::fopen(path.c_str(), "r+b");
     }
 
     void createTree(std::string path)

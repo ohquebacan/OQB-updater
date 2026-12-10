@@ -180,7 +180,7 @@ namespace zipvivo {
                 else if (!e.nombre.empty()) {
                     fs::createTree(ruta);
                     actividad::detalle(actividad::texto("copiando", ruta));
-                    this->out = std::fopen(ruta.c_str(), "wb");
+                    this->out = fs::abrirParaEscribir(ruta, e.descomprimido);
                     if (!this->out) return this->falla(STATUS_EXTRACT_FAILED);
                     setvbuf(this->out, this->ioBuf.data(), _IOFBF, this->ioBuf.size());
                 }
