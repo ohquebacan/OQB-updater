@@ -318,7 +318,21 @@ namespace {
                 /* Con secciones, las partes comparten archivos (la actualizacion
                    reemplaza el .nro del juego; el espanol y el ingles son los
                    mismos archivos): cuentan solo si esta app las instalo. */
-                if (!p.secciones.empty() && !(registro.is_object() && registro.contains(parte.url))) parte.instalada = false;
+                if (!p.secciones.empty() && !(registro.is_object() && registro.contains(parte.url))) {
+                    /* Juego base puesto a mano o por otra via (5.4.6): sus archivos
+                       estan y no comparte con otra seccion, asi que cuenta. Si la
+                       parte vino de otra subida ("parches"), es una actualizacion
+                       y se bajan solo los archivos que cambiaron. Los idiomas y
+                       opcionales siguen contando solo si esta app los instalo. */
+                    const ports::Seccion& sc = p.secciones[sec];
+                    const bool base = sc.grupo.empty() && !sc.opcional;
+                    if (!base) parte.instalada = false;
+                    else if (parte.instalada && !parte.parcheArchivos.empty()) {
+                        parte.instalada = false;
+                        parte.nueva = true;
+                        parte.soloParche = true;
+                    }
+                }
                 // Un NSP no deja archivos en la SD: cuenta si esta app lo instalo.
                 if (nspInstaller::isNspUrl(parte.url)) parte.instalada = !pendientes.count(parte.url) && registro.is_object() && registro.contains(parte.url);
                 /* Subida de nuevo despues de instalarla (5.3.0): falta, pero se
@@ -843,6 +857,7 @@ namespace {
             long long n = 0;
             for (int i : this->seleccion()) {
                 const auto& p = this->port.partes[i];
+                if (p.soloParche) continue;  // unos pocos archivos: lo revisa la instalacion
                 const long long b = p.descomprimido > 0 ? p.descomprimido : p.bytes;
                 if (b <= 0) return 0;
                 n += b;
