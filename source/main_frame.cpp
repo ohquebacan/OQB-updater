@@ -109,6 +109,11 @@ namespace {
         });
         std::thread h2([&] {
             download::getRequest(NXLINKS_URL, nxObtenido);
+            /* Los packs van en "cfws_v2" desde la 5.5.0: las versiones anteriores
+               a la 5.4.8 vaciaban bootloader/ antes de extraer y, si algo fallaba,
+               la consola quedaba sin arrancar. Ellas leen "cfws", que queda vacio. */
+            if (nxObtenido.is_object() && nxObtenido.contains("cfws_v2"))
+                nxObtenido["cfws"] = nxObtenido["cfws_v2"];
             arranque::marca("red: nx-links listo");
         });
         std::thread h3([&] {
