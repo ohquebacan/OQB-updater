@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -13,6 +14,11 @@ namespace deep_clean {
 // preserve.txt). La limpieza de rutina (/SaltySD, /atmosphere/contents,
 // /bootloader) corre antes, en utils::extractArchive.
 void removeForeignPackLeftovers(const std::string& archivePath);
+
+// Despues de extraer el pack: borra de /bootloader lo que el zip ya no trae
+// (salvo las rutas de `conservar`). Va despues y no antes de extraer: si la
+// extraccion se cortaba con bootloader/ ya vacio, hekate quedaba sin Nyx.
+void sincronizarBootloader(const std::string& archivePath, const std::set<std::string>& conservar);
 
 // Despues de extraer el pack: quita de bootloader/ini los .ini de otros packs
 // en los que ninguna entrada puede arrancar (sus payload=/fss0= no existen).

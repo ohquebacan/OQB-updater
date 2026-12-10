@@ -402,6 +402,10 @@ namespace util {
                    pidio conservar, y apagarlo seria romperlo a proposito. */
                 constexpr bool preserveInis = false;
                 pasoInstalacion("=== inicio instalacion pack");
+                /* bootloader/ ya no se vacia antes de extraer: lo que el pack no
+                   trae se borra despues, y solo si la extraccion salio bien. Si
+                   se cortaba a mitad, hekate quedaba sin Nyx («Nyx is missing»). */
+                std::set<std::string> bootConservar;
                 actividad::paso(actividad::texto("quitando_anterior"));
                 // Limpiar antes de extraer el HATS pack para evitar conflictos de arranque.
                 // preserve.txt ya se respetaba al extraer, pero no acá: lo que
@@ -448,7 +452,7 @@ namespace util {
                     auto preservedBoot = preserved;
                     preservedBoot.insert(std::string(BOOTLOADER_PATH) + "ini");
                     preservedBoot.insert(std::string(BOOTLOADER_PATH) + "payloads");
-                    fs::removeDirContentsExcept(BOOTLOADER_PATH, preservedBoot);
+                    bootConservar = preservedBoot;
                 }
                 pasoInstalacion("limpieza previa ok");
                 /* Limpieza profunda de restos de otros packs (misma logica que el
@@ -465,6 +469,10 @@ namespace util {
                 std::filesystem::remove(PACK_REMOVE_TXT);
                 extract::extract(AMS_FILENAME, ROOT_PATH, preserveInis);
                 pasoInstalacion("extract ok");
+                if (ProgressEvent::instance().getStatusCode() != STATUS_EXTRACT_FAILED &&
+                    ProgressEvent::instance().getStatusCode() != STATUS_NO_SPACE &&
+                    ProgressEvent::instance().getStatusCode() != STATUS_CORRUPT_ARCHIVE)
+                    deep_clean::sincronizarBootloader(AMS_FILENAME, bootConservar);
                 removePackLeftovers();
                 deep_clean::quitarInisHuerfanos();
                 /* La limpieza de arriba vacio atmosphere/contents y con eso los

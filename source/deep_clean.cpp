@@ -810,3 +810,48 @@ int deep_clean::estricta::ejecutar(const Plan& plan, const Opciones& op)
     deep_clean::logPaso("instalacion limpia: " + std::to_string(quitadas) + " quitadas");
     return quitadas;
 }
+
+void deep_clean::sincronizarBootloader(const std::string& archivePath, const std::set<std::string>& conservar)
+{
+    // Con una carpeta envoltorio el pack no se extrae a /bootloader: no se toca.
+    if (!extract::detectWrapperDir(archivePath).empty()) return;
+    const DelZip zip = leerZip(archivePath);
+    // Sin rutas de bootloader/ en el zip no se borra nada (zip raro o ilegible).
+    bool traeBoot = false;
+    for (const auto& r : zip.rutas) traeBoot = traeBoot || r.rfind("/bootloader/", 0) == 0;
+    if (!traeBoot) return;
+    std::set<std::string> guardar;
+    for (std::string c : conservar) {
+        // preserve.txt puede traer la barra final o dobles: sin normalizar, la
+        // carpeta que el usuario quiere salvar no coincidia y se borraba.
+        std::string n;
+        for (char ch : c) {
+            if (ch == '\\') ch = '/';
+            if (ch == '/' && !n.empty() && n.back() == '/') continue;
+            n.push_back(ch);
+        }
+        while (n.size() > 1 && n.back() == '/') n.pop_back();
+        if (!n.empty()) guardar.insert(minusculas(n));
+    }
+    auto protegida = [&guardar](const std::string& ruta) {
+        for (const auto& g : guardar)
+            if (ruta == g || ruta.rfind(g + "/", 0) == 0) return true;
+        return false;
+    };
+    std::error_code ec;
+    std::vector<std::string> sobran;
+    for (auto it = std::filesystem::recursive_directory_iterator("/bootloader", ec); !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
+        const std::string ruta = it->path().string();
+        const std::string min = minusculas(ruta);
+        if (protegida(min)) {
+            if (it->is_directory(ec)) it.disable_recursion_pending();
+            continue;
+        }
+        if (it->is_directory(ec)) continue;
+        if (!zip.rutas.count(min)) sobran.push_back(ruta);
+    }
+    for (const auto& r : sobran) {
+        std::filesystem::remove(r, ec);
+        deep_clean::logPaso("bootloader: quitado " + r);
+    }
+}
