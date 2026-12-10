@@ -17,6 +17,7 @@
 #include <functional>
 
 #include "app_updates.hpp"
+#include "oqb_theme.hpp"
 #include "pagina_oqb.hpp"
 #include "download.hpp"
 #include "fs.hpp"
@@ -375,6 +376,48 @@ namespace {
 
     /* Arriba de Nextendo: el QR para crear la cuenta y cuantos juegan ahora. El
        numero se pide en un hilo (solo datos); mientras llega, no se muestra. */
+
+    // Tarjeta roja del aviso de Nextendo. Cada cuadro deja tenue lo que va
+    // debajo (las animaciones de la lista le devuelven el alfa a sus vistas).
+    class AvisoRojo : public brls::View
+    {
+    public:
+        std::vector<brls::View*> tenues;
+        AvisoRojo(const std::string& titulo, const std::string& texto) : titulo(titulo), texto(texto) { this->setHeight(150); }
+        void layout(NVGcontext* vg, brls::Style* style, brls::FontStash* stash) override {}
+        void draw(NVGcontext* vg, int x, int y, unsigned width, unsigned height, brls::Style* style, brls::FrameContext* ctx) override
+        {
+            for (brls::View* v : this->tenues) v->alpha = 0.3f;
+            nvgBeginPath(vg);
+            nvgRoundedRect(vg, x, y + 6, width, height - 12, 16.0f);
+            nvgFillColor(vg, this->a(nvgRGBA(200, 30, 30, 60)));
+            nvgFill(vg);
+            nvgStrokeColor(vg, this->a(nvgRGB(235, 64, 64)));
+            nvgStrokeWidth(vg, 3.0f);
+            nvgStroke(vg);
+            if (!this->fuenteIntentada) {
+                this->fuenteIntentada = true;
+                this->fuente = nvgFindFont(vg, "upheaval");
+                if (this->fuente < 0) this->fuente = nvgCreateFont(vg, "upheaval", "romfs:/fonts/upheavtt.ttf");
+            }
+            nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
+            nvgFontFaceId(vg, this->fuente >= 0 ? this->fuente : ctx->fontStash->regular);
+            nvgFontSize(vg, 40.0f);
+            nvgFillColor(vg, this->a(nvgRGB(255, 72, 72)));
+            nvgBeginPath(vg);
+            nvgText(vg, x + 24, y + 24, this->titulo.c_str(), nullptr);
+            nvgFontFaceId(vg, ctx->fontStash->regular);
+            nvgFontSize(vg, 20.0f);
+            nvgTextLineHeight(vg, 1.3f);
+            nvgFillColor(vg, this->a(nvgRGB(255, 225, 225)));
+            nvgBeginPath(vg);
+            nvgTextBox(vg, x + 24, y + 72, width - 48, this->texto.c_str(), nullptr);
+        }
+    private:
+        std::string titulo, texto;
+        int fuente = -1;
+        bool fuenteIntentada = false;
+    };
     class CuentaYJugadores : public brls::View
     {
         QrCodeView* qr;
@@ -479,6 +522,16 @@ NextendoTab::NextendoTab(const nlohmann::ordered_json& nxlinks, bool activo) : b
 
     /* Sin el modo activo: primero que es. Debajo, crear la cuenta (con el QR) y
        quien esta jugando; el "Como empezar" sobraba con el checklist y el QR. */
+    /* "aviso" (5.4.9): Nextendo cerrado o con problemas. Va arriba, en una
+       tarjeta roja, y lo demas queda tenue: se ve que no esta disponible sin
+       borrar la guia, por si vuelve. */
+    const std::string aviso = text(datos, "aviso");
+    AvisoRojo* avisoRojo = nullptr;
+    if (!aviso.empty()) {
+        const std::string t = text(datos, "aviso_titulo");
+        avisoRojo = new AvisoRojo(t.empty() ? "SERVICIO CERRADO" : t, aviso);
+        this->addView(avisoRojo);
+    }
     const std::string presentacion = text(datos, "presentacion");
     if (!activo && !presentacion.empty()) {
         this->addView(new HeaderOqb("menus/nextendo/what_is"_i18n));
@@ -560,6 +613,8 @@ NextendoTab::NextendoTab(const nlohmann::ordered_json& nxlinks, bool activo) : b
         });
         this->addView(item);
     }
+    if (avisoRojo)
+        for (size_t i = 1; i < this->getViewsCount(); ++i) avisoRojo->tenues.push_back(this->getChild(i));
 }
 
 void NextendoTab::addSearch(const nlohmann::ordered_json& datos)
