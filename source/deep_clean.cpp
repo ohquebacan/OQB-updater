@@ -862,8 +862,22 @@ deep_clean::estricta::Plan deep_clean::estricta::armarDesdeCero(const std::strin
         plan.cuenta[e.cat] += 1;
         plan.elementos.push_back(std::move(e));
     };
+    /* Avance: un paso por cada cosa de la raíz y de las carpetas de la raíz en
+       las que se entra (/switch con todos sus ports). Se cuentan antes de
+       empezar, que listar es rápido; lo lento es medir. Así la barra no se
+       queda parada en /switch ni retrocede. */
+    int paso = 0, pasos = 1;
+    for (const auto& nombre : nombresDe("/")) {
+        const std::string ruta = "/" + nombre;
+        const std::string baja = minusculas(ruta);
+        pasos += 1;
+        if (!seQueda(baja, true) && esCarpeta(ruta) && hayQueEntrar(baja)) pasos += (int)nombresDe(ruta).size();
+    }
+    ProgressEvent::instance().setTotalSteps(pasos);
     std::function<void(const std::string&, int)> recorrer = [&](const std::string& carpeta, int nivel) {
-        for (const auto& nombre : nombresDe(carpeta)) {
+        const auto nombres = nombresDe(carpeta);
+        for (const auto& nombre : nombres) {
+            if (nivel <= 1 && paso + 1 < pasos) ProgressEvent::instance().setStep(++paso);
             const std::string ruta = (carpeta == "/" ? "" : carpeta) + "/" + nombre;
             const std::string baja = minusculas(ruta);
             if (seQueda(baja, carpeta == "/")) continue;
@@ -874,23 +888,8 @@ deep_clean::estricta::Plan deep_clean::estricta::armarDesdeCero(const std::strin
             agrega(ruta);
         }
     };
-    // La raíz con avance, que en una SD llena revisar tarda minutos.
-    {
-        const auto raiz = nombresDe("/");
-        ProgressEvent::instance().setTotalSteps((int)raiz.size() + 1);
-        int paso = 0;
-        for (const auto& nombre : raiz) {
-            ProgressEvent::instance().setStep(++paso);
-            const std::string ruta = "/" + nombre;
-            const std::string baja = minusculas(ruta);
-            if (seQueda(baja, true)) continue;
-            if (esCarpeta(ruta) && hayQueEntrar(baja)) {
-                recorrer(ruta, 1);
-                continue;
-            }
-            agrega(ruta);
-        }
-    }
+    recorrer("/", 0);
+    ProgressEvent::instance().setStep(pasos);
 
     std::sort(plan.elementos.begin(), plan.elementos.end(), [](const Elemento& a, const Elemento& b) { return a.bytes > b.bytes; });
     s64 total = 0, libre = 0;
