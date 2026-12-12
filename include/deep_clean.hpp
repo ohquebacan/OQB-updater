@@ -65,6 +65,14 @@ namespace estricta {
     // Lee el zip del pack y recorre la SD. No borra nada.
     Plan armar(const std::string& zipPath);
 
+    // «Desde cero»: todo lo que no sea de la lista de abajo va como RESTOS (se borra
+    // siempre). Se queda: /Nintendo, /emuMMC, /backup, /JKSV, las partidas de
+    // Checkpoint, los respaldos de Atmósfera (PRODINFO), los juegos de Nexus en el USB
+    // (usb_content, usb_badges), los mandos emparejados, juegos sueltos, las llaves,
+    // Nextendo/Prelude, preserve.txt y esta app con sus ajustes (sin los registros
+    // de Nexus y de ports, que dejan de ser ciertos). No borra nada.
+    Plan armarDesdeCero(const std::string& zipPath);
+
     uint64_t aBorrar(const Plan& plan, const Opciones& op);
 
     // Borra lo del plan que no se conserva. Devuelve cuantas cosas quito.

@@ -708,7 +708,18 @@
         "ports": "Ports y emuladores con sus juegos",
         "cat_port": "Port",
         "explica": "La instalación limpia instala {} y deja tu SD como recién formateada, solo con lo del pack.\n\n1. Se baja el pack y se revisa tu SD. Todavía no se borra nada.\n2. Ves la lista de lo que se quita y lo que se queda, y eliges si conservar las apps que no son del pack, los mods y los temas.\n3. Se confirma manteniendo A tres segundos. Recién ahí se borra (todo queda anotado en limpieza.log) y se instala el pack.\n\nNunca se tocan tus juegos, partidas, emuNAND, los respaldos de hekate ni lo que esté en preserve.txt.",
-        "explica_normal": "La instalación normal actualiza {} de forma rápida y fácil.\n\nSi buscas limpiar los archivos basura de otros packs, usa la instalación limpia."
+        "explica_normal": "La instalación normal actualiza {} de forma rápida y fácil.\n\nSi buscas limpiar los archivos basura de otros packs, usa la instalación limpia.",
+        "modo_intro": "Elige cómo limpiar. En los dos casos, antes de borrar nada vas a ver la lista de lo que se quita y lo que se queda.",
+        "modo_cero": "Desde cero (recomendada)",
+        "modo_cero_sub": "Solo se quedan tus juegos, partidas, emuNAND y respaldos. Se borra todo lo de otros packs: apps, sysmodules, mods, temas, ajustes, archivos ocultos y entradas de hekate. Es lo más seguro para que nada choque con el pack.",
+        "modo_elegir": "A elegir",
+        "modo_elegir_sub": "Quita los restos de otros packs y tú decides qué apps, ports, mods y temas se quedan.",
+        "cero_usb": "Juegos de Nexus en el USB y mandos",
+        "cero_usb_sub": "Dónde está cada juego que pasaste al USB, sus íconos del HOME y los mandos emparejados",
+        "cero_borra": "Se borra todo lo demás",
+        "cero_borra_item": "Lo de otros packs y lo que no es del pack",
+        "cero_nexus": "Tenías Nexus Bacán: después de instalar, vuelve a ponerlo desde la app para jugar lo del USB. Tus juegos del USB no se borran.",
+        "cero_continuar_sub": "Se borra todo lo de la lista y se instala {}."
     },
     "trucos": {
         "titulo": "Trucos",

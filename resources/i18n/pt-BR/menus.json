@@ -708,7 +708,18 @@
     "ports": "Ports e emuladores com seus jogos",
     "cat_port": "Port",
     "explica": "A instalação limpa instala {} e deixa seu SD como recém-formatado, só com o que o pack traz.\n\n1. O pack é baixado e seu SD é verificado. Nada é apagado ainda.\n2. Você vê o que sai e o que fica, e escolhe se mantém os apps que não são do pack, os mods e os temas.\n3. Você confirma segurando A por três segundos. Só então tudo é apagado (fica anotado em limpieza.log) e o pack é instalado.\n\nSeus jogos, saves, emuNAND, backups do hekate e o que estiver em preserve.txt nunca são tocados.",
-    "explica_normal": "A instalação normal atualiza {} de forma rápida e fácil.\n\nSe você quer limpar os arquivos inúteis de outros packs, use a instalação limpa."
+    "explica_normal": "A instalação normal atualiza {} de forma rápida e fácil.\n\nSe você quer limpar os arquivos inúteis de outros packs, use a instalação limpa.",
+    "modo_intro": "Escolha como limpar. Nos dois casos, antes de apagar qualquer coisa você vai ver a lista do que sai e do que fica.",
+    "modo_cero": "Do zero (recomendada)",
+    "modo_cero_sub": "Ficam só seus jogos, saves, emuNAND e backups. Tudo de outros packs é apagado: apps, sysmodules, mods, temas, ajustes, arquivos ocultos e entradas do hekate. É o mais seguro para nada entrar em conflito com o pack.",
+    "modo_elegir": "Escolher",
+    "modo_elegir_sub": "Remove os restos de outros packs e você decide quais apps, ports, mods e temas ficam.",
+    "cero_usb": "Jogos do Nexus no USB e controles",
+    "cero_usb_sub": "Onde está cada jogo que você passou para o USB, seus ícones do HOME e os controles pareados",
+    "cero_borra": "Todo o resto é apagado",
+    "cero_borra_item": "O que é de outros packs e o que não é do pack",
+    "cero_nexus": "Você tinha o Nexus Bacán: depois de instalar, coloque-o de novo pelo app para jogar o que está no USB. Seus jogos do USB não são apagados.",
+    "cero_continuar_sub": "Tudo da lista é apagado e {} é instalado."
   },
   "trucos": {
     "titulo": "Trapaças",

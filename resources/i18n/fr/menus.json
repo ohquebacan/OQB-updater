@@ -426,7 +426,18 @@
     "trabajando": "Nettoyage et installation",
     "ports": "Ports et émulateurs avec leurs jeux",
     "cat_port": "Port",
-    "explica": "L'installation propre installe {} et laisse votre SD comme fraîchement formatée, avec seulement ce que contient le pack.\n\n1. Le pack est téléchargé et votre SD est analysée. Rien n'est encore supprimé.\n2. Vous voyez ce qui sera retiré et ce qui reste, et choisissez de garder ou non les apps hors pack, les mods et les thèmes.\n3. Vous confirmez en maintenant A trois secondes. Ce n'est qu'alors que tout est supprimé (noté dans limpieza.log) et le pack installé.\n\nVos jeux, sauvegardes, emuNAND, sauvegardes hekate et ce qui figure dans preserve.txt ne sont jamais touchés."
+    "explica": "L'installation propre installe {} et laisse votre SD comme fraîchement formatée, avec seulement ce que contient le pack.\n\n1. Le pack est téléchargé et votre SD est analysée. Rien n'est encore supprimé.\n2. Vous voyez ce qui sera retiré et ce qui reste, et choisissez de garder ou non les apps hors pack, les mods et les thèmes.\n3. Vous confirmez en maintenant A trois secondes. Ce n'est qu'alors que tout est supprimé (noté dans limpieza.log) et le pack installé.\n\nVos jeux, sauvegardes, emuNAND, sauvegardes hekate et ce qui figure dans preserve.txt ne sont jamais touchés.",
+    "modo_intro": "Choisis comment nettoyer. Dans les deux cas, avant de supprimer quoi que ce soit, tu verras la liste de ce qui part et de ce qui reste.",
+    "modo_cero": "Depuis zéro (recommandé)",
+    "modo_cero_sub": "Seuls tes jeux, sauvegardes, emuNAND et backups restent. Tout ce qui vient d’autres packs est supprimé : apps, sysmodules, mods, thèmes, réglages, fichiers cachés et entrées hekate. C’est le plus sûr pour que rien n’entre en conflit avec le pack.",
+    "modo_elegir": "Au choix",
+    "modo_elegir_sub": "Retire les restes d’autres packs et tu décides quelles apps, ports, mods et thèmes restent.",
+    "cero_usb": "Jeux Nexus sur l’USB et manettes",
+    "cero_usb_sub": "L’emplacement de chaque jeu passé sur l’USB, ses icônes du HOME et les manettes appairées",
+    "cero_borra": "Tout le reste est supprimé",
+    "cero_borra_item": "Ce qui vient d’autres packs et ce qui n’est pas dans le pack",
+    "cero_nexus": "Tu avais Nexus Bacán : après l’installation, remets-le depuis l’app pour jouer à ce qui est sur l’USB. Tes jeux de l’USB ne sont pas supprimés.",
+    "cero_continuar_sub": "Tout ce qui est dans la liste est supprimé et {} est installé."
   },
   "trucos": {
     "titulo": "Codes de triche",

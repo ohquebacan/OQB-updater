@@ -687,7 +687,18 @@
         "ports": "Ports and emulators with their games",
         "cat_port": "Port",
         "explica": "A clean install installs {} and leaves your SD like freshly formatted, with only what the pack brings.\n\n1. The pack is downloaded and your SD is checked. Nothing is deleted yet.\n2. You see what will be removed and what stays, and choose whether to keep apps that aren't in the pack, mods and themes.\n3. You confirm by holding A for three seconds. Only then is anything deleted (all logged in limpieza.log) and the pack installed.\n\nYour games, saves, emuNAND, hekate backups and anything in preserve.txt are never touched.",
-        "explica_normal": "The normal install updates {} quickly and easily.\n\nIf you want to clean up leftover files from other packs, use the clean install."
+        "explica_normal": "The normal install updates {} quickly and easily.\n\nIf you want to clean up leftover files from other packs, use the clean install.",
+        "modo_intro": "Choose how to clean. Either way, before anything is deleted you will see the list of what goes and what stays.",
+        "modo_cero": "From scratch (recommended)",
+        "modo_cero_sub": "Only your games, saves, emuNAND and backups stay. Everything from other packs is deleted: apps, sysmodules, mods, themes, settings, hidden files and hekate entries. This is the safest way to keep anything from clashing with the pack.",
+        "modo_elegir": "Let me choose",
+        "modo_elegir_sub": "Removes leftovers from other packs and you decide which apps, ports, mods and themes stay.",
+        "cero_usb": "Nexus games on the USB and controllers",
+        "cero_usb_sub": "Where each game you moved to the USB is, its HOME icons and your paired controllers",
+        "cero_borra": "Everything else is deleted",
+        "cero_borra_item": "Files from other packs and anything not in the pack",
+        "cero_nexus": "You had Nexus Bacán: after installing, put it back from the app to play what is on the USB. Your USB games are not deleted.",
+        "cero_continuar_sub": "Everything on the list is deleted and {} is installed."
     },
     "trucos": {
         "titulo": "Cheats",

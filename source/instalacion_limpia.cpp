@@ -32,6 +32,7 @@ namespace {
         deep_clean::estricta::Plan plan;
         deep_clean::estricta::Opciones op;
         bool erista = true;
+        bool desdeCero = true;  // «Desde cero»: solo quedan juegos, partidas, emuNAND y respaldos
     };
 
     std::string tam(uint64_t b)
@@ -162,6 +163,33 @@ namespace {
         }
     };
 
+    /* Como limpiar: «Desde cero» (lo mas seguro: solo quedan juegos, partidas,
+       emuNAND y respaldos) o «A elegir» (la de siempre, con interruptores). */
+    class EligeModo : public brls::List
+    {
+    public:
+        EligeModo(brls::StagedAppletFrame* frame, std::shared_ptr<Estado> estado) : brls::List()
+        {
+            this->addView(new brls::Label(brls::LabelStyle::DESCRIPTION, "menus/limpia/modo_intro"_i18n, true));
+            brls::ListItem* cero = new brls::ListItem("menus/limpia/modo_cero"_i18n, "", "menus/limpia/modo_cero_sub"_i18n);
+            cero->getClickEvent()->subscribe([frame, estado](brls::View* view) {
+                estado->desdeCero = true;
+                frame->nextStage();
+            });
+            this->addView(cero);
+            brls::ListItem* elegir = new brls::ListItem("menus/limpia/modo_elegir"_i18n, "", "menus/limpia/modo_elegir_sub"_i18n);
+            elegir->getClickEvent()->subscribe([frame, estado](brls::View* view) {
+                estado->desdeCero = false;
+                frame->nextStage();
+            });
+            this->addView(elegir);
+            this->registerAction("menus/limpia/cancelar"_i18n, brls::Key::B, [] {
+                brls::Application::popView();
+                return true;
+            });
+        }
+    };
+
     /* Paso 4: vista previa. Nada se borro todavia. */
     class VistaPrevia : public brls::List
     {
@@ -170,6 +198,10 @@ namespace {
         {
             const auto& plan = estado->plan;
             this->addView(new Resumen(estado));
+            if (estado->desdeCero) {
+                desdeCero(frame, estado);
+                return;
+            }
 
             this->addView(new brls::Header("menus/limpia/siempre_conserva"_i18n));
             brls::ListItem* juegos = new brls::ListItem("menus/limpia/juegos"_i18n, "", "menus/limpia/juegos_sub"_i18n);
@@ -210,6 +242,58 @@ namespace {
             }
 
             this->addView(new brls::Header(""));
+            this->addView(verLista(estado));
+            PackListItem* seguir = new PackListItem("menus/limpia/continuar"_i18n, "", fmt::format("menus/limpia/continuar_sub"_i18n, estado->nombre));
+            seguir->setWarningValue("menus/limpia/continuar_valor"_i18n);
+            seguir->getClickEvent()->subscribe([frame](brls::View* view) { frame->nextStage(); });
+            this->addView(seguir);
+
+            this->registerAction("menus/limpia/cancelar"_i18n, brls::Key::B, [] {
+                volverAlInicio();
+                return true;
+            });
+        }
+
+    private:
+        // «Desde cero»: que se queda y que se borra, sin interruptores.
+        void desdeCero(brls::StagedAppletFrame* frame, std::shared_ptr<Estado> estado)
+        {
+            const auto& plan = estado->plan;
+            this->addView(new brls::Header("menus/limpia/siempre_conserva"_i18n));
+            brls::ListItem* juegos = new brls::ListItem("menus/limpia/juegos"_i18n, "", "menus/limpia/juegos_sub"_i18n);
+            juegos->setValue("menus/limpia/protegido"_i18n, true);
+            this->addView(juegos);
+            brls::ListItem* respaldos = new brls::ListItem("menus/limpia/respaldos"_i18n, "", "menus/limpia/respaldos_sub"_i18n);
+            respaldos->setValue("menus/limpia/protegido"_i18n, true);
+            this->addView(respaldos);
+            brls::ListItem* usb = new brls::ListItem("menus/limpia/cero_usb"_i18n, "", "menus/limpia/cero_usb_sub"_i18n);
+            usb->setValue("menus/limpia/protegido"_i18n, true);
+            this->addView(usb);
+
+            this->addView(new brls::Header("menus/limpia/cero_borra"_i18n));
+            if (plan.cuenta[deep_clean::estricta::RESTOS]) {
+                brls::ListItem* todo = new brls::ListItem("menus/limpia/cero_borra_item"_i18n, "", subtitulo(plan, deep_clean::estricta::RESTOS));
+                this->addView(todo);
+            } else {
+                this->addView(new brls::Label(brls::LabelStyle::DESCRIPTION, "menus/limpia/nada"_i18n, true));
+            }
+            if (std::filesystem::exists(std::string(CONFIG_PATH) + "nexus_bacan.json"))
+                this->addView(new brls::Label(brls::LabelStyle::DESCRIPTION, "menus/limpia/cero_nexus"_i18n, true));
+
+            this->addView(new brls::Header(""));
+            this->addView(verLista(estado));
+            PackListItem* seguir = new PackListItem("menus/limpia/continuar"_i18n, "", fmt::format("menus/limpia/cero_continuar_sub"_i18n, estado->nombre));
+            seguir->setWarningValue("menus/limpia/continuar_valor"_i18n);
+            seguir->getClickEvent()->subscribe([frame](brls::View* view) { frame->nextStage(); });
+            this->addView(seguir);
+            this->registerAction("menus/limpia/cancelar"_i18n, brls::Key::B, [] {
+                volverAlInicio();
+                return true;
+            });
+        }
+
+        static brls::ListItem* verLista(std::shared_ptr<Estado> estado)
+        {
             brls::ListItem* lista = new brls::ListItem("menus/limpia/ver_lista"_i18n);
             lista->getClickEvent()->subscribe([estado](brls::View* view) {
                 static const char* CAT[] = {"menus/limpia/cat_resto", "menus/limpia/cat_app", "menus/limpia/cat_mods", "menus/limpia/cat_tema",
@@ -233,17 +317,7 @@ namespace {
                 marco->setContentView(l);
                 brls::Application::pushView(marco);
             });
-            this->addView(lista);
-
-            PackListItem* seguir = new PackListItem("menus/limpia/continuar"_i18n, "", fmt::format("menus/limpia/continuar_sub"_i18n, estado->nombre));
-            seguir->setWarningValue("menus/limpia/continuar_valor"_i18n);
-            seguir->getClickEvent()->subscribe([frame](brls::View* view) { frame->nextStage(); });
-            this->addView(seguir);
-
-            this->registerAction("menus/limpia/cancelar"_i18n, brls::Key::B, [] {
-                volverAlInicio();
-                return true;
-            });
+            return lista;
         }
     };
 
@@ -402,12 +476,13 @@ void instalacionLimpia::abrirCon(const nlohmann::ordered_json& nxlinks, bool eri
     brls::StagedAppletFrame* frame = new brls::StagedAppletFrame();
     frame->setTitle("menus/limpia/titulo"_i18n);
     frame->addStage(new Explicacion(frame, fmt::format("menus/limpia/explica"_i18n, nombre)));
+    frame->addStage(new EligeModo(frame, estado));
     frame->addStage(new WorkerPage(frame, "menus/common/downloading"_i18n, [estado]() {
         deep_clean::logPaso("=== inicio instalacion limpia");
         util::downloadArchive(estado->url, contentType::ams_cfw);
     }));
     frame->addStage(new WorkerPage(frame, "menus/limpia/revisando"_i18n, [estado]() {
-        estado->plan = deep_clean::estricta::armar(AMS_FILENAME);
+        estado->plan = estado->desdeCero ? deep_clean::estricta::armarDesdeCero(AMS_FILENAME) : deep_clean::estricta::armar(AMS_FILENAME);
         if (!estado->plan.valido)
             ProgressEvent::instance().setStatusCode(STATUS_INCOMPLETE_DOWNLOAD);
         ProgressEvent::instance().setStep(ProgressEvent::instance().getMax());
@@ -423,12 +498,13 @@ void instalacionLimpia::abrir(const nlohmann::ordered_json& nxlinks, bool erista
     brls::StagedAppletFrame* frame = new brls::StagedAppletFrame();
     frame->setTitle("menus/limpia/titulo"_i18n);
     frame->addStage(new EligePack(frame, estado, nxlinks));
+    frame->addStage(new EligeModo(frame, estado));
     frame->addStage(new WorkerPage(frame, "menus/common/downloading"_i18n, [estado]() {
         deep_clean::logPaso("=== inicio instalacion limpia");
         util::downloadArchive(estado->url, contentType::ams_cfw);
     }));
     frame->addStage(new WorkerPage(frame, "menus/limpia/revisando"_i18n, [estado]() {
-        estado->plan = deep_clean::estricta::armar(AMS_FILENAME);
+        estado->plan = estado->desdeCero ? deep_clean::estricta::armarDesdeCero(AMS_FILENAME) : deep_clean::estricta::armar(AMS_FILENAME);
         if (!estado->plan.valido)
             ProgressEvent::instance().setStatusCode(STATUS_INCOMPLETE_DOWNLOAD);
         ProgressEvent::instance().setStep(ProgressEvent::instance().getMax());

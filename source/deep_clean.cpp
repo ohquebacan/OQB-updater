@@ -780,6 +780,98 @@ deep_clean::estricta::Plan deep_clean::estricta::armar(const std::string& zipPat
     return plan;
 }
 
+namespace {
+// «Desde cero»: lo único que se queda (rutas completas, en minúsculas).
+constexpr const char* DESDE_CERO_QUEDA[] = {
+    "/nintendo", "/emummc", "/backup", "/jksv", "/emuiibo",
+    "/switch/checkpoint/saves", "/switch/bacan-shop",
+    "/atmosphere/automatic_backups", "/atmosphere/usb_content", "/atmosphere/usb_badges", "/atmosphere/bluetooth_devices.db",
+    "/config/nexusmanager", "/config/missioncontrol"};
+// De los ajustes de esta app, lo que deja de ser cierto al borrar todo lo demás.
+constexpr const char* DESDE_CERO_REGISTROS[] = {"nexus_bacan.json", "nexus_bacan_prueba.json", "nexus-prueba.zip", "nexus_respaldo",
+                                                "ports_listas", "ports_pendientes.json"};
+}  // namespace
+
+deep_clean::estricta::Plan deep_clean::estricta::armarDesdeCero(const std::string& zipPath)
+{
+    Plan plan;
+    deep_clean::logPaso("=== inicio plan instalacion desde cero");
+    std::set<std::string> conservar;
+    for (const auto& c : fs::readLineByLine(FILES_IGNORE)) {
+        if (!c.empty()) conservar.insert(minusculas(c[0] == '/' ? c : "/" + c));
+    }
+    // El zip tiene que leerse: si no, no se sabe si después se puede instalar.
+    const DelZip zip = leerZip(zipPath);
+    if (zip.rutas.empty()) {
+        deep_clean::logPaso("plan: zip ilegible");
+        return plan;
+    }
+    const std::string propia = minusculas(util::getAppPath());
+    const std::string ajustes = minusculas(std::string(CONFIG_PATH));  // termina en '/'
+    const std::string ajustesDir = ajustes.substr(0, ajustes.size() - 1);
+
+    std::vector<std::string> queda(std::begin(DESDE_CERO_QUEDA), std::end(DESDE_CERO_QUEDA));
+    for (const auto& c : conservar) queda.push_back(c);
+    queda.push_back(propia);
+
+    auto seQueda = [&](const std::string& baja, bool enRaiz) {
+        // Lo que el pack trae se sobrescribe al instalar: no se borra antes, así una
+        // instalación cortada no deja la consola sin package3 ni hekate.
+        if (zip.rutas.count(baja)) return true;
+        if (std::any_of(queda.begin(), queda.end(), [&baja](const std::string& q) { return prefijoDeRuta(q, baja); })) return true;
+        const std::string nombre = archivoDe(baja);
+        if (terminaEn(nombre, ".keys") || nombre.find("prelude") != std::string::npos || nombre.find("nextendo") != std::string::npos) return true;
+        if (enRaiz && (nombre == "rootca.pem" || terminaEn(nombre, ".nsp") || terminaEn(nombre, ".nsz") || terminaEn(nombre, ".xci") ||
+                       terminaEn(nombre, ".xcz")))
+            return true;
+        // Los ajustes de esta app se quedan, menos los registros que dejan de ser ciertos.
+        if (baja.rfind(ajustes, 0) == 0) {
+            const std::string resto = baja.substr(ajustes.size());
+            const std::string primero = resto.substr(0, resto.find('/'));
+            // Descargas viejas (firmware.zip, app.zip...): solo el pack que se va a instalar.
+            if (primero == resto && terminaEn(primero, ".zip") && baja != minusculas(std::string(AMS_FILENAME))) return false;
+            return std::none_of(std::begin(DESDE_CERO_REGISTROS), std::end(DESDE_CERO_REGISTROS),
+                                [&primero](const char* r) { return primero == r; });
+        }
+        return false;
+    };
+    // Hay que entrar a la carpeta si adentro hay algo que se queda.
+    auto hayQueEntrar = [&](const std::string& baja) {
+        if (baja == "/switch" || baja == "/config" || baja == ajustesDir || zipTraeAlgoEn(zip, baja)) return true;
+        return std::any_of(queda.begin(), queda.end(), [&baja](const std::string& q) { return q.size() > baja.size() && prefijoDeRuta(baja, q); });
+    };
+    auto agrega = [&plan](const std::string& ruta) {
+        Elemento e;
+        e.ruta = ruta;
+        e.bytes = tamano(ruta);
+        e.cat = RESTOS;
+        plan.bytes[RESTOS] += e.bytes;
+        plan.cuenta[RESTOS] += 1;
+        plan.elementos.push_back(std::move(e));
+    };
+    std::function<void(const std::string&, int)> recorrer = [&](const std::string& carpeta, int nivel) {
+        for (const auto& nombre : nombresDe(carpeta)) {
+            const std::string ruta = (carpeta == "/" ? "" : carpeta) + "/" + nombre;
+            const std::string baja = minusculas(ruta);
+            if (seQueda(baja, carpeta == "/")) continue;
+            if (esCarpeta(ruta) && nivel < 12 && hayQueEntrar(baja)) {
+                recorrer(ruta, nivel + 1);
+                continue;
+            }
+            agrega(ruta);
+        }
+    };
+    recorrer("/", 0);
+
+    std::sort(plan.elementos.begin(), plan.elementos.end(), [](const Elemento& a, const Elemento& b) { return a.bytes > b.bytes; });
+    s64 total = 0, libre = 0;
+    if (R_SUCCEEDED(nsGetTotalSpaceSize(NcmStorageId_SdCard, &total)) && R_SUCCEEDED(nsGetFreeSpaceSize(NcmStorageId_SdCard, &libre)) && total > libre)
+        plan.usado = (uint64_t)(total - libre);
+    plan.valido = true;
+    deep_clean::logPaso("plan desde cero: " + std::to_string(plan.elementos.size()) + " elementos");
+    return plan;
+}
+
 uint64_t deep_clean::estricta::aBorrar(const Plan& plan, const Opciones& op)
 {
     uint64_t total = 0;
