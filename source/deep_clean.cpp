@@ -601,7 +601,7 @@ uint64_t tamanoNativo(FsFileSystem* fs, const std::string& carpeta, int nivel)
     std::vector<std::string> sub;
     uint64_t total = 0;
     s64 leidas = 0;
-    while (R_SUCCEEDED(fsDirRead(&dir, &leidas, tanda.size(), tanda.data())) && leidas > 0) {
+    while (!ProgressEvent::instance().getInterupt() && R_SUCCEEDED(fsDirRead(&dir, &leidas, tanda.size(), tanda.data())) && leidas > 0) {
         for (s64 k = 0; k < leidas; ++k) {
             if (tanda[k].type == FsDirEntryType_Dir)
                 sub.push_back(carpeta + "/" + tanda[k].name);
@@ -610,7 +610,10 @@ uint64_t tamanoNativo(FsFileSystem* fs, const std::string& carpeta, int nivel)
         }
     }
     fsDirClose(&dir);
-    for (const auto& c : sub) total += tamanoNativo(fs, c, nivel + 1);
+    for (const auto& c : sub) {
+        if (ProgressEvent::instance().getInterupt()) break;  // Cancelar en la ventana de trabajo
+        total += tamanoNativo(fs, c, nivel + 1);
+    }
     return total;
 }
 
@@ -910,6 +913,7 @@ deep_clean::estricta::Plan deep_clean::estricta::armarDesdeCero(const std::strin
     std::function<void(const std::string&, int)> recorrer = [&](const std::string& carpeta, int nivel) {
         const auto nombres = nombresDe(carpeta);
         for (const auto& nombre : nombres) {
+            if (ProgressEvent::instance().getInterupt()) return;
             if (nivel <= 1) {
                 if (paso + 1 < pasos) ProgressEvent::instance().setStep(++paso);
                 // En la cascada, como al instalar: qué se está revisando.
@@ -926,6 +930,10 @@ deep_clean::estricta::Plan deep_clean::estricta::armarDesdeCero(const std::strin
         }
     };
     recorrer("/", 0);
+    if (ProgressEvent::instance().getInterupt()) {
+        deep_clean::logPaso("plan desde cero: cancelado");
+        return Plan{};  // no válido: no se borra nada
+    }
     ProgressEvent::instance().setStep(pasos);
 
     std::sort(plan.elementos.begin(), plan.elementos.end(), [](const Elemento& a, const Elemento& b) { return a.bytes > b.bytes; });
