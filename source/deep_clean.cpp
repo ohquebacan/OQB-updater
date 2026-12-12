@@ -877,7 +877,11 @@ deep_clean::estricta::Plan deep_clean::estricta::armarDesdeCero(const std::strin
     std::function<void(const std::string&, int)> recorrer = [&](const std::string& carpeta, int nivel) {
         const auto nombres = nombresDe(carpeta);
         for (const auto& nombre : nombres) {
-            if (nivel <= 1 && paso + 1 < pasos) ProgressEvent::instance().setStep(++paso);
+            if (nivel <= 1) {
+                if (paso + 1 < pasos) ProgressEvent::instance().setStep(++paso);
+                // En la cascada, como al instalar: qué se está revisando.
+                actividad::detalle(actividad::texto("revisando", (carpeta == "/" ? "" : carpeta.substr(1) + "/") + nombre));
+            }
             const std::string ruta = (carpeta == "/" ? "" : carpeta) + "/" + nombre;
             const std::string baja = minusculas(ruta);
             if (seQueda(baja, carpeta == "/")) continue;
