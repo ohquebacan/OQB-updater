@@ -587,12 +587,45 @@ void deep_clean::quitarInisHuerfanos()
 
 namespace {
 
+/* Tamaño de una carpeta con el FS nativo: fsDirRead entrega cientos de entradas
+   con su tamaño en una sola llamada. std::filesystem pide un stat por archivo, y
+   en una caché con miles (la de letras de SpotiBacán) revisar tardaba minutos. */
+uint64_t tamanoNativo(FsFileSystem* fs, const std::string& carpeta, int nivel)
+{
+    if (nivel > 32) return 0;
+    char ruta[FS_MAX_PATH] = {};
+    std::snprintf(ruta, sizeof(ruta), "%s", carpeta.c_str());
+    FsDir dir;
+    if (R_FAILED(fsFsOpenDirectory(fs, ruta, FsDirOpenMode_ReadDirs | FsDirOpenMode_ReadFiles, &dir))) return 0;
+    static thread_local std::vector<FsDirectoryEntry> tanda(512);
+    std::vector<std::string> sub;
+    uint64_t total = 0;
+    s64 leidas = 0;
+    while (R_SUCCEEDED(fsDirRead(&dir, &leidas, tanda.size(), tanda.data())) && leidas > 0) {
+        for (s64 k = 0; k < leidas; ++k) {
+            if (tanda[k].type == FsDirEntryType_Dir)
+                sub.push_back(carpeta + "/" + tanda[k].name);
+            else
+                total += (uint64_t)tanda[k].file_size;
+        }
+    }
+    fsDirClose(&dir);
+    for (const auto& c : sub) total += tamanoNativo(fs, c, nivel + 1);
+    return total;
+}
+
 uint64_t tamano(const std::string& ruta)
 {
     std::error_code ec;
     if (!std::filesystem::is_directory(ruta, ec)) {
         const auto t = std::filesystem::file_size(ruta, ec);
         return ec ? 0 : t;
+    }
+    // Las rutas del plan son de la SD ("/switch/..."): sin "sdmc:" van tal cual al FS.
+    if (FsFileSystem* fs = fsdevGetDeviceFileSystem("sdmc")) {
+        std::string r = ruta.rfind("sdmc:", 0) == 0 ? ruta.substr(5) : ruta;
+        while (r.size() > 1 && r.back() == '/') r.pop_back();
+        if (!r.empty() && r[0] == '/') return tamanoNativo(fs, r, 0);
     }
     uint64_t total = 0;
     for (auto it = std::filesystem::recursive_directory_iterator(ruta, ec); !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
