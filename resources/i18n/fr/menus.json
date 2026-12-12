@@ -267,7 +267,10 @@
   },
   "firmware": {
     "launch_daybreak": "Voulez-vous lancer Daybreak pour installer la mise à jour système téléchargée ?",
-    "quitando_tema": "Suppression du thème…"
+    "quitando_tema": "Suppression du thème…",
+    "actualiza_pack": "Mets d’abord le pack à jour",
+    "pack_viejo": "Pour installer {}, mets d’abord le pack à jour depuis Packs et firmwares (version du {} ou plus récente).\n\nAvec le pack actuel, la console ne démarrera très probablement pas après la mise à jour. Si tu l’as déjà mis à jour à la main, installe-le une fois depuis l’app pour qu’il soit enregistré.",
+    "sin_pack": "Il n’y a pas encore de pack compatible avec {}. La console ne démarrera très probablement pas si tu mets à jour maintenant : attends la prochaine mise à jour du pack."
   },
   "net": {
     "title": "Paramètres internet"

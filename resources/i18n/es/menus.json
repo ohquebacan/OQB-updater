@@ -314,7 +314,10 @@
         "tutorial_text": "Escanea el código con tu teléfono para ver el video tutorial: cómo configurar Nextendo Network y jugar en línea sin una cuenta de Nintendo.",
         "launch_daybreak": "¿Quieres ejecutar Daybreak para instalar la actualización de firmware descargada?",
         "daybreak_desde_album": "No se pudo abrir Daybreak desde aquí. El firmware quedó listo en /firmware: ábrelo desde el menú Homebrew y elige esa carpeta.",
-        "quitando_tema": "Quitando el tema…"
+        "quitando_tema": "Quitando el tema…",
+        "actualiza_pack": "Actualiza el pack primero",
+        "pack_viejo": "Para instalar {} primero actualiza el pack desde Packs y firmwares (versión del {} o más nueva).\n\nCon el pack que tienes ahora lo más probable es que la consola no arranque después de actualizar. Si ya lo actualizaste a mano, instálalo una vez desde la app para que quede registrado.",
+        "sin_pack": "Todavía no hay un pack compatible con {}. Lo más probable es que la consola no arranque si actualizas ahora: espera la próxima actualización del pack."
     },
     "net": {
         "title": "Configuración de Internet"

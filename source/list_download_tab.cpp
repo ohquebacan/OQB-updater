@@ -19,6 +19,7 @@
 #include "forwarder.hpp"
 #include "fs.hpp"
 #include "pack_list_item.hpp"
+#include "pack_version.hpp"
 #include "nsp_installer.hpp"
 #include "progress_event.hpp"
 #include "utils.hpp"
@@ -189,12 +190,30 @@ void ListDownloadTab::createList(contentType type)
             /* Lo que se ofrece junto con este firmware: una app del catalogo
                ("app", por su nombre) y un video tutorial ("video", va en QR). */
             std::string ofertaNombre, ofertaUrl, video;
+            /* "pack_minimo": fecha del primer pack que soporta este firmware. Con un
+               pack anterior en la SD (o ninguno nuestro) no se deja bajarlo: el
+               firmware nuevo con un Atmosphère viejo casi seguro no arranca.
+               "9999" = todavía no hay pack para ese firmware. */
+            std::string bloqueo;
             if (type == contentType::fw) {
                 const auto etiquetas = this->nxlinks.find("firmwares_etiquetas");
                 if (etiquetas != this->nxlinks.end() && etiquetas->is_object() && etiquetas->contains(title) && (*etiquetas)[title].is_object()) {
                     const auto& e = (*etiquetas)[title];
                     if (e.contains("etiqueta") && e["etiqueta"].is_string())
                         etiqueta = e["etiqueta"].get<std::string>();
+                    if (e.contains("pack_minimo") && e["pack_minimo"].is_string() && !e["pack_minimo"].get<std::string>().empty()) {
+                        const std::string minimo = e["pack_minimo"].get<std::string>();
+                        const std::string actual = packVersion::current();
+                        const std::string fechaPack = actual.empty() ? std::string() : packVersion::installed(actual);
+                        const std::string fw = title.rfind("Firmware ", 0) == 0 ? title.substr(9) : title;
+                        if (minimo.rfind("9999", 0) == 0)
+                            bloqueo = fmt::format("menus/firmware/sin_pack"_i18n, fw);
+                        else if (fechaPack.empty() || fechaPack < minimo) {
+                            // AAAA-MM-DD -> DD/MM/AAAA
+                            const std::string bonita = minimo.size() >= 10 ? minimo.substr(8, 2) + "/" + minimo.substr(5, 2) + "/" + minimo.substr(0, 4) : minimo;
+                            bloqueo = fmt::format("menus/firmware/pack_viejo"_i18n, fw, bonita);
+                        }
+                    }
                     if (e.contains("nota") && e["nota"].is_string() && !e["nota"].get<std::string>().empty())
                         text += "\n\n" + e["nota"].get<std::string>();
                     if (e.contains("video") && e["video"].is_string())
@@ -213,7 +232,12 @@ void ListDownloadTab::createList(contentType type)
                     }
                 }
             }
-            if (!etiqueta.empty()) {
+            if (!bloqueo.empty()) {
+                PackListItem* item = new PackListItem(link.first);
+                item->setWarningValue("menus/firmware/actualiza_pack"_i18n);
+                listItem = item;
+            }
+            else if (!etiqueta.empty()) {
                 PackListItem* item = new PackListItem(link.first);
                 item->setPositiveValue(etiqueta);
                 listItem = item;
@@ -235,8 +259,15 @@ void ListDownloadTab::createList(contentType type)
             if (nueva) {
                 listItem->setValue("menus/apps/new_version"_i18n, false, false);
             }
-            listItem->getClickEvent()->subscribe([this, type, text, url, title, fecha, ofertaNombre, ofertaUrl, video](brls::View* view) {
+            listItem->getClickEvent()->subscribe([this, type, text, url, title, fecha, ofertaNombre, ofertaUrl, video, bloqueo](brls::View* view) {
                 if (type == contentType::apps && bloqueadoPorNexus(url)) return;
+                if (!bloqueo.empty()) {
+                    brls::Dialog* aviso = new brls::Dialog(bloqueo);
+                    aviso->addButton("menus/common/back"_i18n, [aviso](brls::View* v) { aviso->close(); });
+                    aviso->setCancelable(true);
+                    aviso->open();
+                    return;
+                }
                 brls::StagedAppletFrame* stagedFrame = new brls::StagedAppletFrame();
                 stagedFrame->setTitle(fmt::format("menus/main/getting"_i18n, contentTypeNames[(int)type].data()));
                 stagedFrame->addStage(new ConfirmPage(stagedFrame, text));
