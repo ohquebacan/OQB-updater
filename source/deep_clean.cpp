@@ -545,39 +545,104 @@ void deep_clean::quitarInisHuerfanos()
 {
     /* bootloader/ini se conserva al instalar (ahi van las entradas que agrega
        el usuario), asi que la de otro pack seguia en el menu de hekate aunque
-       lo que lanza ya no exista. Se quita solo el .ini en el que NINGUNA
-       entrada puede arrancar: todas sus rutas payload=/fss0= faltan en la SD.
-       Uno con al menos una entrada valida se deja entero. */
+       lo que lanza ya no exista. Una entrada [..] esta rota si tiene rutas
+       payload=/fss0= y ninguna existe en la SD. Si todas las del .ini estan
+       rotas se borra el archivo; si solo algunas, se quitan esas y el resto
+       queda igual (con sus lineas {..} de separador). */
     std::set<std::string> conservar;
     for (const auto& c : fs::readLineByLine(FILES_IGNORE)) {
         if (!c.empty()) conservar.insert(minusculas(c[0] == '/' ? c : "/" + c));
     }
+    struct Seccion {
+        std::vector<std::string> lineas;  // tal cual, con su \r si lo traian
+        int rutas = 0, existen = 0;
+        bool esEntrada = false;           // empieza con [..]
+        bool rota() const { return esEntrada && rutas > 0 && existen == 0; }
+    };
     std::error_code ec;
     for (const auto& nombre : nombresDe("/bootloader/ini")) {
         const std::string ruta = "/bootloader/ini/" + nombre;
         const std::string baja = minusculas(ruta);
         if (!baja.ends_with(".ini") || esCarpeta(ruta) || protegida(baja, conservar)) continue;
-        std::ifstream ini(ruta);
-        std::string linea;
-        int rutas = 0, existen = 0;
-        while (std::getline(ini, linea)) {
-            while (!linea.empty() && (linea.back() == '\r' || linea.back() == ' ')) linea.pop_back();
-            const auto igual = linea.find('=');
-            if (igual == std::string::npos) continue;
-            const std::string clave = minusculas(linea.substr(0, igual));
-            if (clave != "payload" && clave != "fss0") continue;
-            std::string valor = linea.substr(igual + 1);
-            while (!valor.empty() && valor.front() == ' ') valor.erase(0, 1);
-            if (valor.empty()) continue;
-            ++rutas;
-            if (std::filesystem::exists(valor[0] == '/' ? valor : "/" + valor, ec)) ++existen;
+        std::vector<Seccion> secciones(1);  // la 0: lo que va antes de la primera entrada
+        {
+            std::ifstream ini(ruta, std::ios::binary);
+            std::string linea;
+            while (std::getline(ini, linea)) {
+                std::string limpia = linea;
+                while (!limpia.empty() && (limpia.back() == '\r' || limpia.back() == ' ')) limpia.pop_back();
+                while (!limpia.empty() && limpia.front() == ' ') limpia.erase(0, 1);
+                if (!limpia.empty() && limpia.front() == '[') {
+                    secciones.emplace_back();
+                    secciones.back().esEntrada = true;
+                }
+                Seccion& sec = secciones.back();
+                sec.lineas.push_back(linea);
+                const auto igual = limpia.find('=');
+                if (igual == std::string::npos) continue;
+                std::string clave = minusculas(limpia.substr(0, igual));
+                while (!clave.empty() && clave.back() == ' ') clave.pop_back();
+                if (clave != "payload" && clave != "fss0") continue;
+                std::string valor = limpia.substr(igual + 1);
+                while (!valor.empty() && valor.front() == ' ') valor.erase(0, 1);
+                if (valor.empty()) continue;
+                ++sec.rutas;
+                if (std::filesystem::exists(valor[0] == '/' ? valor : "/" + valor, ec)) ++sec.existen;
+            }
         }
-        ini.close();
-        if (rutas > 0 && existen == 0) {
+        int entradas = 0, rotas = 0;
+        for (const auto& sec : secciones) {
+            if (!sec.esEntrada || sec.rutas == 0) continue;
+            ++entradas;
+            if (sec.rota()) ++rotas;
+        }
+        if (rotas == 0) continue;
+        if (rotas == entradas) {
             deep_clean::logPaso("   borro (entrada de hekate sin archivos) " + ruta);
             actividad::detalle(actividad::texto("quitado", ruta));
             std::filesystem::remove(ruta, ec);
+            continue;
         }
+        // Solo algunas rotas: se reescribe sin ellas (tmp + rename).
+        const std::string tmp = ruta + ".tmp";
+        {
+            std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+            for (const auto& sec : secciones) {
+                for (size_t k = 0; k < sec.lineas.size(); ++k) {
+                    if (sec.rota()) {
+                        // De una entrada rota solo quedan sus separadores {..} (no su cabecera).
+                        std::string l = sec.lineas[k];
+                        while (!l.empty() && l.front() == ' ') l.erase(0, 1);
+                        if (k == 0 || l.empty() || l.front() != '{') continue;
+                    }
+                    out << sec.lineas[k] << '\n';
+                }
+            }
+            if (!out) {
+                out.close();
+                std::filesystem::remove(tmp, ec);
+                continue;
+            }
+        }
+        // En la SD rename no pisa un archivo que existe: el original pasa a .bak
+        // y vuelve si algo falla.
+        const std::string bak = ruta + ".bak";
+        std::filesystem::remove(bak, ec);
+        std::filesystem::rename(ruta, bak, ec);
+        if (ec) {
+            std::filesystem::remove(tmp, ec);
+            continue;
+        }
+        std::filesystem::rename(tmp, ruta, ec);
+        if (ec) {
+            std::error_code e2;
+            std::filesystem::rename(bak, ruta, e2);
+            std::filesystem::remove(tmp, e2);
+            continue;
+        }
+        std::filesystem::remove(bak, ec);
+        deep_clean::logPaso("   " + ruta + ": quito " + std::to_string(rotas) + " entrada(s) de hekate sin archivos");
+        actividad::detalle(actividad::texto("quitado", ruta));
     }
 }
 
