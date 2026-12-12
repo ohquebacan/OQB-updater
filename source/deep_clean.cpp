@@ -717,8 +717,29 @@ deep_clean::estricta::Plan deep_clean::estricta::armar(const std::string& zipPat
         return terminaEn(nombre, ".keys") || nombre.find("prelude") != std::string::npos || nombre.find("nextendo") != std::string::npos;
     };
 
+    /* Avance, cascada y Cancelar, como en «Desde cero»: un paso por cada cosa de
+       las carpetas que se revisan (contarlas es rápido; lo lento es medir). */
+    int paso = 0, pasos = 1;
+    for (const char* c : {"/switch", "/config", "/themes", "/"}) pasos += (int)nombresDe(c).size();
+    pasos += (int)nombresDe(DOWNLOAD_PATH).size();
+    ProgressEvent::instance().setTotalSteps(pasos);
+    auto tick = [&](const std::string& carpeta, const std::string& nombre) {
+        if (ProgressEvent::instance().getInterupt()) return true;
+        if (paso + 1 < pasos) ProgressEvent::instance().setStep(++paso);
+        std::string c = carpeta;
+        if (c.rfind("sdmc:", 0) == 0) c = c.substr(5);
+        while (!c.empty() && (c[0] == '/')) c = c.substr(1);
+        if (!c.empty() && c.back() != '/') c += '/';
+        actividad::detalle(actividad::texto("revisando", c + nombre));
+        return false;
+    };
+
     // /switch: lo que no trae el pack.
     for (const auto& nombre : nombresDe("/switch")) {
+        if (tick("/switch", nombre)) {
+            deep_clean::logPaso("plan: cancelado");
+            return Plan{};
+        }
         const std::string ruta = "/switch/" + nombre;
         const std::string baja = minusculas(ruta);
         if (nombre.rfind("._", 0) == 0) {
@@ -760,6 +781,10 @@ deep_clean::estricta::Plan deep_clean::estricta::armar(const std::string& zipPat
 
     // /config: la carpeta de una app ajena sigue a esa app; la de nadie es un resto.
     for (const auto& nombre : nombresDe("/config")) {
+        if (tick("/config", nombre)) {
+            deep_clean::logPaso("plan: cancelado");
+            return Plan{};
+        }
         const std::string ruta = "/config/" + nombre;
         const std::string baja = minusculas(ruta);
         if (protegida(baja, conservar) || zipTraeAlgoEn(zip, baja)) continue;
@@ -772,12 +797,20 @@ deep_clean::estricta::Plan deep_clean::estricta::armar(const std::string& zipPat
 
     // Descargas viejas de esta app (el pack recien bajado se borra al terminar).
     for (const auto& nombre : nombresDe(DOWNLOAD_PATH)) {
+        if (tick(DOWNLOAD_PATH, nombre)) {
+            deep_clean::logPaso("plan: cancelado");
+            return Plan{};
+        }
         const std::string ruta = std::string(DOWNLOAD_PATH) + nombre;
         if (terminaEn(minusculas(nombre), ".zip") && ruta != AMS_FILENAME && !esCarpeta(ruta)) agrega(ruta, RESTOS);
     }
 
     // /themes: los temas que no trae el pack.
     for (const auto& nombre : nombresDe("/themes")) {
+        if (tick("/themes", nombre)) {
+            deep_clean::logPaso("plan: cancelado");
+            return Plan{};
+        }
         const std::string ruta = "/themes/" + nombre;
         const std::string baja = minusculas(ruta);
         if (zipTraeAlgoEn(zip, baja) || protegida(baja, conservar)) continue;
@@ -786,6 +819,10 @@ deep_clean::estricta::Plan deep_clean::estricta::armar(const std::string& zipPat
 
     // La raiz.
     for (const auto& nombre : nombresDe("/")) {
+        if (tick("/", nombre)) {
+            deep_clean::logPaso("plan: cancelado");
+            return Plan{};
+        }
         const std::string ruta = "/" + nombre;
         const std::string baja = minusculas(nombre);
         if (std::any_of(std::begin(RAIZ_INTOCABLE), std::end(RAIZ_INTOCABLE), [&baja](const char* n) { return baja == n; })) continue;
@@ -806,6 +843,7 @@ deep_clean::estricta::Plan deep_clean::estricta::armar(const std::string& zipPat
         agrega(ruta, deCatalogo ? APPS : RAIZ);
     }
 
+    ProgressEvent::instance().setStep(pasos);
     std::sort(plan.elementos.begin(), plan.elementos.end(), [](const Elemento& a, const Elemento& b) {
         return a.cat != b.cat ? a.cat < b.cat : a.bytes > b.bytes;
     });
