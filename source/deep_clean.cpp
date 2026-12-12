@@ -22,6 +22,7 @@
 
 #include "constants.hpp"
 #include "actividad.hpp"
+#include "progress_event.hpp"
 #include "app_updates.hpp"
 #include "extract.hpp"
 #include "fs.hpp"
@@ -788,8 +789,9 @@ constexpr const char* DESDE_CERO_QUEDA[] = {
     "/atmosphere/automatic_backups", "/atmosphere/usb_content", "/atmosphere/usb_badges", "/atmosphere/bluetooth_devices.db",
     "/config/nexusmanager", "/config/missioncontrol"};
 // De los ajustes de esta app, lo que deja de ser cierto al borrar todo lo demás.
-constexpr const char* DESDE_CERO_REGISTROS[] = {"nexus_bacan.json", "nexus_bacan_prueba.json", "nexus-prueba.zip", "nexus_respaldo",
-                                                "ports_listas", "ports_pendientes.json"};
+constexpr const char* DESDE_CERO_REGISTROS[] = {"nexus_bacan.json", "nexus_bacan_prueba.json", "nexus-prueba.zip", "nexus_respaldo"};
+// El registro de ports instalados sigue a los ports: se borra solo si se borran ellos.
+constexpr const char* DESDE_CERO_REGISTRO_PORTS[] = {"ports_listas", "ports_pendientes.json"};
 }  // namespace
 
 deep_clean::estricta::Plan deep_clean::estricta::armarDesdeCero(const std::string& zipPath)
@@ -830,8 +832,8 @@ deep_clean::estricta::Plan deep_clean::estricta::armarDesdeCero(const std::strin
             const std::string primero = resto.substr(0, resto.find('/'));
             // Descargas viejas (firmware.zip, app.zip...): solo el pack que se va a instalar.
             if (primero == resto && terminaEn(primero, ".zip") && baja != minusculas(std::string(AMS_FILENAME))) return false;
-            return std::none_of(std::begin(DESDE_CERO_REGISTROS), std::end(DESDE_CERO_REGISTROS),
-                                [&primero](const char* r) { return primero == r; });
+            auto en = [&primero](const char* const* a, size_t n) { return std::any_of(a, a + n, [&primero](const char* r) { return primero == r; }); };
+            return !en(DESDE_CERO_REGISTROS, std::size(DESDE_CERO_REGISTROS)) && !en(DESDE_CERO_REGISTRO_PORTS, std::size(DESDE_CERO_REGISTRO_PORTS));
         }
         return false;
     };
@@ -840,13 +842,24 @@ deep_clean::estricta::Plan deep_clean::estricta::armarDesdeCero(const std::strin
         if (baja == "/switch" || baja == "/config" || baja == ajustesDir || zipTraeAlgoEn(zip, baja)) return true;
         return std::any_of(queda.begin(), queda.end(), [&baja](const std::string& q) { return q.size() > baja.size() && prefijoDeRuta(baja, q); });
     };
-    auto agrega = [&plan](const std::string& ruta) {
+    // Un port o emulador con sus juegos (o cualquier carpeta grande de la raíz):
+    // va aparte para poder conservarlo; por omisión se borra igual.
+    auto agrega = [&](const std::string& ruta) {
         Elemento e;
         e.ruta = ruta;
         e.bytes = tamano(ruta);
-        e.cat = RESTOS;
-        plan.bytes[RESTOS] += e.bytes;
-        plan.cuenta[RESTOS] += 1;
+        const std::string baja = minusculas(ruta);
+        const std::string padre = baja.substr(0, baja.rfind('/'));
+        const bool grande = e.bytes >= (256ull << 20) && esCarpeta(ruta) && archivoDe(baja)[0] != '.';
+        bool registro = false;
+        if (baja.rfind(ajustes, 0) == 0) {
+            const std::string nombre = baja.substr(ajustes.size());
+            registro = std::any_of(std::begin(DESDE_CERO_REGISTRO_PORTS), std::end(DESDE_CERO_REGISTRO_PORTS),
+                                   [&nombre](const char* r) { return nombre == r; });
+        }
+        e.cat = ((grande && (padre.empty() || padre == "/switch")) || registro) ? PORTS : RESTOS;
+        plan.bytes[e.cat] += e.bytes;
+        plan.cuenta[e.cat] += 1;
         plan.elementos.push_back(std::move(e));
     };
     std::function<void(const std::string&, int)> recorrer = [&](const std::string& carpeta, int nivel) {
@@ -861,7 +874,23 @@ deep_clean::estricta::Plan deep_clean::estricta::armarDesdeCero(const std::strin
             agrega(ruta);
         }
     };
-    recorrer("/", 0);
+    // La raíz con avance, que en una SD llena revisar tarda minutos.
+    {
+        const auto raiz = nombresDe("/");
+        ProgressEvent::instance().setTotalSteps((int)raiz.size() + 1);
+        int paso = 0;
+        for (const auto& nombre : raiz) {
+            ProgressEvent::instance().setStep(++paso);
+            const std::string ruta = "/" + nombre;
+            const std::string baja = minusculas(ruta);
+            if (seQueda(baja, true)) continue;
+            if (esCarpeta(ruta) && hayQueEntrar(baja)) {
+                recorrer(ruta, 1);
+                continue;
+            }
+            agrega(ruta);
+        }
+    }
 
     std::sort(plan.elementos.begin(), plan.elementos.end(), [](const Elemento& a, const Elemento& b) { return a.bytes > b.bytes; });
     s64 total = 0, libre = 0;

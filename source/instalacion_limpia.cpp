@@ -283,6 +283,17 @@ namespace {
             usb->setValue("menus/limpia/protegido"_i18n, true);
             this->addView(usb);
 
+            if (plan.cuenta[deep_clean::estricta::PORTS]) {
+                this->addView(new brls::Header("menus/limpia/tu_decides"_i18n));
+                brls::ToggleListItem* ports = new brls::ToggleListItem("menus/limpia/cero_ports"_i18n, estado->op.conservar[deep_clean::estricta::PORTS], "",
+                                                                       "menus/limpia/se_queda"_i18n, "menus/limpia/se_va"_i18n);
+                ports->setSubLabel(subtitulo(plan, deep_clean::estricta::PORTS));
+                ports->getClickEvent()->subscribe([estado, ports](brls::View* view) {
+                    estado->op.conservar[deep_clean::estricta::PORTS] = ports->getToggleState();
+                });
+                this->addView(ports);
+            }
+
             this->addView(new brls::Header("menus/limpia/cero_borra"_i18n));
             if (plan.cuenta[deep_clean::estricta::RESTOS]) {
                 brls::ListItem* todo = new brls::ListItem("menus/limpia/cero_borra_item"_i18n, "", subtitulo(plan, deep_clean::estricta::RESTOS));
@@ -496,6 +507,7 @@ void instalacionLimpia::abrirCon(const nlohmann::ordered_json& nxlinks, bool eri
     }));
     frame->addStage(new WorkerPage(frame, "menus/limpia/revisando"_i18n, [estado]() {
         estado->plan = estado->desdeCero ? deep_clean::estricta::armarDesdeCero(AMS_FILENAME) : deep_clean::estricta::armar(AMS_FILENAME);
+        if (estado->desdeCero) estado->op.conservar[deep_clean::estricta::PORTS] = false;  // desde cero: se borran salvo que se elija
         if (!estado->plan.valido)
             ProgressEvent::instance().setStatusCode(STATUS_INCOMPLETE_DOWNLOAD);
         ProgressEvent::instance().setStep(ProgressEvent::instance().getMax());
@@ -518,6 +530,7 @@ void instalacionLimpia::abrir(const nlohmann::ordered_json& nxlinks, bool erista
     }));
     frame->addStage(new WorkerPage(frame, "menus/limpia/revisando"_i18n, [estado]() {
         estado->plan = estado->desdeCero ? deep_clean::estricta::armarDesdeCero(AMS_FILENAME) : deep_clean::estricta::armar(AMS_FILENAME);
+        if (estado->desdeCero) estado->op.conservar[deep_clean::estricta::PORTS] = false;  // desde cero: se borran salvo que se elija
         if (!estado->plan.valido)
             ProgressEvent::instance().setStatusCode(STATUS_INCOMPLETE_DOWNLOAD);
         ProgressEvent::instance().setStep(ProgressEvent::instance().getMax());
