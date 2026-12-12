@@ -167,18 +167,31 @@ namespace {
        emuNAND y respaldos) o «A elegir» (la de siempre, con interruptores). */
     class EligeModo : public brls::List
     {
+        // El mismo toque que pasó la explicación no debe elegir el modo: se ignora
+        // lo que llegue en el primer medio segundo de esta pantalla.
+        std::chrono::steady_clock::time_point desde = std::chrono::steady_clock::now();
+        bool recien() const { return std::chrono::steady_clock::now() - this->desde < std::chrono::milliseconds(500); }
+
     public:
+        void willAppear(bool resetState = false) override
+        {
+            this->desde = std::chrono::steady_clock::now();
+            brls::List::willAppear(resetState);
+        }
+
         EligeModo(brls::StagedAppletFrame* frame, std::shared_ptr<Estado> estado) : brls::List()
         {
             this->addView(new brls::Label(brls::LabelStyle::DESCRIPTION, "menus/limpia/modo_intro"_i18n, true));
             brls::ListItem* cero = new brls::ListItem("menus/limpia/modo_cero"_i18n, "", "menus/limpia/modo_cero_sub"_i18n);
-            cero->getClickEvent()->subscribe([frame, estado](brls::View* view) {
+            cero->getClickEvent()->subscribe([this, frame, estado](brls::View* view) {
+                if (this->recien()) return;
                 estado->desdeCero = true;
                 frame->nextStage();
             });
             this->addView(cero);
             brls::ListItem* elegir = new brls::ListItem("menus/limpia/modo_elegir"_i18n, "", "menus/limpia/modo_elegir_sub"_i18n);
-            elegir->getClickEvent()->subscribe([frame, estado](brls::View* view) {
+            elegir->getClickEvent()->subscribe([this, frame, estado](brls::View* view) {
+                if (this->recien()) return;
                 estado->desdeCero = false;
                 frame->nextStage();
             });
