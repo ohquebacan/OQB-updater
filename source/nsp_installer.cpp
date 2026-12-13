@@ -3,6 +3,7 @@
  * Basado en el metodo de instalacion de Goldleaf, Copyright 2018-2025 XorTroll.
  * Goldleaf y OQB Updater se distribuyen bajo GNU GPL v3.
  */
+#include "home_rotos.hpp"
 #include "nsp_installer.hpp"
 
 #include <minizip/unzip.h>
@@ -249,7 +250,16 @@ Result updateRecord(NcmContentMetaDatabase& db, const PackagedMeta& packaged, co
     rc = ncmContentMetaDatabaseCommit(&db);
     if (R_FAILED(rc)) return rc;
 
-    const u64 baseId = key.type == NcmContentMetaType_Patch ? key.id - 0x800 : (key.type == NcmContentMetaType_AddOnContent ? key.id & ~0xFFFULL : key.id);
+    /* El juego al que va: el DLC de 0100...8000 es 0100...9001 (base + 0x1000),
+       asi que con id & ~0xFFF quedaba un registro aparte, un icono cargando
+       en el HOME. Se toma del cnmt; si no lo trae, base + 0x1000 + n. */
+    u64 baseId = key.id;
+    if (key.type == NcmContentMetaType_Patch || key.type == NcmContentMetaType_AddOnContent) {
+        u64 app = 0;
+        if (packaged.extended.size() >= sizeof(u64)) std::memcpy(&app, packaged.extended.data(), sizeof(u64));
+        if (key.type == NcmContentMetaType_Patch) baseId = app ? app : key.id - 0x800;
+        else baseId = app ? app : (key.id - 0x1000) & ~0xFFFULL;
+    }
     fwd::ContentStorageRecord record{};
     record.key = key;
     record.storage_id = NcmStorageId_SdCard;
@@ -258,6 +268,21 @@ Result updateRecord(NcmContentMetaDatabase& db, const PackagedMeta& packaged, co
     rc = fwd::ns_ex::PushApplicationRecord(baseId, &record, 1);
     if (R_SUCCEEDED(rc)) fwd::ns_ex::InvalidateApplicationControlCache(baseId);
     fwd::ns_ex::Exit();
+    /* Lo que dejaron las versiones de antes: un registro con el ID equivocado
+       que solo tiene este DLC. Se quita solo el registro, sin juego adentro. */
+    const u64 viejo = key.id & ~0xFFFULL;
+    if (R_SUCCEEDED(rc) && key.type == NcmContentMetaType_AddOnContent && viejo != baseId) {
+        NsApplicationContentMetaStatus est[16] = {};
+        s32 n = 0;
+        if (R_SUCCEEDED(nsInitialize())) {
+            if (R_SUCCEEDED(nsListApplicationContentMetaStatus(viejo, 0, est, 16, &n)) && n > 0) {
+                bool soloDlc = true;
+                for (s32 i = 0; i < n; ++i) soloDlc = soloDlc && est[i].meta_type == NcmContentMetaType_AddOnContent;
+                if (soloDlc) homeRotos::quitarRegistro(viejo);
+            }
+            nsExit();
+        }
+    }
     return rc;
 }
 
