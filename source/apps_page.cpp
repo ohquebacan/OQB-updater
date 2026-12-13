@@ -329,6 +329,8 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
     const NVGcolor borde = this->a(ctx->theme->sidebarSeparatorColor);
     const NVGcolor foco = this->a(ctx->theme->highlightColor1);
     const bool conFoco = this->isFocused();
+    this->touchZones.clear();
+    auto pulsar = [](int b) { brls::Application::onGamepadButtonPressed((char)b, false); };
 
     const float panel = 340.0f;
     const float lx = x + 36.0f, lw = width - panel - 36.0f - 24.0f;
@@ -349,6 +351,7 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
         const float bx = lx + tituloW + 20.0f, bw = lx + lw - bx;
         nvgBeginPath(vg);
         nvgRoundedRect(vg, bx, ly, bw, 44.0f, 12.0f);
+        this->touchZone(bx, ly, bw, 44.0f, [pulsar] { pulsar(GLFW_GAMEPAD_BUTTON_X); });
         nvgFillColor(vg, fondo);
         nvgFill(vg);
         nvgStrokeColor(vg, borde);
@@ -374,6 +377,10 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
                 ly += 40.0f;
             }
             const bool sel = i == this->chip;
+            this->touchZone(cx, ly, w, 36.0f, [this, i] {
+                this->chip = i;
+                this->elegida = this->primera = 0;
+            });
             nvgBeginPath(vg);
             nvgRoundedRect(vg, cx, ly, w, 32.0f, 16.0f);
             if (sel) {
@@ -400,6 +407,8 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
     if (this->elegida >= (int)v.size()) this->elegida = std::max(0, (int)v.size() - 1);
     const float fila = 64.0f;
     const int caben = std::max(1, (int)((y + height - 10.0f - ly) / fila));
+    this->filaTactil = fila;
+    this->cabenTactil = caben;
     if (this->elegida < this->primera) this->primera = this->elegida;
     if (this->elegida >= this->primera + caben) this->primera = this->elegida - caben + 1;
     nvgSave(vg);
@@ -409,6 +418,11 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
         App& a = this->apps[v[idx]];
         const float fy = ly + k * fila;
         const bool sel = idx == this->elegida;
+        // Tocar una app la elige; tocarla otra vez (o el botón de la ficha) la instala.
+        this->touchZone(lx, fy, lw, fila, [this, idx, pulsar] {
+            if (this->elegida == idx) pulsar(GLFW_GAMEPAD_BUTTON_A);
+            else this->elegida = idx;
+        });
         if (sel) {
             nvgBeginPath(vg);
             nvgRoundedRect(vg, lx, fy + 2, lw, fila - 4, 12.0f);
@@ -544,6 +558,7 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
                 std::uint64_t total = 0;
                 for (const auto& x : pend) total += x.bytes;
                 const float yb = by - bh - 10.0f;
+                this->touchZone(px, yb, pw, bh, [pulsar] { pulsar(GLFW_GAMEPAD_BUTTON_Y); });
                 nvgBeginPath(vg);
                 nvgRoundedRect(vg, px, yb, pw, bh, 12.0f);
                 nvgFillColor(vg, this->a(oqb::velo(16)));
@@ -555,6 +570,7 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
                 nvgText(vg, px + pw / 2, yb + bh / 2 + 1, fmt::format("menus/apps_pack/todas"_i18n, pend.size(), fmt::format("{:.0f} MB", std::max(1.0, total / 1e6))).c_str(), nullptr);
             }
         }
+        this->touchZone(px, by, pw, bh, [pulsar] { pulsar(GLFW_GAMEPAD_BUTTON_A); });
         nvgBeginPath(vg);
         nvgRoundedRect(vg, px, by, pw, bh, 12.0f);
         nvgFillColor(vg, this->a(oqb::esmeralda()));
@@ -568,4 +584,20 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
         nvgText(vg, px + pw / 2, by + bh / 2 + 1, accion.c_str(), nullptr);
         nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
     }
+}
+
+bool AppsPage::onTouchDrag(float dx, float dy, bool fin)
+{
+    if (fin) {
+        this->primeraArrastre = -1;
+        return true;
+    }
+    const int total = this->visibles().size();
+    if (total == 0 || this->filaTactil <= 0) return true;
+    if (this->primeraArrastre < 0) this->primeraArrastre = this->primera;
+    const int maxPrimera = std::max(0, total - this->cabenTactil);
+    const int primera = std::clamp(this->primeraArrastre - (int)std::lround(dy / this->filaTactil), 0, maxPrimera);
+    this->primera = primera;
+    this->elegida = std::clamp(this->elegida, primera, std::min(total - 1, primera + this->cabenTactil - 1));
+    return true;
 }

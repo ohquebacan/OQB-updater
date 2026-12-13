@@ -27,6 +27,7 @@ public:
     brls::View* getDefaultFocus() override { return this; }
     void onFocusGained() override { this->focused = true; }
     void onFocusLost() override { this->focused = false; }
+    bool onTouchDrag(float dx, float dy, bool fin) override;
 
 private:
     struct App {
@@ -47,6 +48,8 @@ private:
     std::vector<Chip> chips;
     std::map<std::string, std::vector<std::string>> porSeccion;  // seccion -> nombres
     int chip = 0, elegida = 0, primera = 0;
+    float filaTactil = 0;
+    int cabenTactil = 1, primeraArrastre = -1;
     int genInstalaciones = 0;
     int fuente = -1;
     bool fuenteIntentada = false;

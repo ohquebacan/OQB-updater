@@ -335,7 +335,13 @@ void ColaPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
     const NVGcolor acento = this->a(oqb::acentoFuerte());
     nvgFontFaceId(vg, ctx->fontStash->regular);
 
-    const auto marco = [&](bool sel, float alto) {
+    this->touchZones.clear();
+    const auto marco = [&](bool sel, float alto, int fila) {
+        // Táctil: tocar una fila la elige; tocarla otra vez la abre.
+        this->touchZone(lx - 14, ly - 8, ancho + 28, alto, [this, fila] {
+            if (this->cursor == fila) brls::Application::onGamepadButtonPressed(GLFW_GAMEPAD_BUTTON_A, false);
+            else this->cursor = fila;
+        });
         if (!sel) return;
         nvgBeginPath(vg);
         nvgRoundedRect(vg, lx - 14, ly - 8, ancho + 28, alto, 10.0f);
@@ -348,7 +354,7 @@ void ColaPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
     texto(vg, lx, ly, "menus/cola/ahora"_i18n, 18.0f, gris);
     ly += 30.0f;
     if (e.trabajando) {
-        marco(this->cursor == 0, 108.0f);
+        marco(this->cursor == 0, 108.0f, 0);
         texto(vg, lx, ly, e.actual, 24.0f, tinta);
         std::string paso = e.paso;
         if (e.pasos > 1) paso += "  ·  " + std::to_string(e.pasoNum) + "/" + std::to_string(e.pasos);
@@ -387,7 +393,7 @@ void ColaPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
     texto(vg, lx, ly, fmt::format("menus/cola/en_espera"_i18n, e.espera.size()), 18.0f, gris);
     ly += 32.0f;
     for (size_t i = 0; i < e.espera.size() && ly < y + height - 160; ++i) {
-        marco(this->cursor == (int)i + 1, 40.0f);
+        marco(this->cursor == (int)i + 1, 40.0f, (int)i + 1);
         texto(vg, lx, ly, std::to_string(i + 1) + ".  " + e.espera[i], 20.0f, tinta);
         ly += 44.0f;
     }

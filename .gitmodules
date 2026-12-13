@@ -1,6 +1,7 @@
 [submodule "lib/borealis"]
 	path = lib/borealis
-	url = https://github.com/HamletDuFromage/borealis
+	url = https://github.com/ohquebacan/borealis-OQB
+	branch = oqb
 [submodule "TegraExplorer"]
 	path = TegraExplorer
 	url = https://github.com/HamletDuFromage/TegraExplorer

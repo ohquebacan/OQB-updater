@@ -83,6 +83,8 @@ public:
     brls::View* getDefaultFocus() override { return this->entradas.empty() ? nullptr : this; }
     void onFocusGained() override { this->focused = true; }
     void onFocusLost() override { this->focused = false; }
+    bool onTouchTap(float x, float y) override;
+    bool onTouchDrag(float dx, float dy, bool fin) override;
     // La lista original se entera de que se muestra (Bacán Shop y Nextendo
     // marcan ahi que ya se abrieron).
     void willAppear(bool resetState) override
@@ -126,6 +128,8 @@ private:
     std::vector<Objetivo> objetivos;
     int elegida = 0;
     float scroll = 0.0f, scrollObjetivo = 0.0f;
+    float altoTactil = 0.0f, vistaTactil = 720.0f, scrollArrastre = -1.0f;
+    bool arrastrando = false;
     int fuente = -1;
     int fuenteFuerte = -1;  // Bebas Neue: titulos de seccion y la etiqueta INSTALADA
     bool fuenteIntentada = false;

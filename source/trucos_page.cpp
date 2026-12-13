@@ -621,6 +621,8 @@ namespace {
         std::string marcaLeida;  // marcaBase() cuando se empezo a leer
         int filtro = 0;         // 0 todos, 1 listos, 2 otra version, 3 sin trucos
         int elegido = 0, primero = 0;
+        float filaTactil = 0;
+        int cabenTactil = 1, primeroArrastre = -1;
         std::map<u64, int> iconos;
         std::chrono::steady_clock::time_point ultimaRevision{};
         bool esperandoBase = false;  // sin base no se leen los juegos: se pide bajarla primero
@@ -746,8 +748,25 @@ namespace {
         void onFocusGained() override { this->focused = true; }
         void onFocusLost() override { this->focused = false; }
 
+        // Táctil: arrastrar mueve la lista.
+        bool onTouchDrag(float dx, float dy, bool fin) override
+        {
+            if (fin) {
+                this->primeroArrastre = -1;
+                return true;
+            }
+            const int total = this->visibles().size();
+            if (total == 0 || this->filaTactil <= 0) return true;
+            if (this->primeroArrastre < 0) this->primeroArrastre = this->primero;
+            const int primero = std::clamp(this->primeroArrastre - (int)std::lround(dy / this->filaTactil), 0, std::max(0, total - this->cabenTactil));
+            this->primero = primero;
+            this->elegido = std::clamp(this->elegido, primero, std::min(total - 1, primero + this->cabenTactil - 1));
+            return true;
+        }
+
         void draw(NVGcontext* vg, int x, int y, unsigned width, unsigned height, brls::Style* style, brls::FrameContext* ctx) override
         {
+            this->touchZones.clear();
             const NVGcolor texto = this->a(ctx->theme->textColor);
             const NVGcolor tenue = this->a(ctx->theme->descriptionColor);
             nvgFontFaceId(vg, ctx->fontStash->regular);
@@ -853,13 +872,20 @@ namespace {
                 for (int f = 0; f < 4; ++f) {
                     const std::string t = fmt::format("{} · {}", i18n::getStr(claves[f]), cuenta[f]);
                     const Colores c = f == this->filtro ? Colores{ctx->theme->textColor, ctx->theme->backgroundColorRGB} : Colores{oqb::velo(18), ctx->theme->descriptionColor};
-                    cx += pildora(vg, cx, y + 118.0f, t, c, this->getAlpha()) + 10.0f;
+                    const float pw = pildora(vg, cx, y + 118.0f, t, c, this->getAlpha());
+                    this->touchZone(cx, y + 100.0f, pw, 40.0f, [this, f] {
+                        this->filtro = f;
+                        this->elegido = this->primero = 0;
+                    });
+                    cx += pw + 10.0f;
                 }
             }
 
             // La lista de juegos.
             const float listaY = y + 146.0f, fila = 72.0f;
             const int caben = std::max(1, (int)((y + height - 12.0f - listaY) / fila));
+            this->filaTactil = fila;
+            this->cabenTactil = caben;
             if (this->elegido < this->primero) this->primero = this->elegido;
             if (this->elegido >= this->primero + caben) this->primero = this->elegido - caben + 1;
             if (vis.empty()) {
@@ -873,6 +899,10 @@ namespace {
                 const int idx = this->primero + k;
                 const Juego& j = js[vis[idx]];
                 const float fy = listaY + k * fila;
+                this->touchZone(izq, fy, anchoIzq, fila, [this, idx] {
+                    if (this->elegido == idx) brls::Application::onGamepadButtonPressed(GLFW_GAMEPAD_BUTTON_A, false);
+                    else this->elegido = idx;
+                });
                 if (idx == this->elegido) {
                     nvgBeginPath(vg);
                     nvgRoundedRect(vg, izq, fy + 2, anchoIzq, fila - 4, 10.0f);

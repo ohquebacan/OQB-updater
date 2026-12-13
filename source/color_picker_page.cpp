@@ -1,6 +1,7 @@
 #include "color_picker_page.hpp"
 
 #include <switch.h>
+#include <cmath>
 
 #include <algorithm>
 
@@ -445,6 +446,10 @@ void ColorPickerPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigne
     int barX0 = x + padding + 44;
     int barX1 = x + width - padding - 64;
     int barW = barX1 - barX0;
+    this->tactilY0 = sy;
+    this->tactilFila = rowH;
+    this->tactilX0 = barX0;
+    this->tactilAncho = barW;
 
     for (int ch = 0; ch < 3; ch++) {
         int rowY = sy + ch * rowH;
@@ -492,4 +497,29 @@ void ColorPickerPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigne
         nvgBeginPath(vg);
         nvgText(vg, x + width - padding, rowY + rowH / 2, val, nullptr);
     }
+}
+
+// Táctil: tocar o arrastrar una barra pone ese canal en ese valor.
+bool ColorPickerPage::tactilBarra(float tx, float ty)
+{
+    if (this->tactilFila <= 0 || this->tactilAncho <= 0) return false;
+    const int ch = (int)((ty - this->tactilY0) / this->tactilFila);
+    if (ty < this->tactilY0 || ch < 0 || ch > 2) return false;
+    this->currentChannel = ch;
+    float f = (tx - this->tactilX0) / this->tactilAncho;
+    f = f < 0 ? 0 : (f > 1 ? 1 : f);
+    this->slots[this->currentSlot][ch] = (int)std::lround(f * 255.0f);
+    return true;
+}
+
+bool ColorPickerPage::onTouchTap(float x, float y)
+{
+    this->tactilBarra(x, y);
+    return true;  // fuera de las barras no hace nada (A aplica: se toca en la barra de abajo)
+}
+
+bool ColorPickerPage::onTouchDrag(float dx, float dy, bool fin)
+{
+    this->tactilBarra(brls::Application::touchStartX + dx, brls::Application::touchStartY);
+    return true;
 }

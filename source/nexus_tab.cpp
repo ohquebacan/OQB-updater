@@ -445,6 +445,7 @@ namespace {
     public:
         using brls::Label::Label;
         brls::View* getDefaultFocus() override { return this; }
+        bool onTouchTap(float x, float y) override { return true; }  // solo toma el foco
         void onFocusGained() override
         {
             this->focused = true;
@@ -1358,6 +1359,10 @@ namespace {
             const float lista = 24.0f + filas * 30.0f;
             const float mh = 36 + 50 + 56 + lista + 16 + 50 + 18 + 56 + 20 + 22 + 30;
             const float mx = x + (width - mw) / 2, my = y + (height - mh) / 2;
+            // Táctil: tocar fuera de la ventana la cierra (como B); dentro, solo los botones.
+            this->touchZones.clear();
+            this->touchZone(x, y, width, height, [] { brls::Application::popView(); });
+            this->touchZone(mx, my, mw, mh, [] {});
             nvgBeginPath(vg);
             nvgRoundedRect(vg, mx, my, mw, mh, 18.0f);
             nvgFillColor(vg, this->a(ctx->theme->dialogColor));
@@ -1414,6 +1419,10 @@ namespace {
             const float bw = (aw - 16) / 2, bh = 56;
             for (int i = 0; i < 2; ++i) {
                 const float bx = mx + px + i * (bw + 16);
+                this->touchZone(bx, py, bw, bh, [this, i] {
+                    this->foco = i;
+                    brls::Application::onGamepadButtonPressed(GLFW_GAMEPAD_BUTTON_A, false);
+                });
                 nvgBeginPath(vg);
                 nvgRoundedRect(vg, bx, py, bw, bh, 12.0f);
                 nvgFillColor(vg, i == 0 ? this->a(violeta()) : this->a(oqb::velo(oqb::oscuro() ? 14 : 10)));

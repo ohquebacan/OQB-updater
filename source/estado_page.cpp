@@ -184,7 +184,14 @@ void EstadoView::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned hei
     const NVGcolor foco = this->a(ctx->theme->highlightColor1);
     const bool conFoco = this->isFocused();
     const Objetivo elegido = this->objetivos[this->elegido];
+    this->touchZones.clear();
     auto marco = [&](Objetivo o, float bx, float by, float bw, float bh, float radio) {
+        // Táctil: tocar una tarjeta la abre.
+        this->touchZone(bx, by, bw, bh, [this, o] {
+            for (int i = 0; i < (int)this->objetivos.size(); ++i)
+                if (this->objetivos[i] == o) this->elegido = i;
+            brls::Application::onGamepadButtonPressed(GLFW_GAMEPAD_BUTTON_A, false);
+        });
         if (!conFoco || o != elegido) return;
         nvgBeginPath(vg);
         nvgRoundedRect(vg, bx - 3, by - 3, bw + 6, bh + 6, radio + 3);

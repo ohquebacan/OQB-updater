@@ -28,6 +28,12 @@
 #include "worker_page.hpp"
 #include "zip_vivo.hpp"
 
+// Táctil: un toque que equivale a apretar ese botón.
+static void pulsar(int boton)
+{
+    brls::Application::onGamepadButtonPressed((char)boton, false);
+}
+
 namespace i18n = brls::i18n;
 using namespace i18n::literals;
 
@@ -518,6 +524,7 @@ namespace {
 
         void draw(NVGcontext* vg, int x, int y, unsigned width, unsigned height, brls::Style* style, brls::FrameContext* ctx) override
         {
+            this->touchZones.clear();
             const NVGcolor texto = this->a(ctx->theme->textColor);
             const NVGcolor tenue = this->a(ctx->theme->descriptionColor);
             const NVGcolor fondo = this->a(oqb::velo(oqb::oscuro() ? 12 : 10));
@@ -612,6 +619,11 @@ namespace {
                     const int si = this->port.instaladasDe(sec);
                     const bool va = this->marcada[sec];
                     const bool fija = sc.grupo.empty() && !sc.opcional;
+                    this->touchZone(rx, ry, rw, fh - 6.0f, [this, sec] {
+                        this->cursor = sec;
+                        this->tocar(sec);
+                        this->actualizarHint();
+                    });
                     nvgBeginPath(vg);
                     nvgRoundedRect(vg, rx, ry, rw, fh - 6.0f, 11.0f);
                     nvgFillColor(vg, fondo);
@@ -749,6 +761,10 @@ namespace {
             const std::string boton = this->textoBoton();
             nvgFontSize(vg, 19.0f);
             const float bw = nvgTextBounds(vg, 0, 0, boton.c_str(), nullptr, nullptr) + 90.0f, bh = 54.0f;
+            this->touchZone(rx, ry, bw, bh, [this] {
+                if (this->port.conSecciones()) this->cursor = this->port.secciones.size();
+                pulsar(GLFW_GAMEPAD_BUTTON_A);
+            });
             nvgBeginPath(vg);
             nvgRoundedRect(vg, rx, ry, bw, bh, 14.0f);
             nvgFillColor(vg, this->a(oqb::esmeralda()));
@@ -784,6 +800,7 @@ namespace {
                 nvgFontSize(vg, 19.0f);
                 const float ex = rx + bw + 16.0f, ew = nvgTextBounds(vg, 0, 0, elim.c_str(), nullptr, nullptr) + 90.0f;
                 const NVGcolor rojo = this->a(nvgRGB(214, 48, 49)), blanco = this->a(nvgRGB(255, 255, 255));
+                this->touchZone(ex, ry, ew, bh, [] { pulsar(GLFW_GAMEPAD_BUTTON_X); });
                 nvgBeginPath(vg);
                 nvgRoundedRect(vg, ex, ry, ew, bh, 14.0f);
                 nvgFillColor(vg, rojo);
@@ -1588,8 +1605,32 @@ int PortsPage::portada(NVGcontext* vg, ports::Port& p)
     return p.imagen;
 }
 
+bool PortsPage::onTouchDrag(float dx, float dy, bool fin)
+{
+    if (fin) {
+        this->filaArrastre = -1;
+        return true;
+    }
+    const int total = this->visibles().size();
+    if (total == 0 || this->filaHTactil <= 0) return true;
+    if (this->filaArrastre < 0) this->filaArrastre = this->primeraFila;
+    const int filas = (total + this->columnas - 1) / this->columnas;
+    const int maxFila = std::max(0, filas - this->cabenTactil);
+    const int fila = std::clamp(this->filaArrastre - (int)std::lround(dy / this->filaHTactil), 0, maxFila);
+    this->enCarrusel = false;
+    this->primeraFila = fila;
+    // El elegido se queda dentro de lo que se ve (el dibujo mueve la lista hacia el).
+    const int col = this->elegido % this->columnas;
+    int f = this->elegido / this->columnas;
+    if (f < fila) f = fila;
+    if (f >= fila + this->cabenTactil) f = fila + this->cabenTactil - 1;
+    this->elegido = std::min(total - 1, f * this->columnas + col);
+    return true;
+}
+
 void PortsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned height, brls::Style* style, brls::FrameContext* ctx)
 {
+    this->touchZones.clear();
     if (appUpdates::generacionInstalaciones() != this->genInstalaciones) this->releer();
     if (!this->fuenteIntentada) {
         this->fuenteIntentada = true;
@@ -1678,6 +1719,7 @@ void PortsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
         nvgBeginPath(vg);
         nvgText(vg, lx + lw, ly + 58.0f, orden.c_str(), nullptr);
         nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+        this->touchZone(lx + lw - ow - 16.0f, ly + 38.0f, ow + 32.0f, 40.0f, [] { pulsar(GLFW_GAMEPAD_BUTTON_Y); });
     }
     ly += 84.0f;
 
@@ -1691,6 +1733,12 @@ void PortsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
             ports::Port& p = this->todos[dest[(this->carr + k) % n]];
             const float cx = k == 0 ? lx : lx + grandeW + gap + (k - 1) * (chicoW + gap);
             const float w = k == 0 ? grandeW : chicoW;
+            this->touchZone(cx, ly, w, alto, [this, k, n] {
+                this->enCarrusel = true;
+                this->carr = (this->carr + k) % n;
+                this->carrCambio = ahora();
+                pulsar(GLFW_GAMEPAD_BUTTON_A);
+            });
             nvgBeginPath(vg);
             nvgRoundedRect(vg, cx, ly, w, alto, 16.0f);
             nvgFillColor(vg, k == 0 ? this->a(oqb::velo(oqb::oscuro() ? 22 : 16)) : fondo);
@@ -1770,6 +1818,7 @@ void PortsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
     }
     {
         const float bw = 250.0f;
+        this->touchZone(lx, ly, bw, 40.0f, [] { pulsar(GLFW_GAMEPAD_BUTTON_X); });
         nvgBeginPath(vg);
         nvgRoundedRect(vg, lx, ly, bw, 40.0f, 12.0f);
         nvgFillColor(vg, fondo);
@@ -1791,6 +1840,11 @@ void PortsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
             const float w = nvgTextBounds(vg, 0, 0, chips[i].c_str(), nullptr, nullptr) + 26.0f;
             const bool sel = i == this->chip;
             const bool ambar = i == 2 && aMedias > 0;
+            this->touchZone(cx, ly, w, 40.0f, [this, i] {
+                this->chip = i;
+                this->enCarrusel = false;
+                this->elegido = this->primeraFila = 0;
+            });
             nvgBeginPath(vg);
             nvgRoundedRect(vg, cx, ly + 4.0f, w, 32.0f, 16.0f);
             if (sel) {
@@ -1824,6 +1878,8 @@ void PortsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
     const float lado = std::min(celda, 150.0f);
     const float filaH = lado + 54.0f;
     const int caben = std::max(1, (int)((y + height - ly) / filaH));
+    this->filaHTactil = filaH;
+    this->cabenTactil = caben;
     const int filaElegida = this->elegido / this->columnas;
     if (filaElegida < this->primeraFila) this->primeraFila = filaElegida;
     if (filaElegida >= this->primeraFila + caben) this->primeraFila = filaElegida - caben + 1;
@@ -1836,6 +1892,12 @@ void PortsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
         ports::Port& p = this->todos[v[idx]];
         const int col = idx % this->columnas, fila = idx / this->columnas - this->primeraFila;
         const float cx = lx + col * (celda + gap), cy = ly + fila * filaH;
+        if (cy < y + height)
+            this->touchZone(cx - gap / 2, cy, lado + gap, std::min(filaH, y + height - cy), [this, idx] {
+                this->elegido = idx;
+                this->enCarrusel = false;
+                pulsar(GLFW_GAMEPAD_BUTTON_A);
+            });
         const int img = this->portada(vg, p);
         nvgBeginPath(vg);
         nvgRoundedRect(vg, cx, cy, lado, lado, 14.0f);

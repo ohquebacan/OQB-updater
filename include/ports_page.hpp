@@ -92,10 +92,13 @@ public:
     void draw(NVGcontext* vg, int x, int y, unsigned width, unsigned height, brls::Style* style, brls::FrameContext* ctx) override;
     void layout(NVGcontext* vg, brls::Style* style, brls::FontStash* stash) override {}
     brls::View* getDefaultFocus() override { return this; }
+    bool onTouchDrag(float dx, float dy, bool fin) override;
 
 private:
     nlohmann::ordered_json nxlinks;
     std::vector<ports::Port> todos;
+    float filaHTactil = 0;
+    int cabenTactil = 1, filaArrastre = -1;
     int chip = 0, elegido = 0, primeraFila = 0, columnas = 6;
     void hintVerTodo();  // "B Ver todo" en la barra solo con una busqueda puesta
     std::vector<int> chipsVisibles() const;  // 0 todos, 1 instalados, 2 a medias, 3 en partes

@@ -18,6 +18,8 @@ public:
 
     void draw(NVGcontext* vg, int x, int y, unsigned width, unsigned height, brls::Style* style, brls::FrameContext* ctx) override;
     brls::View* getDefaultFocus() override;
+    bool onTouchTap(float x, float y) override;
+    bool onTouchDrag(float dx, float dy, bool fin) override;
 
 private:
     Controller type;
@@ -27,6 +29,8 @@ private:
     int slots[4][3];
     int currentSlot    = 0;
     int currentChannel = 0;  // 0=R, 1=G, 2=B
+    float tactilY0 = 0, tactilFila = 0, tactilX0 = 0, tactilAncho = 0;
+    bool tactilBarra(float tx, float ty);
 
     void cycleSlot(int dir);
     void cycleChannel(int dir);

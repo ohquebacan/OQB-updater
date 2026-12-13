@@ -395,6 +395,10 @@ namespace {
         const float mw = formulario ? 800.0f : 640.0f;
         const float mh = formulario ? 600.0f : (this->paso == Paso::Enviado ? 400.0f : 340.0f);
         const float mx = x + (width - mw) / 2, my = y + (height - mh) / 2;
+        // Táctil: fuera de la ventana es B; los botones y campos se anotan al dibujarlos.
+        this->touchZones.clear();
+        this->touchZone(x, y, width, height, [this] { this->pulsarB(); });
+        this->touchZone(mx, my, mw, mh, [] {});
         nvgBeginPath(vg);
         nvgRoundedRect(vg, mx, my, mw, mh, 18.0f);
         nvgFillColor(vg, this->a(ctx->theme->dialogColor));  // el mismo color que todas las ventanas (oqb_theme)
@@ -437,6 +441,14 @@ namespace {
         };
         auto boton = [&](float bx, float by, float bw, const std::string& glifo, const std::string& t, bool principal, bool activo, bool conFoco) {
             const float bh = 56.0f;
+            this->touchZone(bx, by, bw, bh, [this, principal] {
+                if (this->paso == Paso::Formulario) {
+                    this->foco = principal ? BotonEnviar : BotonGuardar;
+                    this->pulsarA();
+                }
+                else if (principal) this->pulsarA();
+                else this->pulsarB();
+            });
             nvgBeginPath(vg);
             nvgRoundedRect(vg, bx, by, bw, bh, 12.0f);
             nvgFillColor(vg, principal && activo ? acento : campo);
@@ -491,6 +503,10 @@ namespace {
                 py += ((this->incluye.size() + 1) / 2) * 28.0f + 14.0f;
 
                 auto caja = [&](int f, const std::string& etiqueta, const std::string& valor, const std::string& vacio, float ch) {
+                    this->touchZone(px, py, ancho, ch, [this, f] {
+                        this->foco = f;
+                        this->pulsarA();
+                    });
                     nvgBeginPath(vg);
                     nvgRoundedRect(vg, px, py, ancho, ch, 12.0f);
                     nvgFillColor(vg, campo);

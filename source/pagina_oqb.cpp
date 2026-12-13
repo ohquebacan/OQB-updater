@@ -791,9 +791,11 @@ void PaginaOqb::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
         }
     }
     nvgRestore(vg);
+    this->altoTactil = py;
+    this->vistaTactil = height;
 
     // Que lo elegido quede a la vista (si cabe en la primera pantalla, sin desplazar).
-    if (this->elegida >= 0 && this->elegida < (int)this->objetivos.size()) {
+    if (!this->arrastrando && this->elegida >= 0 && this->elegida < (int)this->objetivos.size()) {
         const Objetivo& o = this->objetivos[this->elegida];
         const float visible = height - 20.0f;
         if (o.y + o.h <= visible)
@@ -803,4 +805,39 @@ void PaginaOqb::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
         else if (o.y + o.h > this->scrollObjetivo + visible)
             this->scrollObjetivo = o.y + o.h - visible;
     }
+}
+
+bool PaginaOqb::onTouchTap(float tx, float ty)
+{
+    const float px = tx - this->getX(), py = ty - this->getY() + this->scroll;
+    for (int i = 0; i < (int)this->objetivos.size(); ++i) {
+        const Objetivo& o = this->objetivos[i];
+        if (o.w > 0 && px >= o.x && py >= o.y && px < o.x + o.w && py < o.y + o.h) {
+            this->elegida = i;
+            brls::Application::onGamepadButtonPressed(GLFW_GAMEPAD_BUTTON_A, false);
+            return true;
+        }
+    }
+    return true;
+}
+
+bool PaginaOqb::onTouchDrag(float dx, float dy, bool fin)
+{
+    if (this->scrollArrastre < 0) this->scrollArrastre = this->scroll;
+    const float maximo = std::max(0.0f, this->altoTactil + 30.0f - this->vistaTactil);
+    this->scroll = this->scrollObjetivo = std::clamp(this->scrollArrastre - dy, 0.0f, maximo);
+    this->arrastrando = !fin;
+    if (fin) {
+        this->scrollArrastre = -1.0f;
+        // Lo elegido pasa a algo que se ve, para que la pagina no vuelva atras.
+        const float visible = this->vistaTactil - 20.0f;
+        for (int i = 0; i < (int)this->objetivos.size(); ++i) {
+            const Objetivo& o = this->objetivos[i];
+            if (o.y >= this->scroll + (this->scroll > 0 ? 60.0f : 0.0f) && o.y + o.h <= this->scroll + visible) {
+                this->elegida = i;
+                break;
+            }
+        }
+    }
+    return true;
 }

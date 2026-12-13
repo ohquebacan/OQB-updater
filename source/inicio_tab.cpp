@@ -142,7 +142,13 @@ void InicioTab::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
     nvgText(vg, px, py + 48.0f, "menus/inicio/subtitulo"_i18n.c_str(), nullptr);
     py += 84.0f;
 
+    this->touchZones.clear();
     auto marcoFoco = [&](int indice, float bx, float by, float bw, float bh, float radio) {
+        // Táctil: tocar una tarjeta la abre.
+        this->touchZone(bx, by, bw, bh, [this, indice] {
+            this->elegida = indice;
+            brls::Application::onGamepadButtonPressed(GLFW_GAMEPAD_BUTTON_A, false);
+        });
         if (!conFoco || indice != this->elegida) return;
         nvgBeginPath(vg);
         nvgRoundedRect(vg, bx - 3, by - 3, bw + 6, bh + 6, radio + 3);
