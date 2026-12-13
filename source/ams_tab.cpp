@@ -1,5 +1,6 @@
 #include <algorithm>
 #include "ams_tab.hpp"
+#include "estado_pack.hpp"
 #include <memory>
 #include "nexus_tab.hpp"
 
@@ -230,6 +231,7 @@ void AmsTab::CreateStagedFrames(const std::string& text, const std::string& url,
                y solo si salio bien, para no dar por instalado algo que fallo. */
             if (ProgressEvent::instance().getStatusCode() <= 399) {
                 packVersion::recordInstalled(packKey, packDate);
+                estadoPack::anotarInstalado();  // para saber despues si quedo en uso
                 /* El pack trae hekate en inglés: se pone en el idioma de la consola. */
                 if (this->type == contentType::ams_cfw && !packKey.empty()) hekateIdioma::trasInstalarPack();
                 btFirmware::alAbrir();  // por si la instalación se llevó el firmware de la radio

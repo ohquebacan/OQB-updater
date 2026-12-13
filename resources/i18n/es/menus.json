@@ -380,7 +380,8 @@
         "new_version_text": "Hay una versión nueva de esta app.",
         "group_more": "Más",
         "sec_oqb": "Apps OQB",
-        "sysicon_nexus": "sys-icon no funciona junto con Nexus Bacán: con los dos instalados, la consola se queda en el logo de Nintendo Switch al encender.\n\nMientras no esté arreglado, no se instala. Si quieres cambiar íconos, usa el pack sin Nexus."
+        "sysicon_nexus": "sys-icon no funciona junto con Nexus Bacán: con los dos instalados, la consola se queda en el logo de Nintendo Switch al encender.\n\nMientras no esté arreglado, no se instala. Si quieres cambiar íconos, usa el pack sin Nexus.",
+        "crear_acceso": " Crear acceso directo en el HOME"
     },
     "donar": {
         "title": "Invítanos un café",
@@ -1316,5 +1317,11 @@
         "fallaron": "No se pudieron instalar: {}. Probablemente se cortó la conexión; vuelve a intentarlo. Lo que ya tenías quedó igual.",
         "reiniciar": "Reinicia la consola para que los sysmodules nuevos empiecen a funcionar.",
         "nada": "Todas las apps de tu pack están al día."
+    },
+    "estado_pack": {
+        "sin_terminar": "La actualización del pack no terminó.\n\nProbablemente la consola se apagó o se cerró antes del reinicio final, y siguen pendientes piezas de Atmosphère. Pulsa «Terminar ahora»: la consola se reinicia y las aplica.",
+        "sin_reiniciar": "El Atmosphère nuevo del pack ya está en la SD, pero la consola sigue usando el anterior.\n\nProbablemente falta reiniciar después de actualizar. Reinicia para usarlo.",
+        "terminar": "Terminar ahora",
+        "despues": "Después"
     }
 }

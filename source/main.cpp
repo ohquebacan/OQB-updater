@@ -3,6 +3,7 @@
 #include "dialogo_centrado.hpp"
 #include "hekate_idioma.hpp"
 #include "bt_firmware.hpp"
+#include "estado_pack.hpp"
 #include "led.hpp"
 #include <curl/curl.h>
 #include <switch.h>
@@ -337,12 +338,16 @@ int main(int argc, char* argv[])
            se abriera desde el constructor, MainFrame se empuja encima y el aviso
            queda debajo sin que se vea. El tag ya lo consulto MainFrame, asi que
            no se pregunta dos veces. */
-        appUpdate::showNoticeIfAvailable(mainFrame->getLatestTag());
+        /* Primero el pack a medias: si la actualizacion no termino o falta
+           reiniciar, ese aviso va solo (una ventana emergente por vez). */
+        if (!estadoPack::avisarSiHaceFalta()) {
+            appUpdate::showNoticeIfAvailable(mainFrame->getLatestTag());
 
-        /* La invitacion a donar, de vez en cuando. Nunca junto con el aviso de
-           version nueva: una ventana emergente por vez. La apertura se cuenta
-           igual. */
-        donar::showIfDue(appUpdate::isAvailable(mainFrame->getLatestTag()) ? "" : mainFrame->getDonationUrl());
+            /* La invitacion a donar, de vez en cuando. Nunca junto con el aviso de
+               version nueva: una ventana emergente por vez. La apertura se cuenta
+               igual. */
+            donar::showIfDue(appUpdate::isAvailable(mainFrame->getLatestTag()) ? "" : mainFrame->getDonationUrl());
+        }
     }
     else if (seguir) {
         brls::Application::pushView(new WarningPage("menus/main/launch_warning"_i18n));

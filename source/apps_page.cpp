@@ -8,6 +8,7 @@
 #include "led.hpp"
 #include "list_download_tab.hpp"
 #include "oqb_theme.hpp"
+#include "progress_event.hpp"
 #include "ports_page.hpp"
 #include "utils.hpp"
 #include "worker_page.hpp"
@@ -121,6 +122,8 @@ AppsPage::AppsPage(const nlohmann::ordered_json& nxlinks, const nlohmann::ordere
             const auto lista = this->packPendientes();
             if (!lista.empty()) this->instalarDelPack(lista);
         }
+        else if (!this->rutaAcceso().empty())
+            this->crearAcceso();  // ya está en la SD: el acceso directo sin volver a bajarla
         return true;
     }, true);
 
@@ -283,6 +286,41 @@ void AppsPage::instalarDelPack(const std::vector<appsPack::App>& lista)
             led::reinicio();
         }
         *mensaje = t;
+    }));
+    frame->addStage((new ConfirmPage_Deferred(frame, mensaje))->returnToList());
+    brls::Application::pushView(frame);
+}
+
+/* El .nro que se abre de la app elegida, si ya está en la SD. Se busca solo
+   cuando cambia la elegida o se instala algo: cada búsqueda mira la SD. Las del
+   pack quedan fuera: ahí Y es «Actualizar todas». */
+const std::string& AppsPage::rutaAcceso()
+{
+    const auto v = this->visibles();
+    const int indice = (this->elegida >= 0 && this->elegida < (int)v.size()) ? v[this->elegida] : -1;
+    if (indice != this->accesoDe || this->accesoGen != this->genInstalaciones) {
+        this->accesoDe = indice;
+        this->accesoGen = this->genInstalaciones;
+        this->accesoRuta.clear();
+        if (indice >= 0) {
+            const App& a = this->apps[indice];
+            if (a.pack < 0 && a.estado >= 1 && !a.url.empty()) this->accesoRuta = appUpdates::rutaParaAbrir(this->nxlinks, a.url);
+        }
+    }
+    return this->accesoRuta;
+}
+
+void AppsPage::crearAcceso()
+{
+    const std::string ruta = this->rutaAcceso();
+    const auto v = this->visibles();
+    if (ruta.empty() || this->elegida < 0 || this->elegida >= (int)v.size()) return;
+    brls::StagedAppletFrame* frame = new brls::StagedAppletFrame();
+    frame->setTitle(this->apps[v[this->elegida]].nombre);
+    auto mensaje = std::make_shared<std::string>();
+    frame->addStage(new WorkerPage(frame, "menus/apps/forwarder_creating"_i18n, [ruta, mensaje]() {
+        *mensaje = ListDownloadTab::crearAcceso(ruta);
+        ProgressEvent::instance().setStep(ProgressEvent::instance().getMax());
     }));
     frame->addStage((new ConfirmPage_Deferred(frame, mensaje))->returnToList());
     brls::Application::pushView(frame);
@@ -569,6 +607,20 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
                 nvgBeginPath(vg);
                 nvgText(vg, px + pw / 2, yb + bh / 2 + 1, fmt::format("menus/apps_pack/todas"_i18n, pend.size(), fmt::format("{:.0f} MB", std::max(1.0, total / 1e6))).c_str(), nullptr);
             }
+        }
+        // Ya instalada: «Crear acceso directo» con Y, encima del botón de esta app.
+        if (!p && !this->rutaAcceso().empty()) {
+            const float yb = by - bh - 10.0f;
+            this->touchZone(px, yb, pw, bh, [pulsar] { pulsar(GLFW_GAMEPAD_BUTTON_Y); });
+            nvgBeginPath(vg);
+            nvgRoundedRect(vg, px, yb, pw, bh, 12.0f);
+            nvgFillColor(vg, this->a(oqb::velo(16)));
+            nvgFill(vg);
+            nvgFontSize(vg, 17.0f);
+            nvgFillColor(vg, texto);
+            nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+            nvgBeginPath(vg);
+            nvgText(vg, px + pw / 2, yb + bh / 2 + 1, "menus/apps/crear_acceso"_i18n.c_str(), nullptr);
         }
         this->touchZone(px, by, pw, bh, [pulsar] { pulsar(GLFW_GAMEPAD_BUTTON_A); });
         nvgBeginPath(vg);

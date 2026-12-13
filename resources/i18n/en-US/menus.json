@@ -359,7 +359,8 @@
         "new_version_text": "There is a new version of this app.",
         "group_more": "More",
         "sec_oqb": "OQB apps",
-        "sysicon_nexus": "sys-icon doesn't work together with Nexus Bacán: with both installed, the console gets stuck on the Nintendo Switch logo at boot.\n\nUntil it's fixed, it won't be installed. To change icons, use the pack without Nexus."
+        "sysicon_nexus": "sys-icon doesn't work together with Nexus Bacán: with both installed, the console gets stuck on the Nintendo Switch logo at boot.\n\nUntil it's fixed, it won't be installed. To change icons, use the pack without Nexus.",
+        "crear_acceso": " Create HOME menu shortcut"
     },
     "donar": {
         "title": "Buy us a coffee",
@@ -1295,5 +1296,11 @@
         "fallaron": "Couldn't install: {}. The connection probably dropped; try again. What you had stays as it was.",
         "reiniciar": "Restart the console so the new sysmodules start working.",
         "nada": "All the apps in your pack are up to date."
+    },
+    "estado_pack": {
+        "sin_terminar": "The pack update didn't finish.\n\nThe console probably turned off or closed before the final restart, and some Atmosphère files are still pending. Press \"Finish now\": the console restarts and applies them.",
+        "sin_reiniciar": "The pack's new Atmosphère is already on the SD card, but the console is still running the previous one.\n\nIt probably needs a restart after updating. Restart to use it.",
+        "terminar": "Finish now",
+        "despues": "Later"
     }
 }

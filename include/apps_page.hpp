@@ -53,12 +53,17 @@ private:
     int genInstalaciones = 0;
     int fuente = -1;
     bool fuenteIntentada = false;
+    // El .nro de la app elegida, si ya está en la SD (para el acceso directo con Y).
+    int accesoDe = -2, accesoGen = -1;
+    std::string accesoRuta;
     ListDownloadTab* oculto = nullptr;  // las entradas de siempre, para instalar
     std::map<std::string, ListDownloadTab*> ocultosSeccion;  // lo mismo para las secciones que no están en «Todas»
 
     std::vector<int> visibles() const;
     void releer(bool conPack = true);
     void instalar();
+    const std::string& rutaAcceso();
+    void crearAcceso();
     void instalarDelPack(const std::vector<appsPack::App>& lista);
     std::vector<appsPack::App> packPendientes() const;
     int icono(NVGcontext* vg, App& app);
