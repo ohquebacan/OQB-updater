@@ -672,9 +672,22 @@ namespace {
             }
             // Las partes.
             else if (this->port.partes.size() > 1) {
-                const float fh = 46.0f;
-                for (size_t i = 0; i < this->port.partes.size(); ++i) {
+                /* Muchas partes (God of War, 10+): en columnas, para que el
+                   espacio y el boton sigan dentro de la pantalla. */
+                const int np = (int)this->port.partes.size();
+                const float disp = std::max(120.0f, y + height - 190.0f - ry);
+                float fh = 46.0f;
+                int cols = 1;
+                while (cols < 3 && ((np + cols - 1) / cols) * fh > disp) ++cols;
+                const int filas = (np + cols - 1) / cols;
+                if (filas * fh > disp) fh = std::max(34.0f, disp / filas);
+                const float gap = 10.0f, cw = (rw - gap * (cols - 1)) / cols;
+                const float ry0 = ry, rx0 = rx;
+                for (int i = 0; i < np; ++i) {
                     const ports::Parte& p = this->port.partes[i];
+                    const float rx = rx0 + (i / filas) * (cw + gap);
+                    const float rw = cw;
+                    ry = ry0 + (i % filas) * fh;
                     nvgBeginPath(vg);
                     nvgRoundedRect(vg, rx, ry, rw, fh - 6.0f, 11.0f);
                     nvgFillColor(vg, fondo);
@@ -700,14 +713,13 @@ namespace {
                     nvgText(vg, rx + 52.0f, cy, fmt::format("menus/ports/parte"_i18n, i + 1).c_str(), nullptr);
                     nvgTextAlign(vg, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
                     const std::string der = (p.instalada ? "menus/ports/instalada"_i18n : "menus/ports/falta"_i18n) +
-                                            (p.bytes > 0 ? "  ·  " + tamano(p.bytes) : "");
+                                            (p.bytes > 0 && cols < 3 ? "  ·  " + tamano(p.bytes) : "");
                     nvgFillColor(vg, p.instalada ? this->a(oqb::verdeTexto()) : texto);
                     nvgBeginPath(vg);
                     nvgText(vg, rx + rw - 16.0f, cy, der.c_str(), nullptr);
                     nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
-                    ry += fh;
                 }
-                ry += 8.0f;
+                ry = ry0 + filas * fh + 8.0f;
             }
 
             // El espacio (con secciones, el de lo marcado).
