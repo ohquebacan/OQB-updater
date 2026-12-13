@@ -2,6 +2,7 @@
 #include <mutex>
 #include "dialogo_centrado.hpp"
 #include "hekate_idioma.hpp"
+#include "bt_firmware.hpp"
 #include "led.hpp"
 #include <curl/curl.h>
 #include <switch.h>
@@ -237,6 +238,7 @@ int main(int argc, char* argv[])
     arranque::marca("interfaz y traducciones listas");
     hekateIdioma::fijarIdiomaApp(idioma);
     hekateIdioma::alAbrir();  // una sola vez: hekate en el idioma de la app
+    btFirmware::alAbrir();    // firmware de la radio para los Joy-Con por Bluetooth en hekate
 
         // appletInitializeGamePlayRecording();
 

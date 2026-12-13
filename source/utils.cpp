@@ -452,6 +452,9 @@ namespace util {
                     auto preservedBoot = preserved;
                     preservedBoot.insert(std::string(BOOTLOADER_PATH) + "ini");
                     preservedBoot.insert(std::string(BOOTLOADER_PATH) + "payloads");
+                    /* bluetooth/: el emparejamiento de los Joy-Con y el firmware de
+                       la radio que la app saca de la consola; el pack no los trae. */
+                    preservedBoot.insert(std::string(BOOTLOADER_PATH) + "bluetooth");
                     bootConservar = preservedBoot;
                 }
                 pasoInstalacion("limpieza previa ok");

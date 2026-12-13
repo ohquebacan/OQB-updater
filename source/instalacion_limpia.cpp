@@ -1,4 +1,5 @@
 #include "hekate_idioma.hpp"
+#include "bt_firmware.hpp"
 #include "instalacion_limpia.hpp"
 
 #include <borealis.hpp>
@@ -457,6 +458,7 @@ namespace {
                 if (ProgressEvent::instance().getStatusCode() <= 399) {
                     packVersion::recordInstalled(estado->clave, estado->fecha);
                     hekateIdioma::trasInstalarPack();  // el pack trae hekate en inglés
+                    btFirmware::alAbrir();  // la limpieza se lleva bootloader/bluetooth
                     std::error_code ec;
                     std::filesystem::remove(AMS_FILENAME, ec);  // 100+ MB que ya no sirven
                 }

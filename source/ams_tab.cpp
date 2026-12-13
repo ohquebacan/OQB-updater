@@ -15,6 +15,7 @@
 #include "extract.hpp"
 #include "fs.hpp"
 #include "hekate_idioma.hpp"
+#include "bt_firmware.hpp"
 #include "pagina_oqb.hpp"
 #include "instalacion_limpia.hpp"
 #include "list_download_tab.hpp"
@@ -231,6 +232,7 @@ void AmsTab::CreateStagedFrames(const std::string& text, const std::string& url,
                 packVersion::recordInstalled(packKey, packDate);
                 /* El pack trae hekate en inglés: se pone en el idioma de la consola. */
                 if (this->type == contentType::ams_cfw && !packKey.empty()) hekateIdioma::trasInstalarPack();
+                btFirmware::alAbrir();  // por si la instalación se llevó el firmware de la radio
                 *packBien = true;
             }
         }));
