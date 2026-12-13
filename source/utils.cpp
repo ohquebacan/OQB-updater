@@ -655,13 +655,32 @@ namespace util {
         return NRO_PATH;
     }
 
+    namespace {
+        /* contents/ y, con el Atmosphere de OQB, la carpeta del lado con el que
+           se arranco (contents_emummc/ o contents_sysmmc/), que tapa a
+           contents/ para ese lado. El firmware se instala en este lado, asi
+           que su tema propio tambien puede dejar de arrancar el HOME. */
+        std::vector<std::string> carpetasDeTema()
+        {
+            const std::string contents = getContentsPath();
+            std::vector<std::string> v = {contents};
+            const std::string fin = "contents/";
+            if (contents.size() > fin.size() && contents.compare(contents.size() - fin.size(), fin.size(), fin) == 0) {
+                u64 tipo = 0;
+                const bool emu = R_SUCCEEDED(splGetConfig(static_cast<SplConfigItem>(65007), &tipo)) && tipo != 0;
+                v.push_back(contents.substr(0, contents.size() - fin.size()) + (emu ? "contents_emummc/" : "contents_sysmmc/"));
+            }
+            return v;
+        }
+    }  // namespace
+
     bool hayTemaActivo()
     {
         std::error_code ec;
-        const std::string contents = getContentsPath();
-        for (const char* tid : CARPETAS_TEMA)
-            for (const char* activo : {"romfs", "exefs", "exefs.nsp"})
-                if (std::filesystem::exists(contents + tid + "/" + activo, ec)) return true;
+        for (const std::string& contents : carpetasDeTema())
+            for (const char* tid : CARPETAS_TEMA)
+                for (const char* activo : {"romfs", "exefs", "exefs.nsp"})
+                    if (std::filesystem::exists(contents + tid + "/" + activo, ec)) return true;
         return false;
     }
 
@@ -669,14 +688,14 @@ namespace util {
 
     void quitarTemaActivo()
     {
-        const std::string contents = getContentsPath();
         std::error_code ec;
-        for (const char* tid : CARPETAS_TEMA) {
-            const std::string base = contents + tid + "/";
-            for (const char* dir : {"romfs", "exefs"})
-                if (std::filesystem::is_directory(base + dir, ec)) fs::removeDir(base + dir);
-            std::filesystem::remove(base + "exefs.nsp", ec);
-        }
+        for (const std::string& contents : carpetasDeTema())
+            for (const char* tid : CARPETAS_TEMA) {
+                const std::string base = contents + tid + "/";
+                for (const char* dir : {"romfs", "exefs"})
+                    if (std::filesystem::is_directory(base + dir, ec)) fs::removeDir(base + dir);
+                std::filesystem::remove(base + "exefs.nsp", ec);
+            }
     }
 
     bool isForwarder()
