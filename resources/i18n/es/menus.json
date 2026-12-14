@@ -1189,6 +1189,12 @@
         "aod_despertar": "Cualquier botón enciende la pantalla"
     },
     "ports": {
+        "categoria": "Categoría: {}",
+        "cat_todas": "Todas",
+        "cat_titulo": "Categoría",
+        "cat_generos": "Géneros",
+        "cat_sagas": "Sagas",
+        "hint_categoria": "Categoría",
         "revisando_comparte": "Revisando qué comparte con {}",
         "leyendo_lista": "Leyendo la lista de archivos de {}",
         "borrando": "Borrando {}",

@@ -170,6 +170,33 @@ namespace {
         return s;
     }
 
+    /* Para buscar (5.10.0): minusculas y sin tildes, asi «pokemon» encuentra
+       «Pokémon». */
+    std::string sinTildes(const std::string& s)
+    {
+        std::string out;
+        for (size_t i = 0; i < s.size(); ++i) {
+            const unsigned char c = s[i];
+            if (c == 0xC3 && i + 1 < s.size()) {
+                const unsigned char d = static_cast<unsigned char>(s[i + 1]) | 0x20;  // mayuscula -> minuscula
+                const char* base = "aaaaaaaceeeeiiiidnooooo/ouuuuyty";
+                if (d >= 0xA0 && d <= 0xBF) {
+                    out += base[d - 0xA0];
+                    ++i;
+                    continue;
+                }
+            }
+            out += std::tolower(c);
+        }
+        return out;
+    }
+
+    std::string textoDe(const nlohmann::ordered_json& o, const char* clave)
+    {
+        const auto it = o.find(clave);
+        return it != o.end() && it->is_string() ? it->get<std::string>() : std::string{};
+    }
+
     std::string cortar(NVGcontext* vg, const std::string& texto, float ancho)
     {
         if (ancho <= 0) return "";
@@ -266,6 +293,13 @@ namespace {
             if (nota != datos.end() && nota->is_string()) p.nota = nota->get<std::string>();
             const auto actz = datos.find("actualizado");
             if (actz != datos.end() && actz->is_string()) p.actualizado = actz->get<std::string>();
+            // Genero y saga (5.10.0), aparte en "ports_etiquetas" para no tocar "ports".
+            if (const auto et = nxlinks.find("ports_etiquetas"); et != nxlinks.end() && et->is_object())
+                if (const auto ps = et->find("ports"); ps != et->end() && ps->is_object())
+                    if (const auto e = ps->find(nombre); e != ps->end() && e->is_object()) {
+                        p.genero = textoDe(*e, "genero");
+                        p.saga = textoDe(*e, "saga");
+                    }
             const auto partes = datos.find("partes");
             if (partes == datos.end() || !partes->is_array()) continue;
             /* Con "secciones" (4.8.0, ports propios): cada una con sus partes,
@@ -1354,7 +1388,23 @@ namespace ports {
 
 PortsPage::PortsPage(const nlohmann::ordered_json& nxlinks) : nxlinks(nxlinks)
 {
+#ifdef PRUEBA_ETIQUETAS
+    // Solo en compilaciones de prueba: las etiquetas desde la SD si el catalogo no las trae.
+    if (!this->nxlinks.contains("ports_etiquetas")) {
+        std::ifstream f(std::string(CONFIG_PATH) + "ports_etiquetas.json");
+        if (f) {
+            auto j = nlohmann::ordered_json::parse(f, nullptr, false);
+            if (j.is_object()) this->nxlinks["ports_etiquetas"] = j;
+        }
+    }
+#endif
     this->releer();
+    if (const auto et = this->nxlinks.find("ports_etiquetas"); et != this->nxlinks.end() && et->is_object())
+        if (const auto a = et->find("sagas_alias"); a != et->end() && a->is_object())
+            for (const auto& [saga, lista] : a->items())
+                if (lista.is_array())
+                    for (const auto& x : lista)
+                        if (x.is_string()) this->apodos[saga].push_back(sinTildes(x.get<std::string>()));
 
     padInitializeDefault(&this->pad);
     this->carrCambio = this->ultimoFrame = ahora();
@@ -1362,6 +1412,10 @@ PortsPage::PortsPage(const nlohmann::ordered_json& nxlinks) : nxlinks(nxlinks)
     /* La interfaz convierte el stick derecho en la cruceta: aqui lo maneja
        draw() (recorrido rapido), asi que esas pulsaciones se ignoran. */
     this->registerAction("", brls::Key::DUP, [this] {
+        if (this->panelCat) {
+            this->panelSel = std::max(0, this->panelSel - 1);
+            return true;
+        }
         if (this->stickActivo() || this->enCarrusel) return true;
         if (this->elegido < this->columnas && this->hayCarrusel()) {
             this->enCarrusel = true;
@@ -1372,6 +1426,10 @@ PortsPage::PortsPage(const nlohmann::ordered_json& nxlinks) : nxlinks(nxlinks)
         return true;
     }, true);
     this->registerAction("", brls::Key::DDOWN, [this] {
+        if (this->panelCat) {
+            this->panelSel = std::min((int)this->categorias.size() - 1, this->panelSel + 1);
+            return true;
+        }
         if (this->stickActivo()) return true;
         if (this->enCarrusel) {
             this->enCarrusel = false;
@@ -1381,6 +1439,7 @@ PortsPage::PortsPage(const nlohmann::ordered_json& nxlinks) : nxlinks(nxlinks)
         return true;
     }, true);
     this->registerAction("", brls::Key::DRIGHT, [this] {
+        if (this->panelCat) return true;
         if (this->stickActivo()) return true;
         if (this->enCarrusel) {
             const int n = this->destacados().size();
@@ -1393,6 +1452,7 @@ PortsPage::PortsPage(const nlohmann::ordered_json& nxlinks) : nxlinks(nxlinks)
     }, true);
     // En la primera columna (o el primer destacado), izquierda vuelve al menu.
     this->registerAction("", brls::Key::DLEFT, [this] {
+        if (this->panelCat) return true;
         if (this->stickActivo()) return true;
         if (this->enCarrusel) {
             if (this->carr == 0) return false;
@@ -1405,6 +1465,7 @@ PortsPage::PortsPage(const nlohmann::ordered_json& nxlinks) : nxlinks(nxlinks)
         return true;
     }, true);
     this->registerAction("", brls::Key::L, [this] {
+        if (this->panelCat) return true;
         const std::vector<int> ids = this->chipsVisibles();
         const int i = std::find(ids.begin(), ids.end(), this->chip) - ids.begin();
         this->chip = ids[(i + ids.size() - 1) % ids.size()];
@@ -1414,6 +1475,7 @@ PortsPage::PortsPage(const nlohmann::ordered_json& nxlinks) : nxlinks(nxlinks)
         return true;
     }, true);
     this->registerAction("menus/ports/hint_filtro"_i18n, brls::Key::R, [this] {
+        if (this->panelCat) return true;
         const std::vector<int> ids = this->chipsVisibles();
         const int i = std::find(ids.begin(), ids.end(), this->chip) - ids.begin();
         this->chip = ids[(i + 1) % ids.size()];
@@ -1423,6 +1485,7 @@ PortsPage::PortsPage(const nlohmann::ordered_json& nxlinks) : nxlinks(nxlinks)
         return true;
     });
     this->registerAction("menus/ports/hint_buscar"_i18n, brls::Key::X, [this] {
+        if (this->panelCat) return true;
         std::string q;
         if (brls::Swkbd::openForText([&q](std::string t) { q = t; }, "menus/ports/buscar_titulo"_i18n, "", 48, this->filtro, 0, "menus/nextendo/search_ok"_i18n, ""))
             this->filtro = q;
@@ -1436,6 +1499,10 @@ PortsPage::PortsPage(const nlohmann::ordered_json& nxlinks) : nxlinks(nxlinks)
        deja confirmar un texto vacio (lo toma como cancelar) y no habia otra
        forma de salir de los resultados. */
     this->registerAction("", brls::Key::B, [this] {
+        if (this->panelCat) {
+            this->panelCat = false;
+            return true;
+        }
         if (this->filtro.empty()) return false;
         this->filtro.clear();
         this->elegido = 0;
@@ -1445,6 +1512,7 @@ PortsPage::PortsPage(const nlohmann::ordered_json& nxlinks) : nxlinks(nxlinks)
         return true;
     });
     this->registerAction("menus/ports/hint_orden"_i18n, brls::Key::Y, [this] {
+        if (this->panelCat) return true;
         this->orden = (this->orden + 1) % 4;
         this->enCarrusel = false;
         this->elegido = 0;
@@ -1452,6 +1520,10 @@ PortsPage::PortsPage(const nlohmann::ordered_json& nxlinks) : nxlinks(nxlinks)
         return true;
     });
     this->registerAction("menus/ports/hint_ver"_i18n, brls::Key::A, [this] {
+        if (this->panelCat) {
+            this->elegirCategoria(this->panelSel);
+            return true;
+        }
         if (this->enCarrusel) {
             const auto d = this->destacados();
             if (!d.empty()) ports::abrir(this->nxlinks, this->todos[d[this->carr % d.size()]]);
@@ -1459,6 +1531,11 @@ PortsPage::PortsPage(const nlohmann::ordered_json& nxlinks) : nxlinks(nxlinks)
         }
         const auto v = this->visibles();
         if (this->elegido >= 0 && this->elegido < (int)v.size()) ports::abrir(this->nxlinks, this->todos[v[this->elegido]]);
+        return true;
+    });
+    this->registerAction(this->nxlinks.contains("ports_etiquetas") ? "menus/ports/hint_categoria"_i18n : "", brls::Key::MINUS, [this] {
+        if (this->panelCat) this->panelCat = false;
+        else this->abrirPanel();
         return true;
     });
 }
@@ -1493,11 +1570,65 @@ void PortsPage::releer()
     this->todos = std::move(nuevos);
 }
 
+bool PortsPage::enCategoria(const ports::Port& p) const
+{
+    if (this->cat.tipo == 1) return p.genero == this->cat.nombre;
+    if (this->cat.tipo == 2) return p.saga == this->cat.nombre;
+    return true;
+}
+
+void PortsPage::abrirPanel()
+{
+    // Todas, los generos en el orden del catalogo y las sagas de mas juegos a menos.
+    std::map<std::string, int> porGenero, porSaga;
+    for (const auto& p : this->todos) {
+        if (!p.genero.empty()) porGenero[p.genero]++;
+        if (!p.saga.empty()) porSaga[p.saga]++;
+    }
+    this->categorias = {{0, "", (int)this->todos.size()}};
+    if (const auto et = this->nxlinks.find("ports_etiquetas"); et != this->nxlinks.end() && et->is_object())
+        if (const auto g = et->find("generos"); g != et->end() && g->is_array())
+            for (const auto& n : *g)
+                if (n.is_string() && porGenero.count(n.get<std::string>())) this->categorias.push_back({1, n.get<std::string>(), porGenero[n.get<std::string>()]});
+    std::vector<Categoria> sagas;
+    for (const auto& [n, k] : porSaga)
+        if (k >= 2) sagas.push_back({2, n, k});
+    std::stable_sort(sagas.begin(), sagas.end(), [](const Categoria& a, const Categoria& b) { return a.juegos > b.juegos; });
+    this->categorias.insert(this->categorias.end(), sagas.begin(), sagas.end());
+    this->panelSel = 0;
+    for (int i = 0; i < (int)this->categorias.size(); ++i)
+        if (this->categorias[i].tipo == this->cat.tipo && this->categorias[i].nombre == this->cat.nombre) this->panelSel = i;
+    this->panelCat = this->categorias.size() > 1;
+}
+
+void PortsPage::elegirCategoria(int i)
+{
+    if (i >= 0 && i < (int)this->categorias.size()) this->cat = this->categorias[i];
+    this->panelCat = false;
+    this->elegido = 0;
+    this->carr = 0;
+    this->enCarrusel = false;
+    this->desliz.arriba();
+}
+
 std::vector<int> PortsPage::destacados() const
 {
     std::vector<int> out;
     for (int i = 0; i < (int)this->todos.size(); ++i)
-        if (this->todos[i].destacado) out.push_back(i);
+        if (this->todos[i].destacado && this->enCategoria(this->todos[i])) out.push_back(i);
+    /* Una categoria sin destacados muestra sus 3 actualizados mas recientes. */
+    if (out.empty() && this->cat.tipo != 0) {
+        for (int i = 0; i < (int)this->todos.size(); ++i)
+            if (this->enCategoria(this->todos[i])) out.push_back(i);
+        std::stable_sort(out.begin(), out.end(), [this](int a, int b) {
+            const auto& x = this->todos[a];
+            const auto& y = this->todos[b];
+            const std::string fx = x.actualizado.empty() ? x.fecha : x.actualizado, fy = y.actualizado.empty() ? y.fecha : y.actualizado;
+            return fx > fy;
+        });
+        if (out.size() > 3) out.resize(3);
+        return out;
+    }
     // Los fijos primero, en su orden; el resto como viene en el catalogo.
     std::stable_sort(out.begin(), out.end(), [this](int a, int b) {
         const int fa = this->todos[a].fijo, fb = this->todos[b].fijo;
@@ -1510,9 +1641,7 @@ std::vector<int> PortsPage::destacados() const
 bool PortsPage::hayCarrusel() const
 {
     if (this->chip != 0 || !this->filtro.empty()) return false;
-    for (const auto& p : this->todos)
-        if (p.destacado) return true;
-    return false;
+    return !this->destacados().empty();
 }
 
 std::string PortsPage::grupoDe(const ports::Port& p) const
@@ -1581,10 +1710,19 @@ std::vector<int> PortsPage::chipsVisibles() const
 std::vector<int> PortsPage::visibles() const
 {
     std::vector<int> out;
-    const std::string q = minusculas(this->filtro);
+    const std::string q = sinTildes(this->filtro);
     for (int i = 0; i < (int)this->todos.size(); ++i) {
         const ports::Port& p = this->todos[i];
-        if (!q.empty() && minusculas(p.nombre).find(q) == std::string::npos) continue;
+        if (!this->enCategoria(p)) continue;
+        if (!q.empty()) {
+            // Por nombre, por saga o por un apodo de la saga («gta», «cod»).
+            bool si = sinTildes(p.nombre).find(q) != std::string::npos || (!p.saga.empty() && sinTildes(p.saga).find(q) != std::string::npos);
+            if (!si && !p.saga.empty())
+                if (const auto a = this->apodos.find(p.saga); a != this->apodos.end())
+                    for (const auto& x : a->second)
+                        if (x == q || (q.size() >= 2 && x.rfind(q, 0) == 0)) si = true;
+            if (!si) continue;
+        }
         const int e = p.estado();
         const bool nueva = p.versionNueva();
         if (this->chip == 1 && e != 1 && !nueva) continue;
@@ -1715,8 +1853,20 @@ void PortsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
     {
         const char* claves[4] = {"menus/ports/orden_recientes", "menus/ports/orden_pesados", "menus/ports/orden_livianos", "menus/ports/orden_nombre"};
         const std::string orden = fmt::format("menus/ports/orden"_i18n, i18n::getStr(claves[this->orden]));
+        // Y a su izquierda, la categoria (− la cambia).
+        // Sin etiquetas en el catalogo no hay categorias que elegir.
+        const bool hayCats = this->nxlinks.contains("ports_etiquetas");
+        const std::string categoria = hayCats ? fmt::format("menus/ports/categoria"_i18n, this->cat.tipo == 0 ? "menus/ports/cat_todas"_i18n : this->cat.nombre) : "";
         nvgFontSize(vg, 15.0f);
-        const float ow = nvgTextBounds(vg, 0, 0, orden.c_str(), nullptr, nullptr);
+        const float cw = hayCats ? nvgTextBounds(vg, 0, 0, categoria.c_str(), nullptr, nullptr) : -32.0f;
+        const float ow0 = nvgTextBounds(vg, 0, 0, orden.c_str(), nullptr, nullptr);
+        nvgFillColor(vg, this->cat.tipo == 0 ? texto : foco);
+        nvgTextAlign(vg, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
+        nvgBeginPath(vg);
+        nvgText(vg, lx + lw - ow0 - 32.0f, ly + 58.0f, categoria.c_str(), nullptr);
+        nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+        if (hayCats) this->touchZone(lx + lw - ow0 - cw - 48.0f, ly + 38.0f, cw + 32.0f, 40.0f, [this] { this->abrirPanel(); });
+        const float ow = ow0 + cw + 32.0f;
         nvgFontSize(vg, 16.0f);
         nvgFillColor(vg, tenue);
         nvgBeginPath(vg);
@@ -1727,7 +1877,7 @@ void PortsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
         nvgBeginPath(vg);
         nvgText(vg, lx + lw, ly + 58.0f, orden.c_str(), nullptr);
         nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
-        this->touchZone(lx + lw - ow - 16.0f, ly + 38.0f, ow + 32.0f, 40.0f, [] { pulsar(GLFW_GAMEPAD_BUTTON_Y); });
+        this->touchZone(lx + lw - ow0 - 16.0f, ly + 38.0f, ow0 + 32.0f, 40.0f, [] { pulsar(GLFW_GAMEPAD_BUTTON_Y); });
     }
     ly += 84.0f;
 
@@ -1849,8 +1999,10 @@ void PortsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
     ly = chipsY;
 
     // Buscador y chips en una fila.
-    int instalados = 0, aMedias = 0, enPartes = 0;
+    int instalados = 0, aMedias = 0, enPartes = 0, enCat = 0;
     for (const auto& p : this->todos) {
+        if (!this->enCategoria(p)) continue;
+        enCat++;
         const int e = p.estado();
         const bool nueva = p.versionNueva();
         instalados += e == 1 || nueva;
@@ -1870,10 +2022,10 @@ void PortsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
         nvgFontSize(vg, 15.0f);
         nvgFillColor(vg, this->filtro.empty() ? tenue : texto);
         nvgBeginPath(vg);
-        const std::string b = this->filtro.empty() ? fmt::format("menus/ports/buscar"_i18n, this->todos.size()) : fmt::format("menus/ports/buscando"_i18n, this->filtro);
+        const std::string b = this->filtro.empty() ? fmt::format("menus/ports/buscar"_i18n, enCat) : fmt::format("menus/ports/buscando"_i18n, this->filtro);
         nvgText(vg, lx + 14.0f, ly + 20.0f, cortar(vg, b, bw - 28.0f).c_str(), nullptr);
 
-        const std::string chips[4] = {fmt::format("menus/ports/chip_todos"_i18n, this->todos.size()), fmt::format("menus/ports/chip_instalados"_i18n, instalados),
+        const std::string chips[4] = {fmt::format("menus/ports/chip_todos"_i18n, enCat), fmt::format("menus/ports/chip_instalados"_i18n, instalados),
                                       fmt::format("menus/ports/chip_medias"_i18n, aMedias), fmt::format("menus/ports/chip_partes"_i18n, enPartes)};
         float cx = lx + bw + 12.0f;
         nvgFontSize(vg, 14.0f);
@@ -2023,4 +2175,87 @@ void PortsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
         nvgText(vg, lx + 4.0f, ly + 20.0f, "menus/ports/vacio"_i18n.c_str(), nullptr);
     }
     nvgRestore(vg);
+
+    // El panel de categorias, encima de todo.
+    if (this->panelCat && !this->categorias.empty()) {
+        this->touchZones.clear();
+        this->touchZone(x, y, width, height, [this] { this->panelCat = false; });
+        nvgBeginPath(vg);
+        nvgRect(vg, x, y, width, height);
+        nvgFillColor(vg, this->a(nvgRGBA(0, 0, 0, 140)));
+        nvgFill(vg);
+        const float pw = 400.0f, px = lx + lw - pw, py = y + 24.0f, ph = height - 48.0f;
+        nvgBeginPath(vg);
+        nvgRoundedRect(vg, px, py, pw, ph, 18.0f);
+        nvgFillColor(vg, this->a(ctx->theme->backgroundColorRGB));
+        nvgFill(vg);
+        nvgFillColor(vg, fondo);
+        nvgFill(vg);
+        nvgStrokeColor(vg, borde);
+        nvgStrokeWidth(vg, 1.0f);
+        nvgStroke(vg);
+        this->touchZone(px, py, pw, ph, [] {});
+        nvgFontFaceId(vg, this->fuente >= 0 ? this->fuente : regular);
+        nvgFontSize(vg, 28.0f);
+        nvgFillColor(vg, texto);
+        nvgBeginPath(vg);
+        nvgText(vg, px + 24.0f, py + 34.0f, "menus/ports/cat_titulo"_i18n.c_str(), nullptr);
+        nvgFontFaceId(vg, regular);
+        // Filas (44) y, antes del primer genero y la primera saga, su titulo (34).
+        const float filaH = 44.0f, tituloH = 34.0f, top = py + 64.0f, bot = py + ph - 14.0f;
+        std::vector<float> fy(this->categorias.size());
+        std::vector<std::pair<float, std::string>> titulos;
+        float acc = 0;
+        for (size_t i = 0; i < this->categorias.size(); ++i) {
+            const int tp = this->categorias[i].tipo;
+            if (tp != 0 && (i == 0 || this->categorias[i - 1].tipo != tp)) {
+                titulos.emplace_back(acc, tp == 1 ? "menus/ports/cat_generos"_i18n : "menus/ports/cat_sagas"_i18n);
+                acc += tituloH;
+            }
+            fy[i] = acc;
+            acc += filaH;
+        }
+        const float vista = bot - top;
+        const float sy = fy[this->panelSel];
+        if (sy < this->panelDesp) this->panelDesp = sy - (this->panelSel > 0 && this->categorias[this->panelSel - 1].tipo != this->categorias[this->panelSel].tipo ? tituloH : 0);
+        if (sy + filaH > this->panelDesp + vista) this->panelDesp = sy + filaH - vista;
+        this->panelDesp = std::clamp(this->panelDesp, 0.0f, std::max(0.0f, acc - vista));
+        nvgSave(vg);
+        nvgIntersectScissor(vg, px, top, pw, vista);
+        nvgFontSize(vg, 14.0f);
+        nvgFillColor(vg, tenue);
+        for (const auto& [ty, t] : titulos) {
+            nvgBeginPath(vg);
+            nvgText(vg, px + 24.0f, top + ty - this->panelDesp + tituloH / 2 + 4.0f, t.c_str(), nullptr);
+        }
+        for (size_t i = 0; i < this->categorias.size(); ++i) {
+            const float ry = top + fy[i] - this->panelDesp;
+            if (ry + filaH < top || ry > bot) continue;
+            const Categoria& c = this->categorias[i];
+            const bool sel = (int)i == this->panelSel;
+            const bool actual = c.tipo == this->cat.tipo && c.nombre == this->cat.nombre;
+            Desliz::zona(this, px + 12.0f, ry, pw - 24.0f, filaH, top, bot, [this, i] { this->elegirCategoria(i); });
+            if (sel) {
+                nvgBeginPath(vg);
+                nvgRoundedRect(vg, px + 12.0f, ry + 2.0f, pw - 24.0f, filaH - 4.0f, 10.0f);
+                nvgFillColor(vg, this->a(oqb::velo(oqb::oscuro() ? 22 : 16)));
+                nvgFill(vg);
+                nvgStrokeColor(vg, foco);
+                nvgStrokeWidth(vg, 2.0f);
+                nvgStroke(vg);
+            }
+            nvgFontSize(vg, 17.0f);
+            nvgFillColor(vg, actual ? foco : texto);
+            nvgBeginPath(vg);
+            const std::string n = c.tipo == 0 ? "menus/ports/cat_todas"_i18n : c.nombre;
+            nvgText(vg, px + 28.0f, ry + filaH / 2, cortar(vg, n, pw - 130.0f).c_str(), nullptr);
+            nvgFontSize(vg, 14.0f);
+            nvgFillColor(vg, tenue);
+            nvgTextAlign(vg, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
+            nvgBeginPath(vg);
+            nvgText(vg, px + pw - 28.0f, ry + filaH / 2, std::to_string(c.juegos).c_str(), nullptr);
+            nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+        }
+        nvgRestore(vg);
+    }
 }

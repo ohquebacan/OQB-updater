@@ -5,6 +5,7 @@
 
 #include <borealis.hpp>
 #include <json.hpp>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -53,6 +54,7 @@ namespace ports {
         std::string version;         // su version (5.3.0), en la ficha
         std::string nota;            // como abrirlo bien (5.9.1), debajo de la explicacion
         std::string actualizado;     // AAAA-MM-DD en que se actualizo en el catalogo (5.3.0)
+        std::string genero, saga;    // "ports_etiquetas" del catalogo (5.10.0); vacios si no lo trae
         bool versionNueva() const;   // instalado y con alguna parte subida de nuevo
         bool recienActualizado() const;  // actualizado hace 15 dias o menos
 
@@ -125,6 +127,24 @@ private:
     std::string grupoDe(const ports::Port& p) const;
     void saltarGrupo(int dir);
     bool stickActivo() const { return stickX * stickX + stickY * stickY > 0.09f; }
+
+    /* Categorias (5.10.0): un genero o una saga, elegidos con − en un panel
+       aparte. Se combinan con los chips, el orden y la busqueda; el carrusel
+       muestra los destacados de la categoria (o sus 3 mas recientes). */
+    struct Categoria {
+        int tipo = 0;  // 0 todas, 1 genero, 2 saga
+        std::string nombre;
+        int juegos = 0;
+    };
+    Categoria cat;
+    std::vector<Categoria> categorias;  // la lista del panel, armada al abrirlo
+    std::map<std::string, std::vector<std::string>> apodos;  // de cada saga, para buscar
+    bool panelCat = false;
+    int panelSel = 0;
+    float panelDesp = 0;
+    bool enCategoria(const ports::Port& p) const;
+    void abrirPanel();
+    void elegirCategoria(int i);
 
     void releer();
     std::vector<int> visibles() const;
