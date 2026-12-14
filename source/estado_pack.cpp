@@ -2,6 +2,7 @@
 
 #include <borealis.hpp>
 #include <cstdio>
+#include <ctime>
 #include <filesystem>
 #include <json.hpp>
 #include <switch.h>
@@ -24,6 +25,10 @@ namespace estadoPack {
         constexpr const char PACKAGE3_AIO[] = "/atmosphere/package3.aio";
         // Clave en pack_versions.json; empieza con _ para que no cuente como pack.
         constexpr const char CLAVE_REVISION[] = "_package3";
+        /* Cuándo se instaló (segundos Unix). Antes se comparaba la revisión de git
+           que da exosphere con la del package3, pero una compilación incremental
+           deja en exosphere la de un commit anterior y el aviso salía siempre. */
+        constexpr const char CLAVE_INSTALADO[] = "_instalado_en";
 
         // Los que renombra el payload del reinicio final (TegraExplorer, main.c).
         constexpr const char* PENDIENTES[] = {
@@ -40,6 +45,22 @@ namespace estadoPack {
             return false;
         }
 
+        long long instaladoEn()
+        {
+            const nlohmann::ordered_json registro = fs::parseJsonFile(PACK_VERSIONS_PATH);
+            if (!registro.is_object()) return 0;
+            const auto r = registro.find(CLAVE_INSTALADO);
+            if (r == registro.end() || !r->is_number_integer()) return 0;
+            return r->get<long long>();
+        }
+
+        // Cuándo arrancó la consola: la hora de ahora menos el tiempo encendida.
+        long long arranqueEn()
+        {
+            const long long encendida = static_cast<long long>(armTicksToNs(armGetSystemTick()) / 1000000000ULL);
+            return static_cast<long long>(std::time(nullptr)) - encendida;
+        }
+
         uint32_t revisionAnotada()
         {
             const nlohmann::ordered_json registro = fs::parseJsonFile(PACK_VERSIONS_PATH);
@@ -49,14 +70,6 @@ namespace estadoPack {
             return r->get<uint32_t>();
         }
 
-        // La revisión del Atmosphère que corre: los 32 bits altos del hash de
-        // git que da exosphere (el package3 guarda los mismos 8 dígitos).
-        uint32_t revisionEnUso()
-        {
-            u64 hash = 0;
-            if (R_FAILED(splGetConfig(static_cast<SplConfigItem>(65003), &hash))) return 0;
-            return static_cast<uint32_t>(hash >> 32);
-        }
     }  // namespace
 
     uint32_t revisionPackage3(const std::string& ruta)
@@ -82,9 +95,10 @@ namespace estadoPack {
         if (anotada == 0) return Estado::Bien;  // instalado con una versión que no la anotaba
         // Si el package3 de la SD ya no es el instalado, lo cambió alguien a propósito.
         if (revisionPackage3(PACKAGE3) != anotada) return Estado::Bien;
-        const uint32_t enUso = revisionEnUso();
-        if (enUso == 0 || enUso == anotada) return Estado::Bien;
-        return Estado::SinReiniciar;
+        // Falta reiniciar solo si la consola sigue encendida desde antes de instalarlo.
+        const long long instalado = instaladoEn();
+        if (instalado <= 0) return Estado::Bien;
+        return arranqueEn() + 60 < instalado ? Estado::SinReiniciar : Estado::Bien;
     }
 
     void anotarInstalado()
@@ -94,10 +108,14 @@ namespace estadoPack {
         const uint32_t revision = revisionPackage3(pendiente ? PACKAGE3_AIO : PACKAGE3);
         nlohmann::ordered_json registro = fs::parseJsonFile(PACK_VERSIONS_PATH);
         if (!registro.is_object()) return;  // recordInstalled ya lo creó; si no está, no se inventa
-        if (revision)
+        if (revision) {
             registro[CLAVE_REVISION] = revision;
-        else
+            registro[CLAVE_INSTALADO] = static_cast<long long>(std::time(nullptr));
+        }
+        else {
             registro.erase(CLAVE_REVISION);
+            registro.erase(CLAVE_INSTALADO);
+        }
         fs::writeJsonToFile(registro, PACK_VERSIONS_PATH);
     }
 
