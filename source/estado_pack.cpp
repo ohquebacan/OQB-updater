@@ -25,16 +25,24 @@ namespace estadoPack {
         constexpr const char PACKAGE3_AIO[] = "/atmosphere/package3.aio";
         // Clave en pack_versions.json; empieza con _ para que no cuente como pack.
         constexpr const char CLAVE_REVISION[] = "_package3";
-        /* Cuándo se instaló (segundos Unix). Antes se comparaba la revisión de git
-           que da exosphere con la del package3, pero una compilación incremental
-           deja en exosphere la de un commit anterior y el aviso salía siempre. */
+        /* «Falta reiniciar» = la consola sigue en el mismo encendido en que se
+           instaló un package3 distinto. Antes se comparaba el hash de git que da
+           exosphere con el del package3, pero una compilación incremental deja en
+           exosphere el de un commit anterior y el aviso salía siempre (5.9.0/5.9.1).
+           Se anota la hora y el tiempo encendida al instalar: es el mismo encendido
+           solo si desde entonces ambos avanzaron lo mismo. Un reinicio pone el
+           tiempo encendida en cero, y un cambio de hora (sysMMC/emuMMC con otra
+           hora, la red que la corrige) hace que no cuadren: entonces no se avisa. */
         constexpr const char CLAVE_INSTALADO[] = "_instalado_en";
+        constexpr const char CLAVE_ENCENDIDA[] = "_instalado_encendida";
+        constexpr long long TOLERANCIA_S = 30;
 
-        // Los que renombra el payload del reinicio final (TegraExplorer, main.c).
+        /* Los que renombra el payload del reinicio final (TegraExplorer, main.c).
+           payload.bin.aio no cuenta: en una Erista sin parche el payload no lo
+           renombra nunca, y el aviso saldría para siempre. */
         constexpr const char* PENDIENTES[] = {
             "/atmosphere/package3.aio",
             "/atmosphere/stratosphere.romfs.aio",
-            "/payload.bin.aio",
         };
 
         bool hayPendientes()
@@ -45,20 +53,28 @@ namespace estadoPack {
             return false;
         }
 
-        long long instaladoEn()
+        long long numero(const nlohmann::ordered_json& registro, const char* clave)
         {
-            const nlohmann::ordered_json registro = fs::parseJsonFile(PACK_VERSIONS_PATH);
-            if (!registro.is_object()) return 0;
-            const auto r = registro.find(CLAVE_INSTALADO);
-            if (r == registro.end() || !r->is_number_integer()) return 0;
-            return r->get<long long>();
+            const auto r = registro.find(clave);
+            return r != registro.end() && r->is_number_integer() ? r->get<long long>() : -1;
         }
 
-        // Cuándo arrancó la consola: la hora de ahora menos el tiempo encendida.
-        long long arranqueEn()
+        long long encendidaS()
         {
-            const long long encendida = static_cast<long long>(armTicksToNs(armGetSystemTick()) / 1000000000ULL);
-            return static_cast<long long>(std::time(nullptr)) - encendida;
+            return static_cast<long long>(armTicksToNs(armGetSystemTick()) / 1000000000ULL);
+        }
+
+        // Sigue el mismo encendido en que se instaló (ver CLAVE_INSTALADO).
+        bool mismoEncendido()
+        {
+            const nlohmann::ordered_json registro = fs::parseJsonFile(PACK_VERSIONS_PATH);
+            if (!registro.is_object()) return false;
+            const long long hora0 = numero(registro, CLAVE_INSTALADO), enc0 = numero(registro, CLAVE_ENCENDIDA);
+            if (hora0 <= 0 || enc0 < 0) return false;
+            const long long hora = static_cast<long long>(std::time(nullptr)), enc = encendidaS();
+            if (enc < enc0 || hora < hora0) return false;
+            const long long diferencia = (hora - hora0) - (enc - enc0);
+            return diferencia >= -TOLERANCIA_S && diferencia <= TOLERANCIA_S;
         }
 
         uint32_t revisionAnotada()
@@ -95,10 +111,7 @@ namespace estadoPack {
         if (anotada == 0) return Estado::Bien;  // instalado con una versión que no la anotaba
         // Si el package3 de la SD ya no es el instalado, lo cambió alguien a propósito.
         if (revisionPackage3(PACKAGE3) != anotada) return Estado::Bien;
-        // Falta reiniciar solo si la consola sigue encendida desde antes de instalarlo.
-        const long long instalado = instaladoEn();
-        if (instalado <= 0) return Estado::Bien;
-        return arranqueEn() + 60 < instalado ? Estado::SinReiniciar : Estado::Bien;
+        return mismoEncendido() ? Estado::SinReiniciar : Estado::Bien;
     }
 
     void anotarInstalado()
@@ -106,15 +119,20 @@ namespace estadoPack {
         std::error_code ec;
         const bool pendiente = std::filesystem::exists(PACKAGE3_AIO, ec);
         const uint32_t revision = revisionPackage3(pendiente ? PACKAGE3_AIO : PACKAGE3);
+        // Solo si este pack trajo un Atmosphère distinto del que corre: con el
+        // .aio pendiente, el package3 de la SD todavía es el anterior.
+        const bool cambio = pendiente && revision != 0 && revisionPackage3(PACKAGE3) != revision;
         nlohmann::ordered_json registro = fs::parseJsonFile(PACK_VERSIONS_PATH);
         if (!registro.is_object()) return;  // recordInstalled ya lo creó; si no está, no se inventa
-        if (revision) {
+        registro.erase(CLAVE_INSTALADO);
+        registro.erase(CLAVE_ENCENDIDA);
+        if (revision)
             registro[CLAVE_REVISION] = revision;
-            registro[CLAVE_INSTALADO] = static_cast<long long>(std::time(nullptr));
-        }
-        else {
+        else
             registro.erase(CLAVE_REVISION);
-            registro.erase(CLAVE_INSTALADO);
+        if (cambio) {
+            registro[CLAVE_INSTALADO] = static_cast<long long>(std::time(nullptr));
+            registro[CLAVE_ENCENDIDA] = encendidaS();
         }
         fs::writeJsonToFile(registro, PACK_VERSIONS_PATH);
     }
