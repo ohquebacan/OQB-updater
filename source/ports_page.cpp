@@ -262,6 +262,8 @@ namespace {
             if (cred != datos.end() && cred->is_string()) p.creditos = cred->get<std::string>();
             const auto ver = datos.find("version");
             if (ver != datos.end() && ver->is_string()) p.version = ver->get<std::string>();
+            const auto nota = datos.find("nota");
+            if (nota != datos.end() && nota->is_string()) p.nota = nota->get<std::string>();
             const auto actz = datos.find("actualizado");
             if (actz != datos.end() && actz->is_string()) p.actualizado = actz->get<std::string>();
             const auto partes = datos.find("partes");
@@ -608,6 +610,16 @@ namespace {
             nvgBeginPath(vg);
             nvgTextBox(vg, rx, ry, rw, explica.c_str(), nullptr);
             ry = caja[3] + 16.0f;
+            // "nota" del catalogo: como abrirlo para que corra bien (acceso del HOME, dos arranques...).
+            if (!this->port.nota.empty()) {
+                nvgFontSize(vg, 15.0f);
+                nvgTextLineHeight(vg, 1.35f);
+                nvgFillColor(vg, this->a(oqb::doradoTexto()));
+                nvgTextBoxBounds(vg, rx, ry, rw, this->port.nota.c_str(), nullptr, caja);
+                nvgBeginPath(vg);
+                nvgTextBox(vg, rx, ry, rw, this->port.nota.c_str(), nullptr);
+                ry = caja[3] + 16.0f;
+            }
 
             // Con secciones: una fila por seccion, con su casilla.
             if (this->port.conSecciones()) {

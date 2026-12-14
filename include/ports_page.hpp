@@ -49,6 +49,7 @@ namespace ports {
         bool destacado = false;      // en el filtro «Destacados» (5.2.0)
         std::string creditos;        // quien hizo el port (5.2.2), debajo de la portada
         std::string version;         // su version (5.3.0), en la ficha
+        std::string nota;            // como abrirlo bien (5.9.1), debajo de la explicacion
         std::string actualizado;     // AAAA-MM-DD en que se actualizo en el catalogo (5.3.0)
         bool versionNueva() const;   // instalado y con alguna parte subida de nuevo
         bool recienActualizado() const;  // actualizado hace 15 dias o menos
