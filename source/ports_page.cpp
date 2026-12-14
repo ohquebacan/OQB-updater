@@ -1414,6 +1414,7 @@ PortsPage::PortsPage(const nlohmann::ordered_json& nxlinks) : nxlinks(nxlinks)
     this->registerAction("", brls::Key::DUP, [this] {
         if (this->panelCat) {
             this->panelSel = std::max(0, this->panelSel - 1);
+            this->panelSeguir = true;
             return true;
         }
         if (this->stickActivo() || this->enCarrusel) return true;
@@ -1428,6 +1429,7 @@ PortsPage::PortsPage(const nlohmann::ordered_json& nxlinks) : nxlinks(nxlinks)
     this->registerAction("", brls::Key::DDOWN, [this] {
         if (this->panelCat) {
             this->panelSel = std::min((int)this->categorias.size() - 1, this->panelSel + 1);
+            this->panelSeguir = true;
             return true;
         }
         if (this->stickActivo()) return true;
@@ -1572,33 +1574,25 @@ void PortsPage::releer()
 
 bool PortsPage::enCategoria(const ports::Port& p) const
 {
-    if (this->cat.tipo == 1) return p.genero == this->cat.nombre;
-    if (this->cat.tipo == 2) return p.saga == this->cat.nombre;
-    return true;
+    return this->cat.tipo != 1 || p.genero == this->cat.nombre;
 }
 
 void PortsPage::abrirPanel()
 {
-    // Todas, los generos en el orden del catalogo y las sagas de mas juegos a menos.
-    std::map<std::string, int> porGenero, porSaga;
-    for (const auto& p : this->todos) {
+    // Todas y los generos en el orden del catalogo.
+    std::map<std::string, int> porGenero;
+    for (const auto& p : this->todos)
         if (!p.genero.empty()) porGenero[p.genero]++;
-        if (!p.saga.empty()) porSaga[p.saga]++;
-    }
     this->categorias = {{0, "", (int)this->todos.size()}};
     if (const auto et = this->nxlinks.find("ports_etiquetas"); et != this->nxlinks.end() && et->is_object())
         if (const auto g = et->find("generos"); g != et->end() && g->is_array())
             for (const auto& n : *g)
                 if (n.is_string() && porGenero.count(n.get<std::string>())) this->categorias.push_back({1, n.get<std::string>(), porGenero[n.get<std::string>()]});
-    std::vector<Categoria> sagas;
-    for (const auto& [n, k] : porSaga)
-        if (k >= 2) sagas.push_back({2, n, k});
-    std::stable_sort(sagas.begin(), sagas.end(), [](const Categoria& a, const Categoria& b) { return a.juegos > b.juegos; });
-    this->categorias.insert(this->categorias.end(), sagas.begin(), sagas.end());
     this->panelSel = 0;
     for (int i = 0; i < (int)this->categorias.size(); ++i)
         if (this->categorias[i].tipo == this->cat.tipo && this->categorias[i].nombre == this->cat.nombre) this->panelSel = i;
     this->panelCat = this->categorias.size() > 1;
+    this->panelSeguir = true;
 }
 
 void PortsPage::elegirCategoria(int i)
@@ -1769,6 +1763,17 @@ int PortsPage::portada(NVGcontext* vg, ports::Port& p)
 
 bool PortsPage::onTouchDrag(float dx, float dy, bool fin)
 {
+    // Con el panel abierto, el dedo mueve el panel y no la grilla de atras.
+    if (this->panelCat) {
+        if (!this->panelArrastre) {
+            this->panelArrastre = true;
+            this->panelDespIni = this->panelDesp;
+        }
+        this->panelDesp = this->panelDespIni - dy;
+        this->panelSeguir = false;
+        if (fin) this->panelArrastre = false;
+        return true;
+    }
     // El elegido se acomoda a lo que se ve en draw().
     this->desliz.arrastrar(dy, fin);
     return true;
@@ -2202,23 +2207,26 @@ void PortsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
         nvgText(vg, px + 24.0f, py + 34.0f, "menus/ports/cat_titulo"_i18n.c_str(), nullptr);
         nvgFontFaceId(vg, regular);
         // Filas (44) y, antes del primer genero y la primera saga, su titulo (34).
-        const float filaH = 44.0f, tituloH = 34.0f, top = py + 64.0f, bot = py + ph - 14.0f;
+        const float filaH = 40.0f, tituloH = 28.0f, top = py + 64.0f, bot = py + ph - 14.0f;
         std::vector<float> fy(this->categorias.size());
         std::vector<std::pair<float, std::string>> titulos;
         float acc = 0;
         for (size_t i = 0; i < this->categorias.size(); ++i) {
             const int tp = this->categorias[i].tipo;
             if (tp != 0 && (i == 0 || this->categorias[i - 1].tipo != tp)) {
-                titulos.emplace_back(acc, tp == 1 ? "menus/ports/cat_generos"_i18n : "menus/ports/cat_sagas"_i18n);
+                titulos.emplace_back(acc, "menus/ports/cat_generos"_i18n);
                 acc += tituloH;
             }
             fy[i] = acc;
             acc += filaH;
         }
         const float vista = bot - top;
-        const float sy = fy[this->panelSel];
-        if (sy < this->panelDesp) this->panelDesp = sy - (this->panelSel > 0 && this->categorias[this->panelSel - 1].tipo != this->categorias[this->panelSel].tipo ? tituloH : 0);
-        if (sy + filaH > this->panelDesp + vista) this->panelDesp = sy + filaH - vista;
+        if (this->panelSeguir) {
+            const float sy = fy[this->panelSel];
+            if (sy < this->panelDesp) this->panelDesp = sy - (this->panelSel > 0 && this->categorias[this->panelSel - 1].tipo != this->categorias[this->panelSel].tipo ? tituloH : 0);
+            if (sy + filaH > this->panelDesp + vista) this->panelDesp = sy + filaH - vista;
+            this->panelSeguir = false;
+        }
         this->panelDesp = std::clamp(this->panelDesp, 0.0f, std::max(0.0f, acc - vista));
         nvgSave(vg);
         nvgIntersectScissor(vg, px, top, pw, vista);

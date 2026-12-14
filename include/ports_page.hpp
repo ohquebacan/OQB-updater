@@ -128,11 +128,12 @@ private:
     void saltarGrupo(int dir);
     bool stickActivo() const { return stickX * stickX + stickY * stickY > 0.09f; }
 
-    /* Categorias (5.10.0): un genero o una saga, elegidos con − en un panel
-       aparte. Se combinan con los chips, el orden y la busqueda; el carrusel
-       muestra los destacados de la categoria (o sus 3 mas recientes). */
+    /* Categorias (5.10.0): un genero, elegido con − en un panel aparte. Se
+       combina con los chips, el orden y la busqueda; el carrusel muestra los
+       destacados de la categoria (o sus 3 mas recientes). Las sagas no van en
+       el panel (lo alargaban demasiado): sirven para buscar («gta»). */
     struct Categoria {
-        int tipo = 0;  // 0 todas, 1 genero, 2 saga
+        int tipo = 0;  // 0 todas, 1 genero
         std::string nombre;
         int juegos = 0;
     };
@@ -141,7 +142,9 @@ private:
     std::map<std::string, std::vector<std::string>> apodos;  // de cada saga, para buscar
     bool panelCat = false;
     int panelSel = 0;
-    float panelDesp = 0;
+    float panelDesp = 0, panelDespIni = 0;
+    bool panelSeguir = false;  // la cruceta movio la eleccion: el panel la sigue
+    bool panelArrastre = false;
     bool enCategoria(const ports::Port& p) const;
     void abrirPanel();
     void elegirCategoria(int i);
