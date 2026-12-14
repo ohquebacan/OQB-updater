@@ -1037,7 +1037,9 @@
         "reponer_sin_catalogo": "the Nexus Bacán version could not be read from the catalog (no internet?).",
         "sin_pack_oqb": "We couldn't find the OQB pack installed from the app. You probably use another pack or set it up by hand.\n\nNexus Bacán is tested with our pack; with another one it may not work well, because we don't know what it includes. Ideally, install our pack first from Packs and firmwares.",
         "sin_pack_atras": "Back",
-        "sin_pack_igual": "Install anyway"
+        "sin_pack_igual": "Install anyway",
+        "pack_pendiente": "There is a pending HATS PACK update (Atmosphère and hekate). We recommend updating it before installing Nexus Bacán, for greater stability.",
+        "pack_pendiente_actualizar": "Update the pack"
     },
     "soporte": {
         "titulo": "SEND TO SUPPORT",

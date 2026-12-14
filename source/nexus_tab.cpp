@@ -1656,10 +1656,33 @@ void NexusTab::armar()
         return t.find("[SEMI-STOCK CFW]") != std::string::npos && t.find("[EMUNAND CFW]") != std::string::npos;
     };
     const bool sinPackOqb = clavePack.empty() && !pareceNuestro();
-    auto intentar = [bloqueo, url, publicada, erista, zipLocal, reinstalarPack, sinPackOqb]() {
+    auto intentar = [bloqueo, url, publicada, erista, zipLocal, reinstalarPack, sinPackOqb, clavePack]() {
         const std::string b = bloqueo();
+        /* Nexus se publica probado con el pack al día (Atmosphère, hekate y su
+           emummc van juntos): sobre un pack viejo es probable que la emuNAND no
+           arranque. Sin conexión no se sabe y no se avisa. */
+        std::string pendiente;
+        if (b.empty() && !clavePack.empty()) {
+            const std::string publicadaPack = packVersion::published(packVersion::fetchPublished(), clavePack).date;
+            const std::string instaladaPack = packVersion::installed(clavePack);
+            if (!publicadaPack.empty() && !instaladaPack.empty() && instaladaPack.substr(0, 10) < publicadaPack.substr(0, 10))
+                pendiente = publicadaPack;
+        }
         if (b == "oc") ofrecerPackNormal(reinstalarPack);
         else if (!b.empty()) aviso(b);
+        else if (!pendiente.empty()) {
+            brls::Dialog* d = new DialogoCentrado("menus/nexus/pack_pendiente"_i18n, 380);
+            d->addButton("menus/nexus/pack_pendiente_actualizar"_i18n, [d, reinstalarPack, clavePack](brls::View*) {
+                d->close([reinstalarPack, clavePack] {
+                    if (!reinstalarPack || !reinstalarPack(clavePack)) aviso("menus/nexus/pack_oc_manual"_i18n);
+                });
+            });
+            d->addButton("menus/nexus/sin_pack_igual"_i18n, [d, url, publicada, erista, zipLocal](brls::View*) {
+                d->close([url, publicada, erista, zipLocal]() { instalar(url, publicada, erista, zipLocal); });
+            });
+            d->setCancelable(true);
+            d->open();
+        }
         else if (sinPackOqb) {
             brls::Dialog* d = new brls::Dialog("menus/nexus/sin_pack_oqb"_i18n);
             d->addButton("menus/nexus/sin_pack_atras"_i18n, [d](brls::View*) { d->close(); });
