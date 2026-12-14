@@ -1,5 +1,6 @@
 #pragma once
 
+#include "desliz.hpp"
 #include <borealis.hpp>
 #include <json.hpp>
 #include <map>
@@ -47,9 +48,8 @@ private:
     std::vector<App> apps;
     std::vector<Chip> chips;
     std::map<std::string, std::vector<std::string>> porSeccion;  // seccion -> nombres
-    int chip = 0, elegida = 0, primera = 0;
-    float filaTactil = 0;
-    int cabenTactil = 1, primeraArrastre = -1;
+    int chip = 0, elegida = 0;
+    Desliz desliz;
     int genInstalaciones = 0;
     int fuente = -1;
     bool fuenteIntentada = false;

@@ -1,4 +1,5 @@
 #include "trucos_page.hpp"
+#include "desliz.hpp"
 
 #include <borealis.hpp>
 #include <switch.h>
@@ -620,9 +621,8 @@ namespace {
         std::string baseLeida;  // CHEATS_VERSION cuando se empezo a leer
         std::string marcaLeida;  // marcaBase() cuando se empezo a leer
         int filtro = 0;         // 0 todos, 1 listos, 2 otra version, 3 sin trucos
-        int elegido = 0, primero = 0;
-        float filaTactil = 0;
-        int cabenTactil = 1, primeroArrastre = -1;
+        int elegido = 0;
+        Desliz desliz;
         std::map<u64, int> iconos;
         std::chrono::steady_clock::time_point ultimaRevision{};
         bool esperandoBase = false;  // sin base no se leen los juegos: se pide bajarla primero
@@ -661,7 +661,8 @@ namespace {
             util::revisarBaseTrucos();
             this->baseLeida = sinEspacios(util::readFile(CHEATS_VERSION));
             this->marcaLeida = marcaBase();
-            this->elegido = this->primero = 0;
+            this->elegido = 0;
+            this->desliz.arriba();
             this->lectura = std::make_unique<Lectura>();
             this->lectura->empezar(forzar);
         }
@@ -690,12 +691,14 @@ namespace {
             this->registerAction("", brls::Key::DDOWN, [this] { this->mover(1); return true; }, true);
             this->registerAction("", brls::Key::L, [this] {
                 this->filtro = (this->filtro + 3) % 4;
-                this->elegido = this->primero = 0;
+                this->elegido = 0;
+            this->desliz.arriba();
                 return true;
             }, true);
             this->registerAction("menus/trucos/filtro"_i18n, brls::Key::R, [this] {
                 this->filtro = (this->filtro + 1) % 4;
-                this->elegido = this->primero = 0;
+                this->elegido = 0;
+            this->desliz.arriba();
                 return true;
             });
             this->registerAction("menus/trucos/recargar"_i18n, brls::Key::MINUS, [this] {
@@ -751,16 +754,7 @@ namespace {
         // Táctil: arrastrar mueve la lista.
         bool onTouchDrag(float dx, float dy, bool fin) override
         {
-            if (fin) {
-                this->primeroArrastre = -1;
-                return true;
-            }
-            const int total = this->visibles().size();
-            if (total == 0 || this->filaTactil <= 0) return true;
-            if (this->primeroArrastre < 0) this->primeroArrastre = this->primero;
-            const int primero = std::clamp(this->primeroArrastre - (int)std::lround(dy / this->filaTactil), 0, std::max(0, total - this->cabenTactil));
-            this->primero = primero;
-            this->elegido = std::clamp(this->elegido, primero, std::min(total - 1, primero + this->cabenTactil - 1));
+            this->desliz.arrastrar(dy, fin);
             return true;
         }
 
@@ -875,7 +869,8 @@ namespace {
                     const float pw = pildora(vg, cx, y + 118.0f, t, c, this->getAlpha());
                     this->touchZone(cx, y + 100.0f, pw, 40.0f, [this, f] {
                         this->filtro = f;
-                        this->elegido = this->primero = 0;
+                        this->elegido = 0;
+            this->desliz.arriba();
                     });
                     cx += pw + 10.0f;
                 }
@@ -883,11 +878,14 @@ namespace {
 
             // La lista de juegos.
             const float listaY = y + 146.0f, fila = 72.0f;
-            const int caben = std::max(1, (int)((y + height - 12.0f - listaY) / fila));
-            this->filaTactil = fila;
-            this->cabenTactil = caben;
-            if (this->elegido < this->primero) this->primero = this->elegido;
-            if (this->elegido >= this->primero + caben) this->primero = this->elegido - caben + 1;
+            // Desplazamiento suave: en pixeles, con inercia al soltar.
+            const float alto = y + height - 12.0f - listaY, fondoLista = y + height;
+            this->desliz.paso(vis.size() * fila - alto, this->elegido * fila, (this->elegido + 1) * fila, alto);
+            if (!this->desliz.libre() && !vis.empty()) {
+                const int pri = std::max(0, (int)std::ceil(this->desliz.pos / fila - 0.01f));
+                const int ult = std::min((int)vis.size() - 1, (int)std::floor((this->desliz.pos + alto) / fila + 0.01f) - 1);
+                this->elegido = std::clamp(this->elegido, pri, std::max(pri, ult));
+            }
             if (vis.empty()) {
                 nvgFontSize(vg, 18.0f);
                 nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
@@ -895,11 +893,13 @@ namespace {
                 nvgBeginPath(vg);
                 nvgText(vg, izq + 10.0f, listaY + 10.0f, (js.empty() ? "menus/trucos/sin_juegos"_i18n : "menus/trucos/filtro_vacio"_i18n).c_str(), nullptr);
             }
-            for (int k = 0; k < caben && this->primero + k < (int)vis.size(); ++k) {
-                const int idx = this->primero + k;
+            nvgSave(vg);
+            nvgScissor(vg, izq - 4.0f, listaY, anchoIzq + 8.0f, fondoLista - listaY);
+            for (int idx = std::max(0, (int)std::floor(this->desliz.pos / fila)); idx < (int)vis.size(); ++idx) {
                 const Juego& j = js[vis[idx]];
-                const float fy = listaY + k * fila;
-                this->touchZone(izq, fy, anchoIzq, fila, [this, idx] {
+                const float fy = listaY + idx * fila - this->desliz.pos;
+                if (fy >= fondoLista) break;
+                Desliz::zona(this, izq, fy, anchoIzq, fila, listaY, fondoLista, [this, idx] {
                     if (this->elegido == idx) brls::Application::onGamepadButtonPressed(GLFW_GAMEPAD_BUTTON_A, false);
                     else this->elegido = idx;
                 });
@@ -953,6 +953,7 @@ namespace {
                 nvgBeginPath(vg);
                 nvgText(vg, tx, fy + 40.0f, cortar(vg, fmt::format("menus/trucos/tienes"_i18n, nombreVersion(j, j.version)), tw).c_str(), nullptr);
             }
+            nvgRestore(vg);
 
             // Separador y detalle del juego elegido.
             nvgBeginPath(vg);

@@ -130,6 +130,9 @@ private:
     float scroll = 0.0f, scrollObjetivo = 0.0f;
     float altoTactil = 0.0f, vistaTactil = 720.0f, scrollArrastre = -1.0f;
     bool arrastrando = false;
+    float flingVel = 0.0f;  // inercia al soltar el dedo (px/s)
+    double flingT = 0.0;
+    void elegirVisible();  // lo elegido pasa a algo que se ve (tras arrastrar)
     int fuente = -1;
     int fuenteFuerte = -1;  // Bebas Neue: titulos de seccion y la etiqueta INSTALADA
     bool fuenteIntentada = false;

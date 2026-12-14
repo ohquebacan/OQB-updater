@@ -1402,7 +1402,8 @@ PortsPage::PortsPage(const nlohmann::ordered_json& nxlinks) : nxlinks(nxlinks)
         const int i = std::find(ids.begin(), ids.end(), this->chip) - ids.begin();
         this->chip = ids[(i + ids.size() - 1) % ids.size()];
         this->enCarrusel = false;
-        this->elegido = this->primeraFila = 0;
+        this->elegido = 0;
+        this->desliz.arriba();
         return true;
     }, true);
     this->registerAction("menus/ports/hint_filtro"_i18n, brls::Key::R, [this] {
@@ -1410,14 +1411,16 @@ PortsPage::PortsPage(const nlohmann::ordered_json& nxlinks) : nxlinks(nxlinks)
         const int i = std::find(ids.begin(), ids.end(), this->chip) - ids.begin();
         this->chip = ids[(i + 1) % ids.size()];
         this->enCarrusel = false;
-        this->elegido = this->primeraFila = 0;
+        this->elegido = 0;
+        this->desliz.arriba();
         return true;
     });
     this->registerAction("menus/ports/hint_buscar"_i18n, brls::Key::X, [this] {
         std::string q;
         if (brls::Swkbd::openForText([&q](std::string t) { q = t; }, "menus/ports/buscar_titulo"_i18n, "", 48, this->filtro, 0, "menus/nextendo/search_ok"_i18n, ""))
             this->filtro = q;
-        this->elegido = this->primeraFila = 0;
+        this->elegido = 0;
+        this->desliz.arriba();
         this->enCarrusel = false;
         this->hintVerTodo();
         return true;
@@ -1428,7 +1431,8 @@ PortsPage::PortsPage(const nlohmann::ordered_json& nxlinks) : nxlinks(nxlinks)
     this->registerAction("", brls::Key::B, [this] {
         if (this->filtro.empty()) return false;
         this->filtro.clear();
-        this->elegido = this->primeraFila = 0;
+        this->elegido = 0;
+        this->desliz.arriba();
         this->enCarrusel = false;
         this->hintVerTodo();
         return true;
@@ -1436,7 +1440,8 @@ PortsPage::PortsPage(const nlohmann::ordered_json& nxlinks) : nxlinks(nxlinks)
     this->registerAction("menus/ports/hint_orden"_i18n, brls::Key::Y, [this] {
         this->orden = (this->orden + 1) % 4;
         this->enCarrusel = false;
-        this->elegido = this->primeraFila = 0;
+        this->elegido = 0;
+        this->desliz.arriba();
         return true;
     });
     this->registerAction("menus/ports/hint_ver"_i18n, brls::Key::A, [this] {
@@ -1619,24 +1624,8 @@ int PortsPage::portada(NVGcontext* vg, ports::Port& p)
 
 bool PortsPage::onTouchDrag(float dx, float dy, bool fin)
 {
-    if (fin) {
-        this->filaArrastre = -1;
-        return true;
-    }
-    const int total = this->visibles().size();
-    if (total == 0 || this->filaHTactil <= 0) return true;
-    if (this->filaArrastre < 0) this->filaArrastre = this->primeraFila;
-    const int filas = (total + this->columnas - 1) / this->columnas;
-    const int maxFila = std::max(0, filas - this->cabenTactil);
-    const int fila = std::clamp(this->filaArrastre - (int)std::lround(dy / this->filaHTactil), 0, maxFila);
-    this->enCarrusel = false;
-    this->primeraFila = fila;
-    // El elegido se queda dentro de lo que se ve (el dibujo mueve la lista hacia el).
-    const int col = this->elegido % this->columnas;
-    int f = this->elegido / this->columnas;
-    if (f < fila) f = fila;
-    if (f >= fila + this->cabenTactil) f = fila + this->cabenTactil - 1;
-    this->elegido = std::min(total - 1, f * this->columnas + col);
+    // El elegido se acomoda a lo que se ve en draw().
+    this->desliz.arrastrar(dy, fin);
     return true;
 }
 
@@ -1735,8 +1724,40 @@ void PortsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
     }
     ly += 84.0f;
 
-    // Carrusel de destacados: se va al bajar por la lista.
-    if (this->hayCarrusel() && !dest.empty() && (this->primeraFila == 0 || this->enCarrusel)) {
+    /* Desplazamiento suave: el carrusel y la grilla se mueven juntos en pixeles (con inercia
+       al soltar el dedo); el buscador y los chips se quedan pegados arriba al pasar el carrusel. */
+    const float zonaTop = ly, zonaBot = y + height;
+    const bool conCarrusel = this->hayCarrusel() && !dest.empty();
+    const float altoCarr = conCarrusel ? 150.0f + 30.0f : 0.0f, altoChips = 60.0f;
+    const float gapG = 18.0f;
+    const float celdaG = (lw - (this->columnas - 1) * gapG) / this->columnas;
+    const float filaHG = std::min(celdaG, 150.0f) + 54.0f;
+    {
+        const auto vis = this->visibles();
+        const int filasG = ((int)vis.size() + this->columnas - 1) / this->columnas;
+        const float vista = zonaBot - zonaTop;
+        const float maximo = altoCarr + altoChips + filasG * filaHG - vista;
+        const int fe = std::min(this->elegido, std::max(0, (int)vis.size() - 1)) / this->columnas;
+        if (this->enCarrusel && conCarrusel) this->desliz.paso(maximo, 0.0f, altoCarr, vista);
+        else this->desliz.paso(maximo, altoCarr + fe * filaHG, altoCarr + altoChips + (fe + 1) * filaHG, vista);
+        if (!this->desliz.libre() && !vis.empty()) {
+            // Lo elegido se queda en lo que se ve mientras manda el dedo.
+            if (this->desliz.pos > altoCarr * 0.5f) this->enCarrusel = false;
+            const float desde = std::max(this->desliz.pos, altoCarr) + altoChips - (altoCarr + altoChips);
+            const float hasta = this->desliz.pos + vista - (altoCarr + altoChips);
+            const int pri = std::max(0, (int)std::ceil(desde / filaHG - 0.01f));
+            const int ult = std::min(filasG - 1, (int)std::floor(hasta / filaHG + 0.01f) - 1);
+            const int f = std::clamp(fe, pri, std::max(pri, ult));
+            this->elegido = std::min((int)vis.size() - 1, f * this->columnas + this->elegido % this->columnas);
+        }
+    }
+    const float chipsY = std::max(zonaTop, zonaTop + altoCarr - this->desliz.pos);
+
+    // Carrusel de destacados: se va con la lista al bajar.
+    if (conCarrusel && chipsY > zonaTop) {
+        nvgSave(vg);
+        nvgScissor(vg, x, zonaTop - 8.0f, width, chipsY - zonaTop + 8.0f);
+        ly = zonaTop - this->desliz.pos;
         const float alto = 150.0f, gap = 14.0f;
         const float grandeW = lw * 0.52f;
         const float chicoW = (lw - grandeW - 2 * gap) / 2;
@@ -1745,7 +1766,7 @@ void PortsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
             ports::Port& p = this->todos[dest[(this->carr + k) % n]];
             const float cx = k == 0 ? lx : lx + grandeW + gap + (k - 1) * (chicoW + gap);
             const float w = k == 0 ? grandeW : chicoW;
-            this->touchZone(cx, ly, w, alto, [this, k, n] {
+            Desliz::zona(this, cx, ly, w, alto, zonaTop, chipsY, [this, k, n] {
                 this->enCarrusel = true;
                 this->carr = (this->carr + k) % n;
                 this->carrCambio = ahora();
@@ -1816,8 +1837,9 @@ void PortsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
                 px += (sel ? larga : pw) + sep;
             }
         }
-        ly += alto + 30.0f;
+        nvgRestore(vg);
     }
+    ly = chipsY;
 
     // Buscador y chips en una fila.
     int instalados = 0, aMedias = 0, enPartes = 0;
@@ -1855,7 +1877,8 @@ void PortsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
             this->touchZone(cx, ly, w, 40.0f, [this, i] {
                 this->chip = i;
                 this->enCarrusel = false;
-                this->elegido = this->primeraFila = 0;
+                this->elegido = 0;
+        this->desliz.arriba();
             });
             nvgBeginPath(vg);
             nvgRoundedRect(vg, cx, ly + 4.0f, w, 32.0f, 16.0f);
@@ -1885,27 +1908,23 @@ void PortsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
     // La grilla.
     const auto v = this->visibles();
     if (this->elegido >= (int)v.size()) this->elegido = std::max(0, (int)v.size() - 1);
-    const float gap = 18.0f;
-    const float celda = (lw - (this->columnas - 1) * gap) / this->columnas;
+    const float gap = gapG;
+    const float celda = celdaG;
     const float lado = std::min(celda, 150.0f);
-    const float filaH = lado + 54.0f;
-    const int caben = std::max(1, (int)((y + height - ly) / filaH));
-    this->filaHTactil = filaH;
-    this->cabenTactil = caben;
-    const int filaElegida = this->elegido / this->columnas;
-    if (filaElegida < this->primeraFila) this->primeraFila = filaElegida;
-    if (filaElegida >= this->primeraFila + caben) this->primeraFila = filaElegida - caben + 1;
+    const float filaH = filaHG;
+    // La grilla, corrida en pixeles; se ve de los chips para abajo.
+    const float gridTop = ly;
+    const float base = zonaTop + altoCarr + altoChips - this->desliz.pos;
 
     nvgSave(vg);
-    nvgScissor(vg, x, ly - 8.0f, width, y + height - ly + 8.0f);
-    const int desde = this->primeraFila * this->columnas;
-    // Una fila de mas, cortada abajo: deja ver que hay mas.
-    for (int idx = desde; idx < (int)v.size() && idx < desde + (caben + 1) * this->columnas; ++idx) {
+    nvgScissor(vg, x, gridTop - 8.0f, width, y + height - gridTop + 8.0f);
+    const int desde = std::max(0, (int)std::floor((gridTop - 8.0f - base) / filaH)) * this->columnas;
+    for (int idx = desde; idx < (int)v.size(); ++idx) {
         ports::Port& p = this->todos[v[idx]];
-        const int col = idx % this->columnas, fila = idx / this->columnas - this->primeraFila;
-        const float cx = lx + col * (celda + gap), cy = ly + fila * filaH;
-        if (cy < y + height)
-            this->touchZone(cx - gap / 2, cy, lado + gap, std::min(filaH, y + height - cy), [this, idx] {
+        const int col = idx % this->columnas, fila = idx / this->columnas;
+        const float cx = lx + col * (celda + gap), cy = base + fila * filaH;
+        if (cy >= y + height) break;
+        Desliz::zona(this, cx - gap / 2, cy, lado + gap, filaH, gridTop, y + height, [this, idx] {
                 this->elegido = idx;
                 this->enCarrusel = false;
                 pulsar(GLFW_GAMEPAD_BUTTON_A);

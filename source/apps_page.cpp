@@ -140,12 +140,14 @@ AppsPage::AppsPage(const nlohmann::ordered_json& nxlinks, const nlohmann::ordere
     this->registerAction("", brls::Key::DRIGHT, [] { return true; }, true);
     this->registerAction("", brls::Key::L, [this] {
         this->chip = (this->chip + this->chips.size() - 1) % std::max<size_t>(1, this->chips.size());
-        this->elegida = this->primera = 0;
+        this->elegida = 0;
+        this->desliz.arriba();
         return true;
     }, true);
     this->registerAction("menus/inicio/apps_categoria"_i18n, brls::Key::R, [this] {
         this->chip = (this->chip + 1) % std::max<size_t>(1, this->chips.size());
-        this->elegida = this->primera = 0;
+        this->elegida = 0;
+        this->desliz.arriba();
         return true;
     });
     this->registerAction("menus/inicio/apps_buscar"_i18n, brls::Key::X, [this] {
@@ -417,7 +419,8 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
             const bool sel = i == this->chip;
             this->touchZone(cx, ly, w, 36.0f, [this, i] {
                 this->chip = i;
-                this->elegida = this->primera = 0;
+                this->elegida = 0;
+        this->desliz.arriba();
             });
             nvgBeginPath(vg);
             nvgRoundedRect(vg, cx, ly, w, 32.0f, 16.0f);
@@ -444,20 +447,23 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
     const auto v = this->visibles();
     if (this->elegida >= (int)v.size()) this->elegida = std::max(0, (int)v.size() - 1);
     const float fila = 64.0f;
-    const int caben = std::max(1, (int)((y + height - 10.0f - ly) / fila));
-    this->filaTactil = fila;
-    this->cabenTactil = caben;
-    if (this->elegida < this->primera) this->primera = this->elegida;
-    if (this->elegida >= this->primera + caben) this->primera = this->elegida - caben + 1;
+    // Desplazamiento suave: en pixeles, con inercia al soltar.
+    const float alto = y + height - 10.0f - ly;
+    this->desliz.paso(v.size() * fila - alto, this->elegida * fila, (this->elegida + 1) * fila, alto);
+    if (!this->desliz.libre() && !v.empty()) {
+        const int pri = (int)std::ceil(this->desliz.pos / fila - 0.01f);
+        const int ult = (int)std::floor((this->desliz.pos + alto) / fila + 0.01f) - 1;
+        this->elegida = std::clamp(this->elegida, std::max(0, pri), std::max(std::max(0, pri), std::min((int)v.size() - 1, ult)));
+    }
     nvgSave(vg);
     nvgScissor(vg, x, ly, width - panel, y + height - ly);
-    for (int k = 0; k < caben && this->primera + k < (int)v.size(); ++k) {
-        const int idx = this->primera + k;
+    for (int idx = std::max(0, (int)std::floor(this->desliz.pos / fila)); idx < (int)v.size(); ++idx) {
         App& a = this->apps[v[idx]];
-        const float fy = ly + k * fila;
+        const float fy = ly + idx * fila - this->desliz.pos;
+        if (fy >= ly + alto + 10.0f) break;
         const bool sel = idx == this->elegida;
         // Tocar una app la elige; tocarla otra vez (o el botón de la ficha) la instala.
-        this->touchZone(lx, fy, lw, fila, [this, idx, pulsar] {
+        Desliz::zona(this, lx, fy, lw, fila, ly, ly + alto + 10.0f, [this, idx, pulsar] {
             if (this->elegida == idx) pulsar(GLFW_GAMEPAD_BUTTON_A);
             else this->elegida = idx;
         });
@@ -640,16 +646,6 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
 
 bool AppsPage::onTouchDrag(float dx, float dy, bool fin)
 {
-    if (fin) {
-        this->primeraArrastre = -1;
-        return true;
-    }
-    const int total = this->visibles().size();
-    if (total == 0 || this->filaTactil <= 0) return true;
-    if (this->primeraArrastre < 0) this->primeraArrastre = this->primera;
-    const int maxPrimera = std::max(0, total - this->cabenTactil);
-    const int primera = std::clamp(this->primeraArrastre - (int)std::lround(dy / this->filaTactil), 0, maxPrimera);
-    this->primera = primera;
-    this->elegida = std::clamp(this->elegida, primera, std::min(total - 1, primera + this->cabenTactil - 1));
+    this->desliz.arrastrar(dy, fin);
     return true;
 }

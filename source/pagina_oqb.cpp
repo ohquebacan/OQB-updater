@@ -1,5 +1,6 @@
 #include "pagina_oqb.hpp"
 
+#include <chrono>
 #include <algorithm>
 #include <cmath>
 
@@ -225,6 +226,17 @@ void PaginaOqb::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
     const NVGcolor foco = this->a(ctx->theme->highlightColor1);
     const bool conFoco = this->isFocused();
 
+    if (this->flingVel != 0.0f) {
+        const double t = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        const float dt = std::min(0.05f, (float)(t - this->flingT));
+        this->flingT = t;
+        const float maximo = std::max(0.0f, this->altoTactil + 30.0f - this->vistaTactil);
+        const float nuevo = this->scroll + this->flingVel * dt;
+        this->flingVel *= std::exp(-3.2f * dt);
+        if (nuevo <= 0.0f || nuevo >= maximo || std::fabs(this->flingVel) < 40.0f) this->flingVel = 0.0f;
+        this->scroll = this->scrollObjetivo = std::clamp(nuevo, 0.0f, maximo);
+        this->elegirVisible();
+    }
     this->scroll += (this->scrollObjetivo - this->scroll) * 0.3f;
     if (std::fabs(this->scrollObjetivo - this->scroll) < 0.5f) this->scroll = this->scrollObjetivo;
 
@@ -795,7 +807,7 @@ void PaginaOqb::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
     this->vistaTactil = height;
 
     // Que lo elegido quede a la vista (si cabe en la primera pantalla, sin desplazar).
-    if (!this->arrastrando && this->elegida >= 0 && this->elegida < (int)this->objetivos.size()) {
+    if (!this->arrastrando && this->flingVel == 0.0f && this->elegida >= 0 && this->elegida < (int)this->objetivos.size()) {
         const Objetivo& o = this->objetivos[this->elegida];
         const float visible = height - 20.0f;
         if (o.y + o.h <= visible)
@@ -823,21 +835,33 @@ bool PaginaOqb::onTouchTap(float tx, float ty)
 
 bool PaginaOqb::onTouchDrag(float dx, float dy, bool fin)
 {
-    if (this->scrollArrastre < 0) this->scrollArrastre = this->scroll;
+    if (this->scrollArrastre < 0) {
+        this->scrollArrastre = this->scroll;
+        this->flingVel = 0.0f;
+    }
     const float maximo = std::max(0.0f, this->altoTactil + 30.0f - this->vistaTactil);
     this->scroll = this->scrollObjetivo = std::clamp(this->scrollArrastre - dy, 0.0f, maximo);
     this->arrastrando = !fin;
     if (fin) {
         this->scrollArrastre = -1.0f;
-        // Lo elegido pasa a algo que se ve, para que la pagina no vuelva atras.
-        const float visible = this->vistaTactil - 20.0f;
-        for (int i = 0; i < (int)this->objetivos.size(); ++i) {
-            const Objetivo& o = this->objetivos[i];
-            if (o.y >= this->scroll + (this->scroll > 0 ? 60.0f : 0.0f) && o.y + o.h <= this->scroll + visible) {
-                this->elegida = i;
-                break;
-            }
-        }
+        this->elegirVisible();
+        // Al soltar, sigue de largo y frena sola.
+        const float v = -brls::Application::touchVelY;
+        this->flingVel = std::fabs(v) < 120.0f ? 0.0f : std::clamp(v, -6000.0f, 6000.0f);
+        this->flingT = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
     }
     return true;
+}
+
+void PaginaOqb::elegirVisible()
+{
+    // Lo elegido pasa a algo que se ve, para que la pagina no vuelva atras.
+    const float visible = this->vistaTactil - 20.0f;
+    for (int i = 0; i < (int)this->objetivos.size(); ++i) {
+        const Objetivo& o = this->objetivos[i];
+        if (o.y >= this->scroll + (this->scroll > 0 ? 60.0f : 0.0f) && o.y + o.h <= this->scroll + visible) {
+            this->elegida = i;
+            break;
+        }
+    }
 }
