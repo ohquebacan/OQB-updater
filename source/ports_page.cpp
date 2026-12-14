@@ -1743,8 +1743,8 @@ void PortsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
         if (!this->desliz.libre() && !vis.empty()) {
             // Lo elegido se queda en lo que se ve mientras manda el dedo.
             if (this->desliz.pos > altoCarr * 0.5f) this->enCarrusel = false;
-            const float desde = std::max(this->desliz.pos, altoCarr) + altoChips - (altoCarr + altoChips);
-            const float hasta = this->desliz.pos + vista - (altoCarr + altoChips);
+            const float desde = std::max(this->desliz.limitada(), altoCarr) + altoChips - (altoCarr + altoChips);
+            const float hasta = this->desliz.limitada() + vista - (altoCarr + altoChips);
             const int pri = std::max(0, (int)std::ceil(desde / filaHG - 0.01f));
             const int ult = std::min(filasG - 1, (int)std::floor(hasta / filaHG + 0.01f) - 1);
             const int f = std::clamp(fe, pri, std::max(pri, ult));

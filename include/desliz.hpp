@@ -73,6 +73,9 @@ struct Desliz
         if (std::fabs(this->pos) < 0.3f) this->pos = 0.0f;
     }
 
+    /// La posicion sin el estiron del borde: para decidir que filas se ven.
+    float limitada() const { return std::clamp(this->pos, 0.0f, this->maximo); }
+
     /// false mientras el dedo arrastra o la inercia sigue: ahi manda el toque, no lo elegido.
     bool libre() const { return !this->dedo && this->vel == 0.0f; }
 

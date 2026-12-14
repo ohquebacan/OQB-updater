@@ -451,8 +451,8 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
     const float alto = y + height - 10.0f - ly;
     this->desliz.paso(v.size() * fila - alto, this->elegida * fila, (this->elegida + 1) * fila, alto);
     if (!this->desliz.libre() && !v.empty()) {
-        const int pri = (int)std::ceil(this->desliz.pos / fila - 0.01f);
-        const int ult = (int)std::floor((this->desliz.pos + alto) / fila + 0.01f) - 1;
+        const int pri = (int)std::ceil(this->desliz.limitada() / fila - 0.01f);
+        const int ult = (int)std::floor((this->desliz.limitada() + alto) / fila + 0.01f) - 1;
         this->elegida = std::clamp(this->elegida, std::max(0, pri), std::max(std::max(0, pri), std::min((int)v.size() - 1, ult)));
     }
     nvgSave(vg);

@@ -882,8 +882,8 @@ namespace {
             const float alto = y + height - 12.0f - listaY, fondoLista = y + height;
             this->desliz.paso(vis.size() * fila - alto, this->elegido * fila, (this->elegido + 1) * fila, alto);
             if (!this->desliz.libre() && !vis.empty()) {
-                const int pri = std::max(0, (int)std::ceil(this->desliz.pos / fila - 0.01f));
-                const int ult = std::min((int)vis.size() - 1, (int)std::floor((this->desliz.pos + alto) / fila + 0.01f) - 1);
+                const int pri = std::max(0, (int)std::ceil(this->desliz.limitada() / fila - 0.01f));
+                const int ult = std::min((int)vis.size() - 1, (int)std::floor((this->desliz.limitada() + alto) / fila + 0.01f) - 1);
                 this->elegido = std::clamp(this->elegido, pri, std::max(pri, ult));
             }
             if (vis.empty()) {
