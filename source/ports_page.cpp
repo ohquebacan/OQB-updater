@@ -321,6 +321,7 @@ namespace {
                             if (d.is_string()) parte.parcheDe.push_back(d.get<std::string>());
                         for (const auto& f : pj["archivos"])
                             if (f.is_string() && !f.get<std::string>().empty()) parte.parcheArchivos.push_back(f.get<std::string>());
+                        if (pj.contains("bytes") && pj["bytes"].is_number_integer()) parte.parcheBytes = pj["bytes"].get<long long>();
                     }
                 }
                 /* Con secciones, las partes comparten archivos (la actualizacion
@@ -736,8 +737,11 @@ namespace {
                     nvgBeginPath(vg);
                     nvgText(vg, rx + 52.0f, cy, fmt::format("menus/ports/parte"_i18n, i + 1).c_str(), nullptr);
                     nvgTextAlign(vg, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
-                    const std::string der = (p.instalada ? "menus/ports/instalada"_i18n : "menus/ports/falta"_i18n) +
-                                            (p.bytes > 0 && cols < 3 ? "  ·  " + tamano(p.bytes) : "");
+                    /* Una actualizacion por archivos se muestra con lo que de verdad se
+                       baja, no con lo que pesa la parte entera. */
+                    const long long pesa = p.soloParche ? p.parcheBytes : p.bytes;
+                    const std::string der = (p.instalada ? "menus/ports/instalada"_i18n : p.soloParche ? "menus/ports/actualizacion"_i18n : "menus/ports/falta"_i18n) +
+                                            (pesa > 0 && cols < 3 ? "  ·  " + tamano(pesa) : "");
                     nvgFillColor(vg, p.instalada ? this->a(oqb::verdeTexto()) : texto);
                     nvgBeginPath(vg);
                     nvgText(vg, rx + rw - 16.0f, cy, der.c_str(), nullptr);
@@ -1328,7 +1332,10 @@ namespace ports {
         frame->setTitle(port.nombre);
         // Lo que va a ocupar, para que lo siguiente que se encole lo descuente del espacio libre.
         long long bytes = 0;
-        for (int i : aInstalar) bytes += port.partes[i].descomprimido > 0 ? port.partes[i].descomprimido : port.partes[i].bytes;
+        for (int i : aInstalar) {
+            const ports::Parte& pt = port.partes[i];
+            bytes += pt.soloParche ? pt.parcheBytes : (pt.descomprimido > 0 ? pt.descomprimido : pt.bytes);
+        }
         frame->addStage(WorkerPage::deCola(frame, [nombre, pasos, nroPath, propios, bytes, traeNsp]() {
             // Ya en la cola (se toco Instalar dos veces): se muestra ese, no se baja otra vez.
             if (const int ya = cola::idDe(nombre)) return ya;

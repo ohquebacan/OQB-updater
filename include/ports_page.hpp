@@ -27,6 +27,7 @@ namespace ports {
            de las de antes, se bajan solo esos archivos del zip nuevo. */
         std::vector<std::string> parcheDe, parcheArchivos;
         bool soloParche = false;
+        long long parcheBytes = 0;  // lo que pesan los archivos que cambiaron (0 si no se sabe)
     };
 
     /* Una seccion de un port (4.8.0): el juego base, un DLC, una actualizacion,

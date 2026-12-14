@@ -613,13 +613,17 @@ namespace {
         ProgressEvent::instance().setStep(ProgressEvent::instance().getMax());
     }
 
-    void instalar(const std::string& url, const std::string& fecha, bool erista, const std::string& zipLocal = "")
+    void instalar(const std::string& url, const std::string& fecha, bool erista, const std::string& zipLocal = "", bool sinExplica = false)
     {
         brls::StagedAppletFrame* frame = new brls::StagedAppletFrame();
         frame->setTitle("menus/nexus/instalar"_i18n);
-        ConfirmPage* explica = new ConfirmPage(frame, "menus/nexus/instalar_explica"_i18n);
-        explica->explicacion();
-        frame->addStage(explica);
+        /* Si ya se aviso que el pack esta pendiente y se eligio instalar igual,
+           no se suma otra pantalla de explicacion: un solo aviso. */
+        if (!sinExplica) {
+            ConfirmPage* explica = new ConfirmPage(frame, "menus/nexus/instalar_explica"_i18n);
+            explica->explicacion();
+            frame->addStage(explica);
+        }
         frame->addStage(new WorkerPage(frame, "menus/common/downloading"_i18n, [url, zipLocal]() {
             if (!zipLocal.empty() && existe(zipLocal)) {
                 fs::createTree(DOWNLOAD_PATH);
@@ -1678,7 +1682,7 @@ void NexusTab::armar()
                 });
             });
             d->addButton("menus/nexus/sin_pack_igual"_i18n, [d, url, publicada, erista, zipLocal](brls::View*) {
-                d->close([url, publicada, erista, zipLocal]() { instalar(url, publicada, erista, zipLocal); });
+                d->close([url, publicada, erista, zipLocal]() { instalar(url, publicada, erista, zipLocal, true); });
             });
             d->setCancelable(true);
             d->open();
@@ -1687,7 +1691,7 @@ void NexusTab::armar()
             brls::Dialog* d = new brls::Dialog("menus/nexus/sin_pack_oqb"_i18n);
             d->addButton("menus/nexus/sin_pack_atras"_i18n, [d](brls::View*) { d->close(); });
             d->addButton("menus/nexus/sin_pack_igual"_i18n, [d, url, publicada, erista, zipLocal](brls::View*) {
-                d->close([url, publicada, erista, zipLocal]() { instalar(url, publicada, erista, zipLocal); });
+                d->close([url, publicada, erista, zipLocal]() { instalar(url, publicada, erista, zipLocal, true); });
             });
             d->setCancelable(true);
             d->open();
