@@ -37,6 +37,7 @@
 #include "progress_event.hpp"
 #include "protection.hpp"
 #include "protection_page.hpp"
+#include "selector_temas.hpp"
 #include "revisar_consola.hpp"
 #include "diagnostics_page.hpp"
 #include "utils.hpp"
@@ -559,21 +560,7 @@ ToolsTab::ToolsTab(const std::string& tag, const nlohmann::ordered_json& payload
     tema->setValue(oqb::nombreTema(oqb::temaActual()), false, false);
     tema->setHeight(LISTITEM_HEIGHT);
     tema->getClickEvent()->subscribe([tema](brls::View* view) {
-        brls::List* l = new brls::List();
-        for (int i = 0; i < oqb::cantidadTemas(); ++i) {
-            brls::ListItem* opcion = new brls::ListItem(oqb::nombreTema(i));
-            if (i == oqb::temaActual())
-                opcion->setValue("menus/tools/tema_actual"_i18n, false, false);
-            opcion->getClickEvent()->subscribe([tema, i](brls::View* v) {
-                oqb::elegirTema(i);
-                tema->setValue(oqb::nombreTema(i), false, false);
-                brls::Application::popView();
-            });
-            l->addView(opcion);
-        }
-        brls::AppletFrame* frame = new brls::AppletFrame(true, true);
-        frame->setContentView(l);
-        brls::PopupFrame::open("menus/tools/tema"_i18n, frame, "menus/tools/tema_sub"_i18n, "");
+        SelectorTemas::abrir([tema] { tema->setValue(oqb::nombreTema(oqb::temaActual()), false, false); });
     });
 
     /* Siempre visible. Si hay version nueva ofrece actualizar; si ya esta al

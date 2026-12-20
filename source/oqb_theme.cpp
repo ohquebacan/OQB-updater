@@ -11,16 +11,20 @@ namespace oqb {
             uint32_t fondo, panel, linea, claro, fuerte;
         };
         // Las mismas gamas que JKSV BACAN (source/theme.cpp), con Verde OQB primero.
+        /* Las mismas gamas de Nexus Bacán (sus bacan_*.ini). El orden es el de
+           tema.txt: los nuevos van al final para no cambiarle el tema a nadie. */
         constexpr Tema TEMAS[] = {
             {"Verde OQB", 0x0B0F0A, 0x121711, 0x2A3327, 0x9DEA9A, 0x34D583},
-            // Mas dorado que el de JKSV: el ambar de alla se confundia con el dorado de los avisos.
-            {"Ámbar", 0x100E08, 0x16130B, 0x3D3522, 0xFFE27A, 0xF2C230},
-            {"Bosque", 0x0C0F0D, 0x101411, 0x323B35, 0x8FC9A0, 0x6FB487},
-            {"Grafito", 0x0E0F11, 0x131417, 0x373A41, 0xA9B8C8, 0x8AA0B6},
-            {"Amatista", 0x0F0D12, 0x141118, 0x3A3243, 0xC0A8EE, 0xA68AE0},
-            {"Rubí", 0x110C0D, 0x171012, 0x423034, 0xEE9A9A, 0xDE7C7C},
-            // El verde lima del icono de la app (la Trifuerza de antes), mas neon.
-            {"Neón", 0x0A0F08, 0x11170E, 0x2C3624, 0xCEF781, 0xB4EE86},
+            {"Ámbar", 0x100E08, 0x1B170E, 0x2A2416, 0xFFD25A, 0xFFD25A},
+            {"Bosque", 0x0F1513, 0x013F32, 0x1F3A33, 0xE7FE25, 0xE7FE25},
+            {"Grafito", 0x0E0F11, 0x18191C, 0x25282D, 0xA9B8C8, 0xA9B8C8},
+            {"Amatista", 0x0F0D12, 0x18151D, 0x2A2531, 0xC0A8EE, 0xC0A8EE},
+            {"Rojo", 0x0E0E0E, 0x191919, 0x262626, 0xF0364C, 0xE0213A},
+            {"Neón", 0x08060B, 0x15121A, 0x26202E, 0xD0FF00, 0xD0FF00},
+            {"Lima", 0x000000, 0x141414, 0x232323, 0xCCFF00, 0xCCFF00},
+            {"Oscuro", 0x0E0E0F, 0x19191B, 0x26262A, 0xF2F2F2, 0xE4A14B},
+            // Dos acentos: celeste y rosa.
+            {"Miami", 0x0B0F2B, 0x151A3D, 0x272D5C, 0x00F0FF, 0xFF5CA8},
         };
         constexpr int N_TEMAS = sizeof(TEMAS) / sizeof(TEMAS[0]);
         constexpr const char TEMA_PATH[] = "/config/aio-switch-updater/tema.txt";
@@ -158,7 +162,8 @@ namespace oqb {
                 g_oscuro->listItemSeparatorColor = mezcla(fondo, hex(t.linea), 0.8f);
                 g_oscuro->activeTabColor = claro;
                 g_oscuro->highlightColor1 = claro;
-                g_oscuro->highlightColor2 = mezcla(claro, nvgRGB(255, 255, 255), 0.35f);
+                // Con dos acentos (Miami) el brillo de la seleccion va de uno al otro.
+                g_oscuro->highlightColor2 = t.claro != t.fuerte ? fuerte : mezcla(claro, nvgRGB(255, 255, 255), 0.35f);
                 g_oscuro->highlightBackgroundColor = mezcla(fondo, claro, 0.07f);
                 g_oscuro->listItemValueColor = claro;
                 g_oscuro->headerRectangleColor = claro;
@@ -181,6 +186,13 @@ namespace oqb {
             }
         }
     }  // namespace
+
+    Muestra muestraTema(int i)
+    {
+        if (i < 0 || i >= N_TEMAS) i = 0;
+        const Tema& t = TEMAS[i];
+        return {hex(t.fondo), hex(t.panel), hex(t.linea), hex(t.claro), hex(t.fuerte)};
+    }
 
     int cantidadTemas() { return N_TEMAS; }
     const char* nombreTema(int i) { return (i >= 0 && i < N_TEMAS) ? TEMAS[i].nombre : ""; }

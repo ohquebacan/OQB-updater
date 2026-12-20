@@ -38,6 +38,11 @@ namespace oqb {
     /* Temas de color (Herramientas > Tema), con la misma paleta que JKSV BACAN:
        cambian fondo, panel, lineas y el acento. Los colores de estado (verde al
        dia, dorado aviso, rojo falla) no cambian: significan lo mismo en todos. */
+    struct Muestra
+    {
+        NVGcolor fondo, panel, linea, claro, fuerte;
+    };
+    Muestra muestraTema(int indice);  // para dibujar la tarjeta del tema en el selector
     int cantidadTemas();
     const char* nombreTema(int indice);
     int temaActual();
