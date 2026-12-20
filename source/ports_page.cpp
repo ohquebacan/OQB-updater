@@ -594,16 +594,21 @@ namespace {
                     const nlohmann::ordered_json nx = this->nxlinks;
                     ports::Port p = this->port;
                     p.imagen = -1;
+                    /* Dos botones (se cancela con B): el Dialog de borealis con tres
+                       dañaba la memoria y la app se cerraba al elegir (20-dic-2026). */
                     this->registerAction("menus/ports/no_abre"_i18n, brls::Key::MINUS, [nx, p, zips] {
+                        if (!zips) {
+                            ports::reportar(nx, p);
+                            return true;
+                        }
                         brls::Dialog* d = new DialogoCentrado(fmt::format("menus/ports/no_abre_pregunta"_i18n, p.nombre), 380);
-                        if (zips)
-                            d->addButton("menus/ports/revisar"_i18n, [d, nx, p](brls::View*) {
-                                d->close([nx, p] { brls::Application::popView(brls::ViewAnimation::FADE, [nx, p] { ports::revisar(nx, p); }); });
-                            });
+                        d->addButton("menus/ports/revisar"_i18n, [d, nx, p](brls::View*) {
+                            d->close([nx, p] { brls::Application::popView(brls::ViewAnimation::FADE, [nx, p] { ports::revisar(nx, p); }); });
+                        });
                         d->addButton("menus/ports/reportar"_i18n, [d, nx, p](brls::View*) {
                             d->close([nx, p] { ports::reportar(nx, p); });
                         });
-                        d->addButton("menus/common/cancel"_i18n, [d](brls::View*) { d->close(); });
+                        d->setCancelable(true);
                         d->open();
                         return true;
                     });
