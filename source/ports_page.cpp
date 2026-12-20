@@ -2,6 +2,8 @@
 #include "ports_page.hpp"
 
 #include <algorithm>
+#include <sys/stat.h>
+#include <cstring>
 #include <cmath>
 #include <ctime>
 #include <cctype>
@@ -293,6 +295,13 @@ namespace {
             if (nota != datos.end() && nota->is_string()) p.nota = nota->get<std::string>();
             const auto actz = datos.find("actualizado");
             if (actz != datos.end() && actz->is_string()) p.actualizado = actz->get<std::string>();
+            /* "requisitos" (6.1.0): firmware minimo y si necesita overclock (los
+               de Switch 2). La ficha avisa antes de bajar algo que no va a abrir. */
+            if (const auto rq = datos.find("requisitos"); rq != datos.end() && rq->is_object()) {
+                p.reqFirmware = textoDe(*rq, "firmware");
+                const auto oc = rq->find("overclock");
+                p.reqOverclock = oc != rq->end() && oc->is_boolean() && oc->get<bool>();
+            }
             // Genero y saga (5.10.0), aparte en "ports_etiquetas" para no tocar "ports".
             if (const auto et = nxlinks.find("ports_etiquetas"); et != nxlinks.end() && et->is_object())
                 if (const auto ps = et->find("ports"); ps != et->end() && ps->is_object())
@@ -388,12 +397,15 @@ namespace {
                 /* La subida cambio de nombre (5.4.0): si esta app instalo la de
                    antes y la nueva todavia no, es una actualizacion y basta con
                    bajar los archivos que cambiaron. */
-                if (!parte.parcheArchivos.empty() && !pendientes.count(parte.url) && registro.is_object() && !registro.contains(parte.url)) {
+                /* Un NSP que reemplaza a otro (6.1.0): el catalogo dice de cual
+                   viene ("parches" sin archivos). Se instala entero, es chico. */
+                const bool nspNuevo = nspInstaller::isNspUrl(parte.url) && !parte.parcheDe.empty();
+                if ((!parte.parcheArchivos.empty() || nspNuevo) && !pendientes.count(parte.url) && registro.is_object() && !registro.contains(parte.url)) {
                     for (const auto& d : parte.parcheDe)
                         if (registro.contains(d) && !pendientes.count(d)) {
                             parte.instalada = false;
                             parte.nueva = true;
-                            parte.soloParche = true;
+                            parte.soloParche = !nspNuevo;
                             break;
                         }
                 }
@@ -476,6 +488,7 @@ namespace {
                     }
                     const std::vector<int> partes = this->seleccion();
                     if (partes.empty()) return true;
+                    if (this->avisarFirmware()) return true;
                     const long long nec = this->necesitaSeleccion();
                     if (nec > 0 && this->libre >= 0 && nec > this->libre) {
                         brls::Dialog* d = new DialogoCentrado(fmt::format("menus/ports/sin_espacio"_i18n, tamano(nec), tamano(this->libre)), 360);
@@ -489,6 +502,7 @@ namespace {
                     brls::Application::popView(brls::ViewAnimation::FADE, [nx, p, partes] { ports::instalar(nx, p, partes); });
                     return true;
                 }
+                if (this->avisarFirmware()) return true;
                 if (this->necesita > 0 && this->libre >= 0 && this->necesita > this->libre) {
                     brls::Dialog* d = new DialogoCentrado(fmt::format("menus/ports/sin_espacio"_i18n, tamano(this->necesita), tamano(this->libre)), 360);
                     d->addButton("menus/common/ok"_i18n, [d](brls::View*) { d->close(); });
@@ -535,6 +549,21 @@ namespace {
                     return true;
                 });
             }
+            /* Revisar archivos (6.1.0): − compara lo instalado con sus zips y
+               baja otra vez lo que falte o este cortado. */
+            {
+                bool zips = false;
+                for (const auto& pt : this->port.partes) zips = zips || (pt.instalada && !nspInstaller::isNspUrl(pt.url));
+                if (zips) {
+                    const nlohmann::ordered_json nx = this->nxlinks;
+                    ports::Port p = this->port;
+                    p.imagen = -1;
+                    this->registerAction("menus/ports/revisar"_i18n, brls::Key::MINUS, [nx, p] {
+                        brls::Application::popView(brls::ViewAnimation::FADE, [nx, p] { ports::revisar(nx, p); });
+                        return true;
+                    });
+                }
+            }
             /* Instalado y con su propio NSP (5.4.5): Y vuelve a instalar solo el
                NSP, que es el que pone la entrada en el HOME. El juego no se baja. */
             if (this->port.estado() == 1 && traeNsp) {
@@ -549,6 +578,22 @@ namespace {
                 });
             }
         }
+        /* Firmware mas viejo que el que pide el port: se avisa una vez antes de
+           bajarlo (A otra vez instala igual). */
+        bool avisarFirmware()
+        {
+            if (this->firmwareAvisado || !ports::firmwareCorto(this->port)) return false;
+            this->firmwareAvisado = true;
+            char ver[16];
+            const u32 h = hosversionGet();
+            std::snprintf(ver, sizeof(ver), "%u.%u.%u", HOSVER_MAJOR(h), HOSVER_MINOR(h), HOSVER_MICRO(h));
+            brls::Dialog* d = new DialogoCentrado(fmt::format("menus/ports/firmware_corto"_i18n, this->port.reqFirmware, ver), 400);
+            d->addButton("menus/common/ok"_i18n, [d](brls::View*) { d->close(); });
+            d->open();
+            return true;
+        }
+        bool firmwareAvisado = false;
+
         ~PortDetalle() override
         {
             if (this->port.imagen > 0) nvgDeleteImage(brls::Application::getNVGContext(), this->port.imagen);
@@ -596,7 +641,10 @@ namespace {
             const bool nueva = this->port.versionNueva();
             nvgFillColor(vg, nueva ? this->a(nvgRGB(143, 211, 240)) : est == 1 ? this->a(oqb::verdeTexto()) : est == 2 ? this->a(oqb::doradoTexto()) : tenue);
             nvgBeginPath(vg);
-            nvgText(vg, px, dy, (nueva ? "menus/ports/estado_nueva"_i18n : est == 1 ? "menus/ports/estado_si"_i18n : est == 2 ? "menus/ports/estado_medias"_i18n : "menus/ports/estado_no"_i18n).c_str(), nullptr);
+            const std::string estNueva = this->port.bytesActualizacion() > 0
+                                             ? "menus/ports/estado_nueva"_i18n + " · " + tamano(this->port.bytesActualizacion())
+                                             : "menus/ports/estado_nueva"_i18n;
+            nvgText(vg, px, dy, (nueva ? estNueva : est == 1 ? "menus/ports/estado_si"_i18n : est == 2 ? "menus/ports/estado_medias"_i18n : "menus/ports/estado_no"_i18n).c_str(), nullptr);
             nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
             // Su version, si se actualizo hace poco, y quien hizo el port.
             {
@@ -653,6 +701,22 @@ namespace {
                 nvgTextBoxBounds(vg, rx, ry, rw, this->port.nota.c_str(), nullptr, caja);
                 nvgBeginPath(vg);
                 nvgTextBox(vg, rx, ry, rw, this->port.nota.c_str(), nullptr);
+                ry = caja[3] + 16.0f;
+            }
+
+            // Requisitos (6.1.0): en rojo si la consola no llega al firmware.
+            if (!this->port.reqFirmware.empty() || this->port.reqOverclock) {
+                std::string r;
+                if (!this->port.reqFirmware.empty()) r = fmt::format("menus/ports/req_firmware"_i18n, this->port.reqFirmware);
+                if (this->port.reqOverclock) r += (r.empty() ? "" : " · ") + "menus/ports/req_overclock"_i18n;
+                const bool corto = ports::firmwareCorto(this->port);
+                if (corto) r += "\n" + "menus/ports/req_corto"_i18n;
+                nvgFontSize(vg, 15.0f);
+                nvgTextLineHeight(vg, 1.35f);
+                nvgFillColor(vg, this->a(corto ? nvgRGB(240, 120, 110) : oqb::grisTexto()));
+                nvgTextBoxBounds(vg, rx, ry, rw, r.c_str(), nullptr, caja);
+                nvgBeginPath(vg);
+                nvgTextBox(vg, rx, ry, rw, r.c_str(), nullptr);
                 ry = caja[3] + 16.0f;
             }
 
@@ -1009,6 +1073,26 @@ namespace ports {
 
     int Port::instaladas() const { return this->instaladasDe(0); }
 
+    std::vector<int> Port::partesActualizacion() const
+    {
+        std::vector<int> out;
+        for (int i = 0; i < (int)this->partes.size(); ++i)
+            if (this->partes[i].nueva) out.push_back(i);
+        return out;
+    }
+
+    long long Port::bytesActualizacion() const
+    {
+        long long t = 0;
+        for (const auto& p : this->partes) {
+            if (!p.nueva) continue;
+            const long long b = p.soloParche ? p.parcheBytes : p.bytes;
+            if (b <= 0) return 0;  // alguna sin medir: no se dice un total que no es
+            t += b;
+        }
+        return t;
+    }
+
     bool Port::versionNueva() const
     {
         for (const auto& p : this->partes)
@@ -1115,6 +1199,7 @@ namespace ports {
                     if (ProgressEvent::instance().getStatusCode() <= 399 && !ProgressEvent::instance().getInterupt()) {
                         appUpdates::recordInstalled(url, fecha);
                         marcarPendiente(url, false);
+                        for (const auto& u : parcheDe) appUpdates::forgetInstalled(u);
                     }
                     return;
                 }
@@ -1348,39 +1433,130 @@ namespace ports {
         brls::Application::pushView(frame);
     }
 
+    bool firmwareCorto(const Port& port)
+    {
+        if (port.reqFirmware.empty()) return false;
+        int a = 0, b = 0, c = 0;
+        if (std::sscanf(port.reqFirmware.c_str(), "%d.%d.%d", &a, &b, &c) < 1) return false;
+        const u32 hay = hosversionGet();
+        return hay != 0 && hay < MAKEHOSVERSION(a, b, c);
+    }
+
+    namespace {
+        // Lo que el juego o el usuario cambian a proposito: se repone solo si falta.
+        bool editable(const std::string& ruta)
+        {
+            const std::string r = minusculas(ruta);
+            for (const char* ext : {".ini", ".cfg", ".conf", ".json", ".xml", ".txt", ".toml", ".yaml", ".yml", ".sav", ".log"})
+                if (r.size() > std::strlen(ext) && r.compare(r.size() - std::strlen(ext), std::string::npos, ext) == 0) return true;
+            return false;
+        }
+    }  // namespace
+
+    void revisar(const nlohmann::ordered_json& nxlinks, const Port& port)
+    {
+        brls::StagedAppletFrame* frame = new brls::StagedAppletFrame();
+        frame->setTitle(port.nombre);
+        auto resultado = std::make_shared<std::string>();
+        frame->addStage(new WorkerPage(frame, "menus/ports/revisando"_i18n, [port, resultado]() {
+            auto& progress = ProgressEvent::instance();
+            actividad::paso(fmt::format("menus/ports/revisando_de"_i18n, port.nombre));
+            std::vector<const Parte*> partes;
+            for (const auto& pt : port.partes)
+                if (pt.instalada && !nspInstaller::isNspUrl(pt.url)) partes.push_back(&pt);
+            progress.setTotalSteps(partes.size() * 2 + 1);
+            progress.setStep(0);
+            int revisados = 0, repuestos = 0, fallas = 0, sinRed = 0;
+            for (const Parte* pt : partes) {
+                if (progress.getInterupt()) break;
+                const zipvivo::Indice idx = zipvivo::leerIndice(pt->url);
+                progress.incrementStep(1);
+                if (idx.entradas.empty() || !idx.apto) {
+                    sinRed++;
+                    progress.incrementStep(1);
+                    continue;
+                }
+                std::vector<std::string> malos;
+                for (const auto& e : idx.entradas) {
+                    if (e.nombre.empty() || e.nombre.back() == '/' || intocable(e.nombre)) continue;
+                    revisados++;
+                    struct stat st{};
+                    const std::string ruta = std::string(ROOT_PATH) + e.nombre;
+                    if (stat(ruta.c_str(), &st) != 0)
+                        malos.push_back(e.nombre);
+                    else if (!editable(e.nombre) && (std::uint64_t)st.st_size != e.descomprimido)
+                        malos.push_back(e.nombre);
+                }
+                if (!malos.empty()) {
+                    brls::Logger::info("ports: revisar {} repone {} archivos", pt->url, malos.size());
+                    actividad::paso(fmt::format("menus/ports/revisar_reponiendo"_i18n, malos.size()));
+                    const long c = zipvivo::instalarSolo(pt->url, idx, malos);
+                    if (c == 200)
+                        repuestos += malos.size();
+                    else
+                        fallas += malos.size();
+                }
+                progress.incrementStep(1);
+            }
+            if (fallas > 0)
+                *resultado = fmt::format("menus/ports/revisar_fallo"_i18n, fallas);
+            else if (sinRed > 0 && revisados == 0)
+                *resultado = "menus/ports/revisar_sin_red"_i18n;
+            else if (repuestos > 0)
+                *resultado = fmt::format("menus/ports/revisar_repuestos"_i18n, repuestos, revisados);
+            else
+                *resultado = fmt::format("menus/ports/revisar_bien"_i18n, revisados);
+            progress.setStep(progress.getMax());
+        }));
+        frame->addStage((new ConfirmPage_Deferred(frame, resultado))->returnToList());
+        brls::Application::pushView(frame);
+    }
+
+    namespace {
+        // Lo que hace falta para agregar el port a la cola (lo comparten instalar y encolar).
+        std::function<int()> trabajoDe(const nlohmann::ordered_json& nxlinks, const Port& port, const std::vector<int>& aInstalar)
+        {
+            auto nroPath = std::make_shared<std::string>();
+            const std::vector<std::string> propios = port.accesos;
+            const std::string nombre = port.nombre;
+            /* Si el port trae su NSP, ese ya crea su entrada en el HOME: ofrecer
+               ademas el acceso directo del .nro la duplicaba (Steven Universe). */
+            bool traeNsp = false;
+            for (const auto& pt : port.partes) traeNsp = traeNsp || nspInstaller::isNspUrl(pt.url);
+            std::vector<cola::Paso> pasos = pasosDe(nxlinks, port, aInstalar, nroPath);
+            pasos.push_back({"", [nxlinks]() { appUpdates::precalentar(nxlinks); }});
+            // Lo que va a ocupar, para que lo siguiente que se encole lo descuente del espacio libre.
+            long long bytes = 0;
+            for (int i : aInstalar) {
+                const ports::Parte& pt = port.partes[i];
+                bytes += pt.soloParche ? pt.parcheBytes : (pt.descomprimido > 0 ? pt.descomprimido : pt.bytes);
+            }
+            return [nombre, pasos, nroPath, propios, bytes, traeNsp]() {
+                // Ya en la cola (se toco Instalar dos veces): se muestra ese, no se baja otra vez.
+                if (const int ya = cola::idDe(nombre)) return ya;
+                return cola::agregar(nombre, pasos, [nroPath, propios, traeNsp]() {
+                    if (traeNsp) return std::vector<std::string>{};
+                    if (!propios.empty()) return propios;
+                    return nroPath->empty() ? std::vector<std::string>{} : std::vector<std::string>{*nroPath};
+                }, bytes);
+            };
+        }
+    }  // namespace
+
     void instalar(const nlohmann::ordered_json& nxlinks, const Port& port, const std::vector<int>& aInstalar)
     {
         /* A la cola (5.0.0): su pantalla de siempre, y con B se sigue usando la
            app. El acceso directo se ofrece al terminar (main.cpp, siguienteOferta). */
-        auto nroPath = std::make_shared<std::string>();
-        const std::vector<std::string> propios = port.accesos;
-        const std::string nombre = port.nombre;
-        /* Si el port trae su NSP, ese ya crea su entrada en el HOME: ofrecer
-           ademas el acceso directo del .nro la duplicaba (Steven Universe). */
-        bool traeNsp = false;
-        for (const auto& pt : port.partes) traeNsp = traeNsp || nspInstaller::isNspUrl(pt.url);
-        std::vector<cola::Paso> pasos = pasosDe(nxlinks, port, aInstalar, nroPath);
-        pasos.push_back({"", [nxlinks]() { appUpdates::precalentar(nxlinks); }});
-        // La pantalla de siempre, mirando ese trabajo de la cola.
         brls::StagedAppletFrame* frame = new brls::StagedAppletFrame();
         frame->setTitle(port.nombre);
-        // Lo que va a ocupar, para que lo siguiente que se encole lo descuente del espacio libre.
-        long long bytes = 0;
-        for (int i : aInstalar) {
-            const ports::Parte& pt = port.partes[i];
-            bytes += pt.soloParche ? pt.parcheBytes : (pt.descomprimido > 0 ? pt.descomprimido : pt.bytes);
-        }
-        frame->addStage(WorkerPage::deCola(frame, [nombre, pasos, nroPath, propios, bytes, traeNsp]() {
-            // Ya en la cola (se toco Instalar dos veces): se muestra ese, no se baja otra vez.
-            if (const int ya = cola::idDe(nombre)) return ya;
-            return cola::agregar(nombre, pasos, [nroPath, propios, traeNsp]() {
-                if (traeNsp) return std::vector<std::string>{};
-                if (!propios.empty()) return propios;
-                return nroPath->empty() ? std::vector<std::string>{} : std::vector<std::string>{*nroPath};
-            }, bytes);
-        }, true));
+        frame->addStage(WorkerPage::deCola(frame, trabajoDe(nxlinks, port, aInstalar), true));
         frame->addStage((new ConfirmPage_Done(frame, "menus/common/all_done"_i18n))->returnToList());
         brls::Application::pushView(frame);
+    }
+
+    int encolar(const nlohmann::ordered_json& nxlinks, const Port& port, const std::vector<int>& aInstalar)
+    {
+        return trabajoDe(nxlinks, port, aInstalar)();
     }
 
 
@@ -1515,6 +1691,10 @@ PortsPage::PortsPage(const nlohmann::ordered_json& nxlinks) : nxlinks(nxlinks)
     });
     this->registerAction("menus/ports/hint_orden"_i18n, brls::Key::Y, [this] {
         if (this->panelCat) return true;
+        if (this->chip == 4) {
+            this->actualizarTodos();
+            return true;
+        }
         this->orden = (this->orden + 1) % 4;
         this->enCarrusel = false;
         this->elegido = 0;
@@ -1547,6 +1727,32 @@ PortsPage::~PortsPage()
     NVGcontext* vg = brls::Application::getNVGContext();
     for (auto& p : this->todos)
         if (p.imagen > 0) nvgDeleteImage(vg, p.imagen);
+}
+
+void PortsPage::actualizarTodos()
+{
+    std::vector<ports::Port> lista;
+    long long pesa = 0;
+    bool medido = true;
+    for (const auto& p : this->todos)
+        if (this->enCategoria(p) && p.versionNueva()) {
+            lista.push_back(p);
+            lista.back().imagen = -1;
+            const long long b = p.bytesActualizacion();
+            medido = medido && b > 0;
+            pesa += b;
+        }
+    if (lista.empty()) return;
+    const std::string texto = medido ? fmt::format("menus/ports/actualizar_todos_pregunta_pesa"_i18n, lista.size(), tamano(pesa))
+                                     : fmt::format("menus/ports/actualizar_todos_pregunta"_i18n, lista.size());
+    const nlohmann::ordered_json nx = this->nxlinks;
+    brls::Dialog* d = new DialogoCentrado(texto, 360);
+    d->addButton("menus/common/cancel"_i18n, [d](brls::View*) { d->close(); });
+    d->addButton("menus/ports/actualizar_todos"_i18n, [d, nx, lista](brls::View*) {
+        for (const auto& p : lista) ports::encolar(nx, p, p.partesActualizacion());
+        d->close([n = lista.size()] { brls::Application::notify(fmt::format("menus/ports/actualizar_todos_listo"_i18n, n)); });
+    });
+    d->open();
 }
 
 void PortsPage::hintVerTodo()
@@ -1698,7 +1904,17 @@ void PortsPage::saltarGrupo(int dir)
 
 std::vector<int> PortsPage::chipsVisibles() const
 {
+    // "Por actualizar" solo cuando hay alguno, junto a Instalados.
+    if (this->porActualizar() > 0) return {0, 1, 4, 2, 3};
     return {0, 1, 2, 3};
+}
+
+int PortsPage::porActualizar() const
+{
+    int n = 0;
+    for (const auto& p : this->todos)
+        if (this->enCategoria(p) && p.versionNueva()) n++;
+    return n;
 }
 
 std::vector<int> PortsPage::visibles() const
@@ -1722,6 +1938,7 @@ std::vector<int> PortsPage::visibles() const
         if (this->chip == 1 && e != 1 && !nueva) continue;
         if (this->chip == 2 && (e != 2 || nueva)) continue;
         if (this->chip == 3 && p.partesDe(0) < 2) continue;
+        if (this->chip == 4 && !nueva) continue;
         out.push_back(i);
     }
     // Lo que quedo a medias primero: es lo que hay que terminar.
@@ -1730,6 +1947,8 @@ std::vector<int> PortsPage::visibles() const
     std::stable_sort(out.begin(), out.end(), [this](int a, int b) {
         const ports::Port& x = this->todos[a];
         const ports::Port& y = this->todos[b];
+        // En Instalados, los que tienen actualizacion pendiente van primero.
+        if (this->chip == 1 && x.versionNueva() != y.versionNueva()) return x.versionNueva();
         switch (this->orden) {
             case 1:
             case 2: {
@@ -2004,15 +2223,24 @@ void PortsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
     ly = chipsY;
 
     // Buscador y chips en una fila.
-    int instalados = 0, aMedias = 0, enPartes = 0, enCat = 0;
+    int instalados = 0, aMedias = 0, enPartes = 0, enCat = 0, nuevas = 0;
     for (const auto& p : this->todos) {
         if (!this->enCategoria(p)) continue;
         enCat++;
         const int e = p.estado();
         const bool nueva = p.versionNueva();
         instalados += e == 1 || nueva;
+        nuevas += nueva;
         aMedias += e == 2 && !nueva;
         enPartes += p.partesDe(0) > 1;
+    }
+    // Ya no queda nada por actualizar (se acaba de actualizar): a Instalados.
+    if (this->chip == 4 && nuevas == 0) this->chip = 1;
+    // En «Por actualizar», Y actualiza todos (en los demas, cambia el orden).
+    if (this->chipHint != (this->chip == 4)) {
+        this->chipHint = this->chip == 4;
+        this->updateActionHint(brls::Key::Y, this->chipHint ? "menus/ports/hint_actualizar_todos"_i18n : "menus/ports/hint_orden"_i18n);
+        brls::Application::getGlobalHintsUpdateEvent()->fire();
     }
     {
         const float bw = 250.0f;
@@ -2030,14 +2258,16 @@ void PortsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
         const std::string b = this->filtro.empty() ? fmt::format("menus/ports/buscar"_i18n, enCat) : fmt::format("menus/ports/buscando"_i18n, this->filtro);
         nvgText(vg, lx + 14.0f, ly + 20.0f, cortar(vg, b, bw - 28.0f).c_str(), nullptr);
 
-        const std::string chips[4] = {fmt::format("menus/ports/chip_todos"_i18n, enCat), fmt::format("menus/ports/chip_instalados"_i18n, instalados),
-                                      fmt::format("menus/ports/chip_medias"_i18n, aMedias), fmt::format("menus/ports/chip_partes"_i18n, enPartes)};
+        const std::string chips[5] = {fmt::format("menus/ports/chip_todos"_i18n, enCat), fmt::format("menus/ports/chip_instalados"_i18n, instalados),
+                                      fmt::format("menus/ports/chip_medias"_i18n, aMedias), fmt::format("menus/ports/chip_partes"_i18n, enPartes),
+                                      fmt::format("menus/ports/chip_actualizar"_i18n, nuevas)};
         float cx = lx + bw + 12.0f;
         nvgFontSize(vg, 14.0f);
         for (const int i : this->chipsVisibles()) {
             const float w = nvgTextBounds(vg, 0, 0, chips[i].c_str(), nullptr, nullptr) + 26.0f;
             const bool sel = i == this->chip;
             const bool ambar = i == 2 && aMedias > 0;
+            const bool azul = i == 4;
             this->touchZone(cx, ly, w, 40.0f, [this, i] {
                 this->chip = i;
                 this->enCarrusel = false;
@@ -2054,12 +2284,19 @@ void PortsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
                 nvgFillColor(vg, this->a(nvgRGBA(230, 185, 92, oqb::oscuro() ? 40 : 70)));
                 nvgFill(vg);
             }
+            else if (azul) {
+                nvgFillColor(vg, this->a(nvgRGBA(143, 211, 240, oqb::oscuro() ? 40 : 70)));
+                nvgFill(vg);
+            }
             else {
                 nvgStrokeColor(vg, borde);
                 nvgStrokeWidth(vg, 1.0f);
                 nvgStroke(vg);
             }
-            nvgFillColor(vg, sel ? this->a(ctx->theme->backgroundColorRGB) : (ambar ? this->a(oqb::doradoTexto()) : tenue));
+            nvgFillColor(vg, sel ? this->a(ctx->theme->backgroundColorRGB)
+                                 : ambar ? this->a(oqb::doradoTexto())
+                                 : azul  ? this->a(oqb::oscuro() ? nvgRGB(143, 211, 240) : nvgRGB(20, 90, 125))
+                                         : tenue);
             nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
             nvgBeginPath(vg);
             nvgText(vg, cx + w / 2, ly + 21.0f, chips[i].c_str(), nullptr);
@@ -2120,6 +2357,20 @@ void PortsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
             pildora(vg, cx + 7.0f, cy + 17.0f, fmt::format("menus/ports/partes"_i18n, p.partesDe(0)), 11.0f, this->a(nvgRGBA(10, 10, 8, 210)), this->a(nvgRGB(242, 209, 107)), 20.0f);
         const int e = p.estado();
         if (e == 1) check(vg, cx + lado - 20.0f, cy + lado - 20.0f, 13.0f, this->a(oqb::esmeralda()), this->a(nvgRGB(6, 20, 12)));
+        if (nueva) {
+            nvgBeginPath(vg);
+            nvgRoundedRectVarying(vg, cx, cy + lado - 26.0f, lado, 26.0f, 0, 0, 14.0f, 14.0f);
+            nvgFillColor(vg, this->a(nvgRGBA(143, 211, 240, 235)));
+            nvgFill(vg);
+            nvgFontSize(vg, 12.0f);
+            nvgFillColor(vg, this->a(nvgRGB(6, 30, 44)));
+            nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+            nvgBeginPath(vg);
+            const long long pesa = p.bytesActualizacion();
+            const std::string banda = pesa > 0 ? fmt::format("menus/ports/banda_actualizar_pesa"_i18n, tamano(pesa)) : "menus/ports/banda_actualizar"_i18n;
+            nvgText(vg, cx + lado / 2, cy + lado - 12.0f, banda.c_str(), nullptr);
+            nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+        }
         if (e == 2 && !nueva) {
             const int faltan = p.partesDe(0) - p.instaladas();
             nvgBeginPath(vg);

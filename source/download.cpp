@@ -1,3 +1,5 @@
+#include <atomic>
+#include <cstring>
 #include <unistd.h>
 #include <sys/socket.h>
 #include <mutex>
@@ -29,6 +31,31 @@ constexpr int _1MiB = 0x100000;
 using json = nlohmann::ordered_json;
 
 namespace download {
+
+    /* Si la ultima conexion con GitHub no se pudo hacer (no conecta, no
+       resuelve, se corta al conectar). Pasa en algunas redes que bloquean o
+       limitan a GitHub mientras el resto de internet anda: el error lo dice. */
+    namespace {
+        std::atomic<bool> g_githubSinRed{false};
+
+        void anotar(CURL* curl, CURLcode rc)
+        {
+            char* url = nullptr;
+            curl_easy_getinfo(curl, CURLINFO_EFFECTIVE_URL, &url);
+            if (!url || !std::strstr(url, "github")) return;
+            if (rc == CURLE_OK)
+                g_githubSinRed = false;
+            else if (rc == CURLE_COULDNT_CONNECT || rc == CURLE_COULDNT_RESOLVE_HOST || rc == CURLE_SSL_CONNECT_ERROR ||
+                     (rc == CURLE_OPERATION_TIMEDOUT && [curl] {
+                         curl_off_t bajado = 0;
+                         curl_easy_getinfo(curl, CURLINFO_SIZE_DOWNLOAD_T, &bajado);
+                         return bajado == 0;
+                     }()))
+                g_githubSinRed = true;
+        }
+    }  // namespace
+
+    bool githubSinRespuesta() { return g_githubSinRed; }
 
     /* Las conexiones se abren y se cierran de a una (5.0.0). Con la cola bajando
        y otra conexion a la vez (el icono de un acceso directo), la app se caia
@@ -195,7 +222,7 @@ namespace download {
             curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L);
             curl_easy_setopt(curl, CURLOPT_NOBODY, 1L);
             setTimeouts(curl, API_TIMEOUT_S);
-            curl_easy_perform(curl);
+            anotar(curl, curl_easy_perform(curl));
             auto res = curl_easy_getinfo(curl, CURLINFO_CONTENT_LENGTH_DOWNLOAD_T, &dl);
             if (!res) {
                 s64 freeStorage;
@@ -265,7 +292,7 @@ namespace download {
                     return actual_size;
                 });
 
-            curl_easy_perform(curl);
+            anotar(curl, curl_easy_perform(curl));
 
             json response = json::parse(output);
 
@@ -412,6 +439,7 @@ namespace download {
                         curl_easy_setopt(curl, CURLOPT_PROGRESSFUNCTION, download_progress);
                     }
                     const CURLcode rc = curl_easy_perform(curl);
+                    anotar(curl, rc);
                     curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status_code);
                     /* Si la transferencia no termino, el servidor pudo haber
                        respondido 200 igual: la conexion se corto despues. Lo que
@@ -467,7 +495,7 @@ namespace download {
 
         curl_easy_setopt(curl_handle, CURLOPT_SSL_VERIFYPEER, 0L);
         setTimeouts(curl_handle, API_TIMEOUT_S);
-        curl_easy_perform(curl_handle);
+        anotar(curl_handle, curl_easy_perform(curl_handle));
 
         /* check for errors */
         std::string ver = "-1";
@@ -515,7 +543,7 @@ namespace download {
 
         curl_easy_setopt(curl_handle, CURLOPT_SSL_VERIFYPEER, 0L);
         setTimeouts(curl_handle, API_TIMEOUT_S);
-        curl_easy_perform(curl_handle);
+        anotar(curl_handle, curl_easy_perform(curl_handle));
         curl_easy_getinfo(curl_handle, CURLINFO_RESPONSE_CODE, &status_code);
         curl_easy_cleanup(curl_handle);
         res = std::string(chunk.memory);
@@ -595,6 +623,7 @@ namespace download {
         curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, aTexto);
         curl_easy_setopt(curl, CURLOPT_WRITEDATA, &destino);
         const CURLcode rc = curl_easy_perform(curl);
+        anotar(curl, rc);
         curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &codigo);
         curl_easy_cleanup(curl);
         return rc == CURLE_OK ? codigo : 0;
@@ -657,7 +686,9 @@ namespace download {
         curl_easy_setopt(curl, CURLOPT_HEADERDATA, &tam);
         setTimeouts(curl, API_TIMEOUT_S * 2);
         long codigo = 0;
-        if (curl_easy_perform(curl) == CURLE_OK) curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &codigo);
+        const CURLcode rcRango = curl_easy_perform(curl);
+        anotar(curl, rcRango);
+        if (rcRango == CURLE_OK) curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &codigo);
         curl_easy_cleanup(curl);
         if (total) *total = tam;
         return codigo;
@@ -695,6 +726,7 @@ namespace download {
         setTimeouts(curl, 0);
         long codigo = 0;
         const CURLcode rc = curl_easy_perform(curl);
+        anotar(curl, rc);
         curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &codigo);
         curl_easy_cleanup(curl);
         if (rc != CURLE_OK || v.cortado) codigo = 0;

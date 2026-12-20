@@ -1044,7 +1044,7 @@ namespace util {
         std::string res;
         switch (status_code) {
             case STATUS_DOWNLOAD_FAILED:
-                res = "menus/errors/download_failed"_i18n;
+                res = download::githubSinRespuesta() ? "menus/errors/github_sin_respuesta"_i18n : "menus/errors/download_failed"_i18n;
                 break;
             case STATUS_INCOMPLETE_DOWNLOAD:
                 res = "menus/errors/incomplete_download"_i18n;

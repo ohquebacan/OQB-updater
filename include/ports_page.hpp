@@ -56,6 +56,10 @@ namespace ports {
         std::string actualizado;     // AAAA-MM-DD en que se actualizo en el catalogo (5.3.0)
         std::string genero, saga;    // "ports_etiquetas" del catalogo (5.10.0); vacios si no lo trae
         bool versionNueva() const;   // instalado y con alguna parte subida de nuevo
+        std::vector<int> partesActualizacion() const;  // las partes con version nueva
+        long long bytesActualizacion() const;           // lo que baja la actualizacion (0 si no se sabe)
+        std::string reqFirmware;     // "requisitos" (6.1.0): firmware minimo, "23.5.0"; vacio si no pide
+        bool reqOverclock = false;   // necesita overclock para correr bien
         bool recienActualizado() const;  // actualizado hace 15 dias o menos
 
         long long total() const;
@@ -79,6 +83,18 @@ namespace ports {
 
     // Instala esas partes del port, en orden.
     void instalar(const nlohmann::ordered_json& nxlinks, const Port& port, const std::vector<int>& aInstalar);
+
+    /* Lo mismo sin pantalla (6.1.0): solo a la cola. Para «Actualizar todos».
+       Devuelve el id del trabajo (el que ya estaba, si se llama igual). */
+    int encolar(const nlohmann::ordered_json& nxlinks, const Port& port, const std::vector<int>& aInstalar);
+
+    /* Revisa los archivos que trajeron sus zips (6.1.0): los que faltan o no
+       pesan lo que dice el zip se bajan otra vez, uno por uno. Lo que el
+       juego o el usuario cambian (ajustes, partidas) no se toca. */
+    void revisar(const nlohmann::ordered_json& nxlinks, const Port& port);
+
+    // El firmware de la consola no llega al que pide el port.
+    bool firmwareCorto(const Port& port);
 
     /* Borra el port: solo los archivos que trajeron sus zips (se leen sus
        indices), menos los que tambien traen otros ports instalados. Las
@@ -105,7 +121,10 @@ private:
     Desliz desliz;  // grilla (y el carrusel encima) en pixeles, con inercia
     int chip = 0, elegido = 0, columnas = 6;
     void hintVerTodo();  // "B Ver todo" en la barra solo con una busqueda puesta
-    std::vector<int> chipsVisibles() const;  // 0 todos, 1 instalados, 2 a medias, 3 en partes
+    std::vector<int> chipsVisibles() const;  // 0 todos, 1 instalados, 2 a medias, 3 en partes, 4 por actualizar
+    int porActualizar() const;              // instalados con una version nueva, en la categoria
+    void actualizarTodos();                 // Y en «Por actualizar»: todas a la cola
+    bool chipHint = false;                  // la barra dice «Actualizar todos» en vez de «Orden»
     int orden = 0;  // 0 recientes, 1 mas pesados, 2 mas livianos, 3 A-Z (Y lo cambia)
     int genInstalaciones = -1;
     int fuente = -1;
