@@ -16,7 +16,8 @@ namespace oqb {
         constexpr Tema TEMAS[] = {
             {"Verde OQB", 0x0B0F0A, 0x121711, 0x2A3327, 0x9DEA9A, 0x34D583},
             {"Ámbar", 0x100E08, 0x1B170E, 0x2A2416, 0xFFD25A, 0xFFD25A},
-            {"Bosque", 0x0F1513, 0x013F32, 0x1F3A33, 0xE7FE25, 0xE7FE25},
+            // Panel más apagado que el de Nexus: en tarjetas grandes el verde azulado pleno cansaba.
+            {"Bosque", 0x0F1513, 0x0B2A23, 0x1F3A33, 0xE7FE25, 0xE7FE25},
             {"Grafito", 0x0E0F11, 0x18191C, 0x25282D, 0xA9B8C8, 0xA9B8C8},
             {"Amatista", 0x0F0D12, 0x18151D, 0x2A2531, 0xC0A8EE, 0xC0A8EE},
             {"Rojo", 0x0E0E0E, 0x191919, 0x262626, 0xF0364C, 0xE0213A},
