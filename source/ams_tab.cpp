@@ -182,6 +182,14 @@ bool AmsTab::CreateDownloadItems(const nlohmann::ordered_json& cfw_links, bool h
                     return true;
                 });
             }
+            /* −: revisar los archivos del pack que esta en la SD (como − en los ports). */
+            if (!packKey.empty() && packVersion::current() == packKey) {
+                const nlohmann::ordered_json links = this->nxlinks;
+                listItem->registerAction("menus/consola/titulo"_i18n, brls::Key::MINUS, [links] {
+                    revisarConsola::abrir(links);
+                    return true;
+                });
+            }
             this->addView(listItem);
         }
         return true;

@@ -99,6 +99,30 @@ PaginaOqb::PaginaOqb(const std::string& titulo, const std::string& subtitulo, br
         item->onClick();
         return true;
     });
+    this->registerAction("", brls::Key::MINUS, [this] {
+        if (!this->menosDe) return true;
+        for (const auto& accion : this->menosDe->getActions())
+            if (accion.key == brls::Key::MINUS && accion.available) return accion.actionListener();
+        return true;
+    });
+    this->setActionAvailable(brls::Key::MINUS, false);
+}
+
+void PaginaOqb::actualizarMenos()
+{
+    brls::ListItem* item = nullptr;
+    if (this->elegida >= 0 && this->elegida < (int)this->objetivos.size())
+        item = this->entradas[this->objetivos[this->elegida].entrada].item;
+    if (this->menosLeido && item == this->menosDe) return;
+    this->menosLeido = true;
+    this->menosDe = item;
+    std::string texto;
+    if (item)
+        for (const auto& accion : item->getActions())
+            if (accion.key == brls::Key::MINUS && accion.available) texto = accion.hintText;
+    // La barra no mira "available": un texto vacio es lo que la oculta.
+    this->setActionAvailable(brls::Key::MINUS, !texto.empty());
+    this->updateActionHint(brls::Key::MINUS, texto);
 }
 
 PaginaOqb::~PaginaOqb()
@@ -155,6 +179,7 @@ void PaginaOqb::refrescarOrigen()
     if (!r || !r->recargar()) return;
     // La lista se armo de nuevo: se vuelven a leer sus entradas, dejando el foco donde estaba.
     this->leerOrigen();
+    this->menosLeido = false;  // las entradas son otras
     if (this->elegida >= (int)this->objetivos.size()) this->elegida = std::max(0, (int)this->objetivos.size() - 1);
 }
 
@@ -207,6 +232,7 @@ bool PaginaOqb::mover(int dx, int dy)
 
 void PaginaOqb::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned height, brls::Style* style, brls::FrameContext* ctx)
 {
+    this->actualizarMenos();
     if (!this->fuenteIntentada) {
         this->fuenteIntentada = true;
         this->fuente = nvgFindFont(vg, "upheaval");

@@ -127,6 +127,10 @@ private:
     };
     std::vector<Objetivo> objetivos;
     int elegida = 0;
+    // − de la entrada elegida (Revisar consola en el pack instalado), con su texto en la barra.
+    brls::ListItem* menosDe = nullptr;
+    bool menosLeido = false;
+    void actualizarMenos();
     float scroll = 0.0f, scrollObjetivo = 0.0f;
     float altoTactil = 0.0f, vistaTactil = 720.0f, scrollArrastre = -1.0f;
     bool arrastrando = false;
