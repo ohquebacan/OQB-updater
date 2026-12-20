@@ -21,6 +21,7 @@ namespace {
 SelectorTemas::SelectorTemas(std::function<void()> alCambiar) : alCambiar(std::move(alCambiar))
 {
     this->original = this->elegido = oqb::temaActual();
+    this->oledOriginal = oqb::oled();
     this->registerAction("", brls::Key::DLEFT, [this] { return this->mover(-1); }, true);
     this->registerAction("", brls::Key::DRIGHT, [this] { return this->mover(1); }, true);
     this->registerAction("", brls::Key::DUP, [this] { return this->mover(-COLUMNAS); }, true);
@@ -31,11 +32,24 @@ SelectorTemas::SelectorTemas(std::function<void()> alCambiar) : alCambiar(std::m
         brls::Application::popView();
         return true;
     });
+    // X: negro puro (OLED) encima del tema, en vivo como el tema.
+    this->registerAction("", brls::Key::X, [this] {
+        oqb::ponerOled(!oqb::oled());
+        this->textoOled();
+        return true;
+    });
+    this->textoOled();
     this->registerAction("menus/common/cancel"_i18n, brls::Key::B, [this] {
+        if (oqb::oled() != this->oledOriginal) oqb::ponerOled(this->oledOriginal);
         if (oqb::temaActual() != this->original) oqb::elegirTema(this->original);
         brls::Application::popView();
         return true;
     });
+}
+
+void SelectorTemas::textoOled()
+{
+    this->updateActionHint(brls::Key::X, oqb::oled() ? "menus/tools/oled_quitar"_i18n : "menus/tools/oled_poner"_i18n);
 }
 
 bool SelectorTemas::mover(int delta)

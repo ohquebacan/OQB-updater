@@ -21,6 +21,8 @@ public:
 private:
     int elegido = 0;
     int original = 0;
+    bool oledOriginal = false;
+    void textoOled();
     std::function<void()> alCambiar;
     bool mover(int delta);
 };

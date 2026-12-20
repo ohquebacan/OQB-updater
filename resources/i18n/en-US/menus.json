@@ -275,6 +275,8 @@
         "tema_usar": "Use this theme",
         "oled": "Pure black (OLED)",
         "oled_sub": "Black background in every theme: looks better on OLED screens",
+        "oled_poner": "Pure black: on",
+        "oled_quitar": "Pure black: off",
         "luz_mandos": "Controller light",
         "luz_mandos_sub": "Pulses while installing, flashes when done, blinks on errors and stays on when a restart is needed."
     },

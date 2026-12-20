@@ -641,14 +641,8 @@ ToolsTab::ToolsTab(const std::string& tag, const nlohmann::ordered_json& payload
     std::vector<brls::View*> app, juegos, consola, red, archivos, inicio;
 
     app.push_back(updateApp);  // siempre: sin actualizacion ofrece volver a descargar
-    // El tema y el negro puro a la vista; idioma y la 3.2 quedan en «Ver más».
+    // El negro puro (OLED) se elige dentro de Tema, con X.
     app.push_back(tema);
-    {
-        auto* oled = new brls::ToggleListItem("menus/tools/oled"_i18n, oqb::oled(), "menus/tools/oled_sub"_i18n);
-        oled->setHeight(LISTITEM_HEIGHT);
-        oled->getClickEvent()->subscribe([oled](brls::View*) { oqb::ponerOled(oled->getToggleState()); });
-        app.push_back(oled);
-    }
     siVisible(app, "language", language);
     /* El rediseno de la 4.0 es grande: quien prefiera el diseno anterior puede
        volver a la 3.2 (su release sigue publicado). "Actualizar" siempre lleva

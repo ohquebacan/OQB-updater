@@ -275,6 +275,8 @@
     "tema_usar": "Usar este tema",
     "oled": "Preto puro (OLED)",
     "oled_sub": "Fundo preto em todos os temas: fica melhor em telas OLED",
+    "oled_poner": "Preto puro: ativar",
+    "oled_quitar": "Preto puro: tirar",
     "luz_mandos": "Luz dos controles",
     "luz_mandos_sub": "Pulsa ao instalar, pisca ao terminar ou em caso de erro e fica acesa quando é preciso reiniciar."
   },

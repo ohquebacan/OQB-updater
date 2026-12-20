@@ -275,6 +275,8 @@
         "tema_usar": "Usar este tema",
         "oled": "Negro puro (OLED)",
         "oled_sub": "Fondo negro en todos los temas: se ve mejor en pantallas OLED",
+        "oled_poner": "Negro puro: activar",
+        "oled_quitar": "Negro puro: quitar",
         "luz_mandos": "Luz de los mandos",
         "luz_mandos_sub": "Late al instalar, destella al terminar, parpadea si algo falla y queda fija si hay que reiniciar."
     },
