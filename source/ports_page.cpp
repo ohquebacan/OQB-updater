@@ -9,6 +9,7 @@
 #include <cctype>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <memory>
 #include <set>
 
@@ -1455,43 +1456,54 @@ namespace ports {
 
     void revisar(const nlohmann::ordered_json& nxlinks, const Port& port)
     {
-        brls::StagedAppletFrame* frame = new brls::StagedAppletFrame();
-        frame->setTitle(port.nombre);
+        /* Por la cola, como las instalaciones (en su propia pantalla de trabajo
+           la app se cerraba). Cada archivo se compara con el ultimo zip
+           instalado que lo trae: una actualizacion (AY.zip) pisa al del juego
+           base (AV-1.zip) y no hay que volver al de antes. */
         auto resultado = std::make_shared<std::string>();
-        frame->addStage(new WorkerPage(frame, "menus/ports/revisando"_i18n, [port, resultado]() {
+        std::vector<std::string> urls;
+        for (const auto& pt : port.partes)
+            if (pt.instalada && !nspInstaller::isNspUrl(pt.url)) urls.push_back(pt.url);
+        const std::string nombre = port.nombre;
+        std::vector<cola::Paso> pasos;
+        pasos.push_back({fmt::format("menus/ports/revisando_de"_i18n, nombre), [urls, nombre, resultado]() {
             auto& progress = ProgressEvent::instance();
-            actividad::paso(fmt::format("menus/ports/revisando_de"_i18n, port.nombre));
-            std::vector<const Parte*> partes;
-            for (const auto& pt : port.partes)
-                if (pt.instalada && !nspInstaller::isNspUrl(pt.url)) partes.push_back(&pt);
-            progress.setTotalSteps(partes.size() * 2 + 1);
+            actividad::paso(fmt::format("menus/ports/revisando_de"_i18n, nombre));
+            progress.setTotalSteps(urls.size() * 2 + 1);
             progress.setStep(0);
-            int revisados = 0, repuestos = 0, fallas = 0, sinRed = 0;
-            for (const Parte* pt : partes) {
-                if (progress.getInterupt()) break;
-                const zipvivo::Indice idx = zipvivo::leerIndice(pt->url);
+            std::vector<zipvivo::Indice> indices;
+            std::map<std::string, std::size_t> dueno;  // archivo -> ultimo zip que lo trae
+            int sinRed = 0;
+            for (std::size_t k = 0; k < urls.size(); ++k) {
+                if (progress.getInterupt()) return;
+                indices.push_back(zipvivo::leerIndice(urls[k]));
                 progress.incrementStep(1);
-                if (idx.entradas.empty() || !idx.apto) {
+                if (indices.back().entradas.empty() || !indices.back().apto) {
                     sinRed++;
-                    progress.incrementStep(1);
                     continue;
                 }
+                for (const auto& e : indices.back().entradas)
+                    if (!e.nombre.empty() && e.nombre.back() != '/') dueno[e.nombre] = k;
+            }
+            int revisados = 0, repuestos = 0, fallas = 0;
+            for (std::size_t k = 0; k < urls.size(); ++k) {
+                if (progress.getInterupt()) return;
+                const zipvivo::Indice& idx = indices[k];
                 std::vector<std::string> malos;
                 for (const auto& e : idx.entradas) {
                     if (e.nombre.empty() || e.nombre.back() == '/' || intocable(e.nombre)) continue;
+                    const auto d = dueno.find(e.nombre);
+                    if (d == dueno.end() || d->second != k) continue;
                     revisados++;
                     struct stat st{};
                     const std::string ruta = std::string(ROOT_PATH) + e.nombre;
-                    if (stat(ruta.c_str(), &st) != 0)
-                        malos.push_back(e.nombre);
-                    else if (!editable(e.nombre) && (std::uint64_t)st.st_size != e.descomprimido)
+                    if (stat(ruta.c_str(), &st) != 0 || (!editable(e.nombre) && (std::uint64_t)st.st_size != e.descomprimido))
                         malos.push_back(e.nombre);
                 }
                 if (!malos.empty()) {
-                    brls::Logger::info("ports: revisar {} repone {} archivos", pt->url, malos.size());
+                    brls::Logger::info("ports: revisar {} repone {} archivos", urls[k], malos.size());
                     actividad::paso(fmt::format("menus/ports/revisar_reponiendo"_i18n, malos.size()));
-                    const long c = zipvivo::instalarSolo(pt->url, idx, malos);
-                    if (c == 200)
+                    if (zipvivo::instalarSolo(urls[k], idx, malos) == 200)
                         repuestos += malos.size();
                     else
                         fallas += malos.size();
@@ -1507,6 +1519,13 @@ namespace ports {
             else
                 *resultado = fmt::format("menus/ports/revisar_bien"_i18n, revisados);
             progress.setStep(progress.getMax());
+        }});
+        const std::string trabajo = fmt::format("menus/ports/revisar_cola"_i18n, nombre);
+        brls::StagedAppletFrame* frame = new brls::StagedAppletFrame();
+        frame->setTitle(nombre);
+        frame->addStage(WorkerPage::deCola(frame, [trabajo, pasos]() {
+            if (const int ya = cola::idDe(trabajo)) return ya;
+            return cola::agregar(trabajo, pasos);
         }));
         frame->addStage((new ConfirmPage_Deferred(frame, resultado))->returnToList());
         brls::Application::pushView(frame);
