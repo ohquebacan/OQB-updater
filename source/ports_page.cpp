@@ -127,6 +127,33 @@ namespace {
         return !out.empty();
     }
 
+    /* Lo mismo con el tamano de cada archivo (6.1.0): «Revisar archivos»
+       compara con esto en la consola, sin internet. */
+    void guardarTamanos(const std::string& url, const std::string& fecha, const zipvivo::Indice& idx)
+    {
+        std::error_code ec;
+        std::filesystem::create_directories(std::string(CONFIG_PATH) + "ports_listas", ec);
+        const std::string ruta = rutaLista(url, fecha) + ".tam";
+        std::ofstream f(ruta + ".tmp", std::ios::trunc);
+        for (const auto& e : idx.entradas)
+            if (!e.nombre.empty() && e.nombre.back() != '/') f << e.descomprimido << "\t" << e.nombre << "\n";
+        f.close();
+        if (f) std::filesystem::rename(ruta + ".tmp", ruta, ec);
+    }
+
+    bool leerTamanos(const std::string& url, const std::string& fecha, std::vector<std::pair<std::string, std::uint64_t>>& out)
+    {
+        std::ifstream f(rutaLista(url, fecha) + ".tam");
+        if (!f) return false;
+        std::string linea;
+        while (std::getline(f, linea)) {
+            const auto tab = linea.find('\t');
+            if (tab == std::string::npos || tab + 1 >= linea.size()) continue;
+            out.emplace_back(linea.substr(tab + 1), std::strtoull(linea.c_str(), nullptr, 10));
+        }
+        return !out.empty();
+    }
+
     std::vector<std::string> archivosDelIndice(const zipvivo::Indice& idx)
     {
         std::vector<std::string> out;
@@ -1205,7 +1232,10 @@ namespace ports {
                     return;
                 }
                 const zipvivo::Indice idx = zipvivo::leerIndice(url);
-                if (!idx.entradas.empty()) guardarLista(url, fecha, archivosDelIndice(idx));
+                if (!idx.entradas.empty()) {
+                    guardarLista(url, fecha, archivosDelIndice(idx));
+                    guardarTamanos(url, fecha, idx);
+                }
                 /* Actualizacion (5.4.0): solo los archivos que cambiaron. Si algo
                    no se puede, se instala la parte entera como siempre. */
                 if (soloParche && idx.apto) {
@@ -1456,68 +1486,93 @@ namespace ports {
 
     void revisar(const nlohmann::ordered_json& nxlinks, const Port& port)
     {
-        /* Por la cola, como las instalaciones (en su propia pantalla de trabajo
-           la app se cerraba). Cada archivo se compara con el ultimo zip
-           instalado que lo trae: una actualizacion (AY.zip) pisa al del juego
-           base (AV-1.zip) y no hay que volver al de antes. */
+        /* Por la cola, como las instalaciones. Se compara en la consola con la
+           lista que se guardo al instalar (nombre y tamano de cada archivo):
+           internet hace falta solo para bajar de nuevo lo que este mal, o la
+           primera vez si el port se instalo con una version que no la guardaba.
+           Cada archivo se compara con el ultimo zip instalado que lo trae: una
+           actualizacion (AY.zip) pisa al del juego base (AV-1.zip). */
         auto resultado = std::make_shared<std::string>();
-        std::vector<std::string> urls;
+        std::vector<std::pair<std::string, std::string>> partes;  // url, fecha
         for (const auto& pt : port.partes)
-            if (pt.instalada && !nspInstaller::isNspUrl(pt.url)) urls.push_back(pt.url);
+            if (pt.instalada && !nspInstaller::isNspUrl(pt.url)) partes.emplace_back(pt.url, appUpdates::published(nxlinks, pt.url));
         const std::string nombre = port.nombre;
         std::vector<cola::Paso> pasos;
-        pasos.push_back({fmt::format("menus/ports/revisando_de"_i18n, nombre), [urls, nombre, resultado]() {
+        pasos.push_back({fmt::format("menus/ports/revisando_de"_i18n, nombre), [partes, nombre, resultado]() {
             auto& progress = ProgressEvent::instance();
             actividad::paso(fmt::format("menus/ports/revisando_de"_i18n, nombre));
-            progress.setTotalSteps(urls.size() * 2 + 1);
+            progress.setTotalSteps(partes.size() * 2 + 1);
             progress.setStep(0);
-            std::vector<zipvivo::Indice> indices;
-            std::map<std::string, std::size_t> dueno;  // archivo -> ultimo zip que lo trae
-            int sinRed = 0;
-            for (std::size_t k = 0; k < urls.size(); ++k) {
+            // Por zip: sus archivos con el tamano (0 = no se sabe: solo se mira que este).
+            std::vector<std::vector<std::pair<std::string, std::uint64_t>>> listas(partes.size());
+            std::vector<zipvivo::Indice> indices(partes.size());
+            std::map<std::string, std::size_t> dueno;
+            int sinLista = 0;
+            bool soloNombres = false;
+            for (std::size_t k = 0; k < partes.size(); ++k) {
                 if (progress.getInterupt()) return;
-                indices.push_back(zipvivo::leerIndice(urls[k]));
-                progress.incrementStep(1);
-                if (indices.back().entradas.empty() || !indices.back().apto) {
-                    sinRed++;
-                    continue;
+                const auto& [url, fecha] = partes[k];
+                if (!leerTamanos(url, fecha, listas[k])) {
+                    // Instalado antes de 6.1.0: se lee por internet una vez y se guarda.
+                    indices[k] = zipvivo::leerIndice(url);
+                    if (!indices[k].entradas.empty()) {
+                        guardarTamanos(url, fecha, indices[k]);
+                        for (const auto& e : indices[k].entradas)
+                            if (!e.nombre.empty() && e.nombre.back() != '/') listas[k].emplace_back(e.nombre, e.descomprimido);
+                    }
+                    else {
+                        // Sin internet: con la lista de nombres se ve al menos que esten.
+                        std::vector<std::string> nombres;
+                        if (leerLista(url, fecha, nombres)) {
+                            soloNombres = true;
+                            for (auto& n : nombres) listas[k].emplace_back(std::move(n), 0);
+                        }
+                        else
+                            sinLista++;
+                    }
                 }
-                for (const auto& e : indices.back().entradas)
-                    if (!e.nombre.empty() && e.nombre.back() != '/') dueno[e.nombre] = k;
+                for (const auto& [n, tam] : listas[k]) dueno[n] = k;
+                progress.incrementStep(1);
             }
-            int revisados = 0, repuestos = 0, fallas = 0;
-            for (std::size_t k = 0; k < urls.size(); ++k) {
+            int revisados = 0, repuestos = 0, fallas = 0, malosSinRed = 0;
+            for (std::size_t k = 0; k < partes.size(); ++k) {
                 if (progress.getInterupt()) return;
-                const zipvivo::Indice& idx = indices[k];
                 std::vector<std::string> malos;
-                for (const auto& e : idx.entradas) {
-                    if (e.nombre.empty() || e.nombre.back() == '/' || intocable(e.nombre)) continue;
-                    const auto d = dueno.find(e.nombre);
+                for (const auto& [n, tam] : listas[k]) {
+                    if (intocable(n)) continue;
+                    const auto d = dueno.find(n);
                     if (d == dueno.end() || d->second != k) continue;
                     revisados++;
                     struct stat st{};
-                    const std::string ruta = std::string(ROOT_PATH) + e.nombre;
-                    if (stat(ruta.c_str(), &st) != 0 || (!editable(e.nombre) && (std::uint64_t)st.st_size != e.descomprimido))
-                        malos.push_back(e.nombre);
+                    const std::string ruta = std::string(ROOT_PATH) + n;
+                    if (stat(ruta.c_str(), &st) != 0 || (tam > 0 && !editable(n) && (std::uint64_t)st.st_size != tam)) malos.push_back(n);
                 }
                 if (!malos.empty()) {
-                    brls::Logger::info("ports: revisar {} repone {} archivos", urls[k], malos.size());
-                    actividad::paso(fmt::format("menus/ports/revisar_reponiendo"_i18n, malos.size()));
-                    if (zipvivo::instalarSolo(urls[k], idx, malos) == 200)
-                        repuestos += malos.size();
-                    else
-                        fallas += malos.size();
+                    brls::Logger::info("ports: revisar {} repone {} archivos", partes[k].first, malos.size());
+                    // Para bajarlos si hace falta el indice (posiciones en el zip): internet.
+                    if (indices[k].entradas.empty()) indices[k] = zipvivo::leerIndice(partes[k].first);
+                    if (indices[k].entradas.empty() || !indices[k].apto)
+                        malosSinRed += malos.size();
+                    else {
+                        actividad::paso(fmt::format("menus/ports/revisar_reponiendo"_i18n, malos.size()));
+                        if (zipvivo::instalarSolo(partes[k].first, indices[k], malos) == 200)
+                            repuestos += malos.size();
+                        else
+                            fallas += malos.size();
+                    }
                 }
                 progress.incrementStep(1);
             }
             if (fallas > 0)
                 *resultado = fmt::format("menus/ports/revisar_fallo"_i18n, fallas);
-            else if (sinRed > 0 && revisados == 0)
+            else if (malosSinRed > 0)
+                *resultado = fmt::format("menus/ports/revisar_malos_sin_red"_i18n, malosSinRed);
+            else if (revisados == 0)
                 *resultado = "menus/ports/revisar_sin_red"_i18n;
             else if (repuestos > 0)
                 *resultado = fmt::format("menus/ports/revisar_repuestos"_i18n, repuestos, revisados);
             else
-                *resultado = fmt::format("menus/ports/revisar_bien"_i18n, revisados);
+                *resultado = fmt::format(soloNombres || sinLista ? "menus/ports/revisar_bien_parcial"_i18n : "menus/ports/revisar_bien"_i18n, revisados);
             progress.setStep(progress.getMax());
         }});
         const std::string trabajo = fmt::format("menus/ports/revisar_cola"_i18n, nombre);
