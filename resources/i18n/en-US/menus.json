@@ -273,6 +273,8 @@
         "tema_sub": "The app's color, also on the loading screen.",
         "tema_actual": "Current",
         "tema_usar": "Use this theme",
+        "oled": "Pure black (OLED)",
+        "oled_sub": "Black background in every theme: looks better on OLED screens",
         "luz_mandos": "Controller light",
         "luz_mandos_sub": "Pulses while installing, flashes when done, blinks on errors and stays on when a restart is needed."
     },

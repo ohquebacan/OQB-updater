@@ -12,6 +12,9 @@ public:
 
     void draw(NVGcontext* vg, int x, int y, unsigned width, unsigned height, brls::Style* style, brls::FrameContext* ctx) override;
     brls::View* getDefaultFocus() override { return this; }
+    // Sin el recuadro de foco de borealis: la carta elegida ya se marca sola.
+    void onFocusGained() override {}
+    void onFocusLost() override {}
 
     static void abrir(std::function<void()> alCambiar);
 

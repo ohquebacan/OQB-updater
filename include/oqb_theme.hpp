@@ -58,7 +58,10 @@ namespace oqb {
     NVGcolor tarjeta();
     NVGcolor tarjetaFila();      // las filas y botones secundarios dentro de una tarjeta
     NVGcolor tarjetaElegida();   // el pack instalado: el panel con una pizca del acento
-    NVGcolor sobreAcento();      // texto o icono encima de un relleno de acento
+    NVGcolor sobreAcento();
+    // Negro puro (OLED): fondo y barra lateral negros en cualquier tema.
+    bool oled();
+    void ponerOled(bool activo);      // texto o icono encima de un relleno de acento
 
     // El acento de la marca (puntos, barras, botones): sigue al tema.
     inline NVGcolor esmeralda() { return acentoFuerte(); }

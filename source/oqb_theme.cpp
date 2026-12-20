@@ -30,6 +30,8 @@ namespace oqb {
         constexpr const char TEMA_PATH[] = "/config/aio-switch-updater/tema.txt";
 
         int g_tema = 0;
+        bool g_oled = false;  // negro puro encima de cualquier tema
+        constexpr const char OLED_PATH[] = "/config/aio-switch-updater/oled.txt";
         brls::Theme* g_oscuro = nullptr;
         brls::Theme* g_claro = nullptr;
 
@@ -38,6 +40,10 @@ namespace oqb {
         {
             return nvgRGBf(a.r + (b.r - a.r) * p, a.g + (b.g - a.g) * p, a.b + (b.b - a.b) * p);
         }
+
+        // Con OLED: fondo y barra lateral negros; las tarjetas, el panel del tema más oscuro.
+        NVGcolor fondoDe(const Tema& t) { return g_oled ? nvgRGB(0, 0, 0) : hex(t.fondo); }
+        NVGcolor panelDe(const Tema& t) { return g_oled ? mezcla(hex(t.panel), nvgRGB(0, 0, 0), 0.35f) : hex(t.panel); }
 
         int leerTema()
         {
@@ -173,6 +179,16 @@ namespace oqb {
                 g_oscuro->dialogColor = mezcla(hex(t.panel), claro, 0.07f);
                 g_oscuro->dialogButtonSeparatorColor = mezcla(hex(t.panel), claro, 0.28f);
             }
+            if (g_oscuro && g_oled) {
+                const NVGcolor negro = nvgRGB(0, 0, 0);
+                g_oscuro->backgroundColor[0] = g_oscuro->backgroundColor[1] = g_oscuro->backgroundColor[2] = 0.0f;
+                g_oscuro->backgroundColorRGB = negro;
+                g_oscuro->sidebarColor = negro;
+                g_oscuro->listItemSeparatorColor = mezcla(negro, hex(t.linea), 0.8f);
+                g_oscuro->highlightBackgroundColor = mezcla(negro, claro, 0.07f);
+                g_oscuro->dialogColor = mezcla(panelDe(t), claro, 0.07f);
+                g_oscuro->dialogButtonSeparatorColor = mezcla(panelDe(t), claro, 0.28f);
+            }
             if (g_claro && g_tema != 0) {
                 const NVGcolor oscuroAcento = mezcla(fuerte, nvgRGB(0, 0, 0), 0.45f);
                 g_claro->activeTabColor = oscuroAcento;
@@ -192,7 +208,7 @@ namespace oqb {
     {
         if (i < 0 || i >= N_TEMAS) i = 0;
         const Tema& t = TEMAS[i];
-        return {hex(t.fondo), hex(t.panel), hex(t.linea), hex(t.claro), hex(t.fuerte)};
+        return {fondoDe(t), panelDe(t), hex(t.linea), hex(t.claro), hex(t.fuerte)};
     }
 
     int cantidadTemas() { return N_TEMAS; }
@@ -216,9 +232,27 @@ namespace oqb {
         return hex(fuerte ? TEMAS[g_tema].fuerte : TEMAS[g_tema].claro);
     }
 
-    NVGcolor tarjeta() { return hex(TEMAS[g_tema].panel); }
-    NVGcolor tarjetaFila() { return mezcla(hex(TEMAS[g_tema].panel), nvgRGB(255, 255, 255), 0.05f); }
-    NVGcolor tarjetaElegida() { return mezcla(hex(TEMAS[g_tema].panel), hex(TEMAS[g_tema].fuerte), 0.10f); }
+    NVGcolor tarjeta() { return panelDe(TEMAS[g_tema]); }
+    NVGcolor tarjetaFila() { return mezcla(tarjeta(), nvgRGB(255, 255, 255), 0.05f); }
+    NVGcolor tarjetaElegida() { return mezcla(tarjeta(), hex(TEMAS[g_tema].fuerte), 0.10f); }
+
+    bool oled() { return g_oled; }
+
+    void ponerOled(bool activo)
+    {
+        g_oled = activo;
+        // Al apagarlo se reponen los colores del tema creando el de borealis de nuevo.
+        if (!activo && g_oscuro) *g_oscuro = OqbDarkTheme();
+        aplicarABorealis();
+        if (activo) {
+            if (FILE* f = std::fopen(OLED_PATH, "w")) {
+                std::fputs("1\n", f);
+                std::fclose(f);
+            }
+        }
+        else
+            std::remove(OLED_PATH);
+    }
     NVGcolor sobreAcento() { return mezcla(hex(TEMAS[g_tema].fondo), nvgRGB(0, 0, 0), 0.35f); }
 
     void elegirTema(int indice)
@@ -319,6 +353,10 @@ namespace oqb {
         g_oscuro = oscuroT;
         // El tema elegido en Herramientas, desde el arranque (la pantalla de carga ya sale con su color).
         g_tema = leerTema();
+        if (FILE* f = std::fopen(OLED_PATH, "r")) {
+            g_oled = std::fgetc(f) == '1';
+            std::fclose(f);
+        }
         aplicarABorealis();
         return new brls::LibraryViewsThemeVariantsWrapper(claro, oscuroT);
     }

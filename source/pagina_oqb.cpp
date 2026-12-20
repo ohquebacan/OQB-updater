@@ -58,15 +58,14 @@ namespace {
         }
     }
 
-    // Colores por grupo en la forma Grupos: verde, dorado, azul, violeta.
+    /* Titulos de grupo con el acento del tema (antes verde, dorado, azul y
+       violeta fijos, que no combinaban con Rojo o Miami). Con dos acentos
+       (Miami) se alternan. */
     NVGcolor colorGrupo(int i)
     {
-        switch (i % 4) {
-            case 0: return oqb::verdeTexto();
-            case 1: return oqb::doradoTexto();
-            case 2: return oqb::oscuro() ? nvgRGB(142, 180, 230) : nvgRGB(31, 78, 133);
-            default: return oqb::oscuro() ? nvgRGB(187, 168, 255) : nvgRGB(75, 50, 168);
-        }
+        const NVGcolor claro = oqb::acentoClaro(), fuerte = oqb::acentoBase(true);
+        const bool dos = claro.r != fuerte.r || claro.g != fuerte.g || claro.b != fuerte.b;
+        return (i % 2 == 1 && dos) ? fuerte : claro;
     }
 
 }  // namespace

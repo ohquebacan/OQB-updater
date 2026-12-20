@@ -315,8 +315,12 @@ void InicioTab::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
             const float tx = px + t.col * (tw + gap);
             std::string num, titulo, sub;
             iconos::Icono icono = iconos::Icono::Apps;
-            NVGcolor color = oqb::verdeTexto();
-            NVGcolor fondoIcono = nvgRGBA(52, 213, 131, 46);
+            /* Los cuatro iconos con el acento del tema (antes verde, dorado y
+               violeta fijos, que no combinaban con Rojo o Miami). No son estados:
+               el verde/dorado de estado sigue en las tarjetas de arriba. */
+            NVGcolor color = oqb::acentoClaro();
+            NVGcolor fondoIcono = color;
+            fondoIcono.a = 46.0f / 255.0f;
             switch (t.destino) {
                 case Destino::Apps:
                     num = std::to_string(this->datos.appsNuevas);
@@ -325,8 +329,6 @@ void InicioTab::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
                     break;
                 case Destino::Trucos:
                     icono = iconos::Icono::Trucos;
-                    color = oqb::doradoTexto();
-                    fondoIcono = nvgRGBA(230, 185, 92, 46);
                     num = this->datos.trucosListos < 0 ? "—" : std::to_string(this->datos.trucosListos);
                     titulo = "menus/inicio/trucos"_i18n;
                     sub = this->datos.trucosListos < 0 ? "menus/inicio/trucos_revisar"_i18n
@@ -341,8 +343,6 @@ void InicioTab::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
                     break;
                 case Destino::Nextendo:
                     icono = iconos::Icono::Nextendo;
-                    color = oqb::oscuro() ? nvgRGB(187, 168, 255) : nvgRGB(75, 50, 168);
-                    fondoIcono = nvgRGBA(150, 120, 255, 40);
                     num = this->datos.nextendoFunciona ? "ON" : "OFF";
                     titulo = "Nextendo";
                     sub = this->datos.nextendoFunciona ? "menus/inicio/nextendo_on"_i18n : "menus/inicio/nextendo_off"_i18n;
