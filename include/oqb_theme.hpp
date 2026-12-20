@@ -53,6 +53,12 @@ namespace oqb {
     NVGcolor acentoFuerte();
     // El acento tal cual, sin ajustar al modo claro (la pantalla de carga es negra).
     NVGcolor acentoBase(bool fuerte);
+    /* Tarjetas y botones con el color de panel del tema (como el grid de Nexus),
+       no un gris fijo: en Bosque el panel es verde azulado, en Miami azul. */
+    NVGcolor tarjeta();
+    NVGcolor tarjetaFila();      // las filas y botones secundarios dentro de una tarjeta
+    NVGcolor tarjetaElegida();   // el pack instalado: el panel con una pizca del acento
+    NVGcolor sobreAcento();      // texto o icono encima de un relleno de acento
 
     // El acento de la marca (puntos, barras, botones): sigue al tema.
     inline NVGcolor esmeralda() { return acentoFuerte(); }

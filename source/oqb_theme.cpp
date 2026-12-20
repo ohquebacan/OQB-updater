@@ -168,6 +168,7 @@ namespace oqb {
                 g_oscuro->listItemValueColor = claro;
                 g_oscuro->headerRectangleColor = claro;
                 g_oscuro->buttonPrimaryEnabledBackgroundColor = mezcla(claro, nvgRGB(255, 255, 255), 0.2f);
+                g_oscuro->buttonPrimaryEnabledTextColor = sobreAcento();
                 g_oscuro->dialogButtonColor = claro;
                 g_oscuro->dialogColor = mezcla(hex(t.panel), claro, 0.07f);
                 g_oscuro->dialogButtonSeparatorColor = mezcla(hex(t.panel), claro, 0.28f);
@@ -214,6 +215,11 @@ namespace oqb {
     {
         return hex(fuerte ? TEMAS[g_tema].fuerte : TEMAS[g_tema].claro);
     }
+
+    NVGcolor tarjeta() { return hex(TEMAS[g_tema].panel); }
+    NVGcolor tarjetaFila() { return mezcla(hex(TEMAS[g_tema].panel), nvgRGB(255, 255, 255), 0.05f); }
+    NVGcolor tarjetaElegida() { return mezcla(hex(TEMAS[g_tema].panel), hex(TEMAS[g_tema].fuerte), 0.10f); }
+    NVGcolor sobreAcento() { return mezcla(hex(TEMAS[g_tema].fondo), nvgRGB(0, 0, 0), 0.35f); }
 
     void elegirTema(int indice)
     {

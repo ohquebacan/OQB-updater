@@ -246,8 +246,8 @@ void PaginaOqb::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
     const int regular = ctx->fontStash->regular;
     const NVGcolor texto = this->a(ctx->theme->textColor);
     const NVGcolor tenue = this->a(ctx->theme->descriptionColor);
-    const NVGcolor fondo = this->a(oqb::velo(oqb::oscuro() ? 12 : 10));
-    const NVGcolor fondoFila = this->a(oqb::velo(oqb::oscuro() ? 22 : 18));
+    const NVGcolor fondo = this->a(oqb::tarjeta());
+    const NVGcolor fondoFila = this->a(oqb::tarjetaFila());
     const NVGcolor borde = this->a(ctx->theme->sidebarSeparatorColor);
     const NVGcolor foco = this->a(ctx->theme->highlightColor1);
     const bool conFoco = this->isFocused();
@@ -413,7 +413,7 @@ void PaginaOqb::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
                         nvgStrokeWidth(vg, 1.0f);
                         nvgStroke(vg);
                         nvgFontSize(vg, 16.0f);
-                        nvgFillColor(vg, relleno ? this->a(oqb::oscuro() ? nvgRGB(6, 20, 12) : nvgRGB(255, 255, 255)) : texto);
+                        nvgFillColor(vg, relleno ? this->a(oqb::oscuro() ? oqb::sobreAcento() : nvgRGB(255, 255, 255)) : texto);
                         nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
                         nvgBeginPath(vg);
                         nvgText(vg, ox + e.x + bw / 2, oy + e.y + bh / 2 + 1, cortar(vg, e.titulo, bw - 16).c_str(), nullptr);
@@ -608,14 +608,8 @@ void PaginaOqb::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
                 const bool instalado = pack && pack->esInstalado();
                 nvgBeginPath(vg);
                 nvgRoundedRect(vg, cx, cy, twFila, alto, 16.0f);
-                nvgFillColor(vg, fondo);
+                nvgFillColor(vg, instalado ? this->a(oqb::tarjetaElegida()) : fondo);
                 nvgFill(vg);
-                if (instalado) {
-                    NVGcolor tinte = oqb::acentoFuerte();
-                    tinte.a = oqb::oscuro() ? 0.16f : 0.12f;
-                    nvgFillColor(vg, this->a(tinte));
-                    nvgFill(vg);
-                }
                 nvgStrokeColor(vg, instalado ? this->a(oqb::acentoFuerte()) : borde);
                 nvgStrokeWidth(vg, instalado ? 2.0f : 1.0f);
                 nvgStroke(vg);
@@ -636,7 +630,7 @@ void PaginaOqb::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
                     nvgFontFaceId(vg, this->fuenteFuerte >= 0 ? this->fuenteFuerte : regular);
                     nvgFontSize(vg, 22.0f);
                     nvgTextLetterSpacing(vg, 1.0f);
-                    nvgFillColor(vg, this->a(oqb::oscuro() ? nvgRGB(6, 20, 12) : nvgRGB(255, 255, 255)));
+                    nvgFillColor(vg, this->a(oqb::oscuro() ? oqb::sobreAcento() : nvgRGB(255, 255, 255)));
                     nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
                     nvgBeginPath(vg);
                     nvgText(vg, ex + ew / 2, ey + eh / 2 + 1.0f, etiquetaInstalada.c_str(), nullptr);
@@ -699,7 +693,7 @@ void PaginaOqb::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
                     nvgFillColor(vg, this->a(oqb::esmeralda()));
                     nvgFill(vg);
                     nvgFontSize(vg, 17.0f);
-                    nvgFillColor(vg, this->a(oqb::oscuro() ? nvgRGB(6, 20, 12) : nvgRGB(255, 255, 255)));
+                    nvgFillColor(vg, this->a(oqb::oscuro() ? oqb::sobreAcento() : nvgRGB(255, 255, 255)));
                     nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
                     nvgBeginPath(vg);
                     nvgText(vg, ox + b1x + b1w / 2, oy + by + bh / 2 + 1, cortar(vg, textoA, b1w - 16).c_str(), nullptr);

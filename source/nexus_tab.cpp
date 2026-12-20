@@ -980,7 +980,7 @@ namespace {
         void layout(NVGcontext*, brls::Style*, brls::FontStash*) override {}
         void draw(NVGcontext* vg, int x, int y, unsigned width, unsigned height, brls::Style*, brls::FrameContext* ctx) override
         {
-            caja(vg, x, y, width, height, this->a(oqb::velo(oqb::oscuro() ? 12 : 10)), this->a(ctx->theme->sidebarSeparatorColor));
+            caja(vg, x, y, width, height, this->a(oqb::tarjeta()), this->a(ctx->theme->sidebarSeparatorColor));
             nvgFontFaceId(vg, ctx->fontStash->regular);
             const float tw = width - 48.0f - this->reservaDerecha;
             nvgFontSize(vg, 20.0f);
@@ -1079,7 +1079,7 @@ namespace {
                 this->leido = ahoraMs();
             }
             const NVGcolor texto = this->a(ctx->theme->textColor), tenue = this->a(ctx->theme->descriptionColor);
-            const NVGcolor fondo = this->a(oqb::velo(oqb::oscuro() ? 12 : 10)), borde = this->a(ctx->theme->sidebarSeparatorColor);
+            const NVGcolor fondo = this->a(oqb::tarjeta()), borde = this->a(ctx->theme->sidebarSeparatorColor);
             const int up = fuenteUpheaval(vg), regular = ctx->fontStash->regular;
             const float hueco = 16.0f, wu = (width - hueco) * 0.62f, ws = width - hueco - wu;
 
@@ -1258,7 +1258,7 @@ namespace {
             for (size_t i = 0; i < this->items.size(); ++i) {
                 const Item& it = this->items[i];
                 const float cx = x + i * (w + hueco);
-                caja(vg, cx, y, w, height, this->a(oqb::velo(oqb::oscuro() ? 12 : 10)), this->a(ctx->theme->sidebarSeparatorColor));
+                caja(vg, cx, y, w, height, this->a(oqb::tarjeta()), this->a(ctx->theme->sidebarSeparatorColor));
                 nvgFontFaceId(vg, ctx->fontStash->regular);
                 std::string et = it.etiqueta;
                 std::transform(et.begin(), et.end(), et.begin(), [](unsigned char c) { return c < 0x80 ? std::toupper(c) : c; });
@@ -1389,7 +1389,7 @@ namespace {
             py += 56;
 
             // Los juegos, en una tarjeta: nombre a la izquierda, tamano a la derecha.
-            caja(vg, mx + px, py, aw, lista, this->a(oqb::velo(oqb::oscuro() ? 12 : 10)), this->a(ctx->theme->sidebarSeparatorColor));
+            caja(vg, mx + px, py, aw, lista, this->a(oqb::tarjeta()), this->a(ctx->theme->sidebarSeparatorColor));
             float fy = py + 12;
             nvgFontSize(vg, 18.0f);
             for (const auto& [nombre, bytes] : this->juegos) {

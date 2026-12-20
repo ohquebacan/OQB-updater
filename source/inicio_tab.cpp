@@ -118,7 +118,7 @@ void InicioTab::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
     const int titulos = this->fuente >= 0 ? this->fuente : regular;
     const NVGcolor texto = this->a(ctx->theme->textColor);
     const NVGcolor tenue = this->a(ctx->theme->descriptionColor);
-    const NVGcolor tarjeta = this->a(oqb::velo(oqb::oscuro() ? 12 : 10));
+    const NVGcolor tarjeta = this->a(oqb::tarjeta());
     const NVGcolor borde = this->a(ctx->theme->sidebarSeparatorColor);
     const NVGcolor foco = this->a(ctx->theme->highlightColor1);
     const bool conFoco = this->isFocused();

@@ -365,7 +365,7 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
     const int regular = ctx->fontStash->regular;
     const NVGcolor texto = this->a(ctx->theme->textColor);
     const NVGcolor tenue = this->a(ctx->theme->descriptionColor);
-    const NVGcolor fondo = this->a(oqb::velo(oqb::oscuro() ? 12 : 10));
+    const NVGcolor fondo = this->a(oqb::tarjeta());
     const NVGcolor borde = this->a(ctx->theme->sidebarSeparatorColor);
     const NVGcolor foco = this->a(ctx->theme->highlightColor1);
     const bool conFoco = this->isFocused();
@@ -634,7 +634,7 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
         nvgFillColor(vg, this->a(oqb::esmeralda()));
         nvgFill(vg);
         nvgFontSize(vg, 18.0f);
-        nvgFillColor(vg, this->a(oqb::oscuro() ? nvgRGB(6, 20, 12) : nvgRGB(255, 255, 255)));
+        nvgFillColor(vg, this->a(oqb::oscuro() ? oqb::sobreAcento() : nvgRGB(255, 255, 255)));
         nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
         nvgBeginPath(vg);
         const bool falta = p && p->estado == appsPack::Incompleta;

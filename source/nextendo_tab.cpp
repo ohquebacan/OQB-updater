@@ -457,7 +457,7 @@ namespace {
         {
             nvgBeginPath(vg);
             nvgRoundedRect(vg, x, y, width, height, 16.0f);
-            nvgFillColor(vg, this->a(oqb::velo(oqb::oscuro() ? 12 : 10)));
+            nvgFillColor(vg, this->a(oqb::tarjeta()));
             nvgFill(vg);
             nvgStrokeColor(vg, this->a(ctx->theme->sidebarSeparatorColor));
             nvgStrokeWidth(vg, 1.0f);

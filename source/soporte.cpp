@@ -463,7 +463,7 @@ namespace {
             const std::string s = glifo + "  " + t;
             nvgFontFaceId(vg, regular);
             nvgFontSize(vg, 20.0f);
-            NVGcolor c = principal && activo ? this->a(nvgRGB(6, 20, 12)) : texto;
+            NVGcolor c = principal && activo ? this->a(oqb::sobreAcento()) : texto;
             if (!activo) c.a *= 0.45f;
             nvgFillColor(vg, c);
             nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);

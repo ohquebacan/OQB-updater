@@ -659,7 +659,7 @@ namespace {
             this->touchZones.clear();
             const NVGcolor texto = this->a(ctx->theme->textColor);
             const NVGcolor tenue = this->a(ctx->theme->descriptionColor);
-            const NVGcolor fondo = this->a(oqb::velo(oqb::oscuro() ? 12 : 10));
+            const NVGcolor fondo = this->a(oqb::tarjeta());
             nvgFontFaceId(vg, ctx->fontStash->regular);
             if (this->port.imagen < 0) this->port.imagen = crearPortada(vg, this->nxlinks, this->port);
 
@@ -807,11 +807,11 @@ namespace {
                         nvgFillColor(vg, this->a(fija ? oqb::velo(40) : oqb::esmeralda()));
                         nvgFill(vg);
                         if (sc.grupo.empty())
-                            check(vg, cx, cy, 11.0f, this->a(nvgRGBA(0, 0, 0, 0)), this->a(fija ? texto : nvgRGB(6, 20, 12)));
+                            check(vg, cx, cy, 11.0f, this->a(nvgRGBA(0, 0, 0, 0)), this->a(fija ? texto : oqb::sobreAcento()));
                         else {
                             nvgBeginPath(vg);
                             nvgCircle(vg, cx, cy, 4.5f);
-                            nvgFillColor(vg, this->a(nvgRGB(6, 20, 12)));
+                            nvgFillColor(vg, this->a(oqb::sobreAcento()));
                             nvgFill(vg);
                         }
                     }
@@ -867,7 +867,7 @@ namespace {
                     nvgFill(vg);
                     const float cy = ry + (fh - 6.0f) / 2;
                     if (p.instalada)
-                        check(vg, rx + 26.0f, cy, 13.0f, this->a(oqb::esmeralda()), this->a(nvgRGB(6, 20, 12)));
+                        check(vg, rx + 26.0f, cy, 13.0f, this->a(oqb::esmeralda()), this->a(oqb::sobreAcento()));
                     else {
                         nvgBeginPath(vg);
                         nvgCircle(vg, rx + 26.0f, cy, 13.0f);
@@ -940,7 +940,7 @@ namespace {
                 nvgStrokeWidth(vg, 2.5f);
                 nvgStroke(vg);
             }
-            const NVGcolor sobre = this->a(oqb::oscuro() ? nvgRGB(6, 20, 12) : nvgRGB(255, 255, 255));
+            const NVGcolor sobre = this->a(oqb::oscuro() ? oqb::sobreAcento() : nvgRGB(255, 255, 255));
             nvgBeginPath(vg);
             nvgCircle(vg, rx + 30.0f, ry + bh / 2, 12.0f);
             nvgFillColor(vg, sobre);
@@ -2278,7 +2278,7 @@ void PortsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
     const int regular = ctx->fontStash->regular;
     const NVGcolor texto = this->a(ctx->theme->textColor);
     const NVGcolor tenue = this->a(ctx->theme->descriptionColor);
-    const NVGcolor fondo = this->a(oqb::velo(oqb::oscuro() ? 12 : 10));
+    const NVGcolor fondo = this->a(oqb::tarjeta());
     const NVGcolor borde = this->a(ctx->theme->sidebarSeparatorColor);
     const NVGcolor foco = this->a(ctx->theme->highlightColor1);
     const bool conFoco = this->isFocused();
@@ -2423,7 +2423,7 @@ void PortsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
             });
             nvgBeginPath(vg);
             nvgRoundedRect(vg, cx, ly, w, alto, 16.0f);
-            nvgFillColor(vg, k == 0 ? this->a(oqb::velo(oqb::oscuro() ? 22 : 16)) : fondo);
+            nvgFillColor(vg, k == 0 ? this->a(oqb::tarjetaFila()) : fondo);
             nvgFill(vg);
             if (k == 0 && this->enCarrusel && conFoco) {
                 nvgBeginPath(vg);
@@ -2624,7 +2624,7 @@ void PortsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
         else if (p.partesDe(0) > 1)
             pildora(vg, cx + 7.0f, cy + 17.0f, fmt::format("menus/ports/partes"_i18n, p.partesDe(0)), 11.0f, this->a(nvgRGBA(10, 10, 8, 210)), this->a(nvgRGB(242, 209, 107)), 20.0f);
         const int e = p.estado();
-        if (e == 1) check(vg, cx + lado - 20.0f, cy + lado - 20.0f, 13.0f, this->a(oqb::esmeralda()), this->a(nvgRGB(6, 20, 12)));
+        if (e == 1) check(vg, cx + lado - 20.0f, cy + lado - 20.0f, 13.0f, this->a(oqb::esmeralda()), this->a(oqb::sobreAcento()));
         if (nueva) {
             nvgBeginPath(vg);
             nvgRoundedRectVarying(vg, cx, cy + lado - 26.0f, lado, 26.0f, 0, 0, 14.0f, 14.0f);
@@ -2765,7 +2765,7 @@ void PortsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
             if (sel) {
                 nvgBeginPath(vg);
                 nvgRoundedRect(vg, px + 12.0f, ry + 2.0f, pw - 24.0f, filaH - 4.0f, 10.0f);
-                nvgFillColor(vg, this->a(oqb::velo(oqb::oscuro() ? 22 : 16)));
+                nvgFillColor(vg, this->a(oqb::tarjetaFila()));
                 nvgFill(vg);
                 nvgStrokeColor(vg, foco);
                 nvgStrokeWidth(vg, 2.0f);
