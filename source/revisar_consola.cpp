@@ -4,6 +4,7 @@
 #include <sys/stat.h>
 
 #include <borealis.hpp>
+#include <algorithm>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -79,6 +80,8 @@ namespace revisarConsola {
             {
                 if (n.empty() || n.back() == '/') return false;
                 if (empiezaCon(n, "switch/") || empiezaCon(n, "NSP FORWARDERS")) return false;
+                // Los de la propia app: pack_remove.txt se borra a proposito al instalar.
+                if (empiezaCon(n, "config/aio-switch-updater/")) return false;
                 if (terminaEn(n, ".flag")) return false;
                 const std::string abs = "/" + n;
                 for (const auto& c : this->conservar)
@@ -101,6 +104,59 @@ namespace revisarConsola {
             std::set<std::string> conservar;
             bool nexus;
         };
+
+        /* Para que sirve cada archivo, en palabras de quien usa la consola. */
+        enum Parte { ARRANQUE, HEKATE, MODULOS, PARCHES, TEMAS, AJUSTES, OTROS, N_PARTES };
+
+        Parte parteDe(const std::string& n)
+        {
+            const bool raiz = n.find('/') == std::string::npos;
+            if (raiz && n != "hbmenu.nro") return ARRANQUE;  // payload.bin, boot.dat, fusee.bin...
+            if (n == "atmosphere/package3" || n == "atmosphere/stratosphere.romfs" || n == "atmosphere/exosphere.bin" ||
+                empiezaCon(n, "atmosphere/kips/") || empiezaCon(n, "bootloader/payloads/"))
+                return ARRANQUE;
+            if (empiezaCon(n, "bootloader/")) return HEKATE;
+            if (empiezaCon(n, "atmosphere/contents/")) return MODULOS;
+            if (empiezaCon(n, "atmosphere/exefs_patches/") || empiezaCon(n, "atmosphere/kip_patches/")) return PARCHES;
+            if (empiezaCon(n, "themes/")) return TEMAS;
+            if (empiezaCon(n, "config/") || empiezaCon(n, "atmosphere/config/") || terminaEn(n, ".ini")) return AJUSTES;
+            return OTROS;
+        }
+
+        std::string nombreParte(Parte p)
+        {
+            static const char* const claves[N_PARTES] = {
+                "menus/consola/p_arranque", "menus/consola/p_hekate", "menus/consola/p_modulos", "menus/consola/p_parches",
+                "menus/consola/p_temas", "menus/consola/p_ajustes", "menus/consola/p_otros"};
+            return brls::i18n::getStr(claves[p]);
+        }
+
+        // «arranque 12 · Hekate 40 · ...», solo las partes que el pack trae.
+        std::string resumen(const int (&cuenta)[N_PARTES])
+        {
+            std::string r;
+            for (int i = 0; i < N_PARTES; ++i) {
+                if (cuenta[i] == 0) continue;
+                if (!r.empty()) r += "  ·  ";
+                r += fmt::format("{} {}", nombreParte(static_cast<Parte>(i)), cuenta[i]);
+            }
+            return r;
+        }
+
+        // Una linea por archivo: su nombre y para que sirve. Como mucho 6.
+        std::string detalle(const std::vector<std::string>& malos)
+        {
+            std::string r;
+            const size_t mostrar = std::min<size_t>(malos.size(), 6);
+            for (size_t i = 0; i < mostrar; ++i) {
+                const std::string& n = malos[i];
+                const auto barra = n.rfind('/');
+                const std::string base = barra == std::string::npos ? n : n.substr(barra + 1);
+                r += fmt::format("\n•  {}  ({})", base, nombreParte(parteDe(n)));
+            }
+            if (malos.size() > mostrar) r += "\n" + fmt::format("menus/consola/y_mas"_i18n, malos.size() - mostrar);
+            return r;
+        }
 
         std::string urlDelPack(const nlohmann::ordered_json& nxlinks, const std::string& clave)
         {
@@ -167,10 +223,12 @@ namespace revisarConsola {
             const Filtro filtro;
             std::vector<std::string> malos;
             int revisados = 0;
+            int cuenta[N_PARTES] = {};
             for (const auto& [n, tam] : lista) {
                 if (progress.getInterupt()) return;
                 if (!filtro.seRevisa(n)) continue;
                 revisados++;
+                cuenta[parteDe(n)]++;
                 struct stat st{};
                 const std::string ruta = std::string(ROOT_PATH) + n;
                 // Falta, o quedo vacio (lo tipico de una SD con errores de FAT32).
@@ -179,18 +237,18 @@ namespace revisarConsola {
             progress.incrementStep(1);
 
             if (malos.empty())
-                *resultado = fmt::format("menus/consola/bien"_i18n, revisados);
+                *resultado = fmt::format("menus/consola/bien"_i18n, revisados, resumen(cuenta));
             else {
                 brls::Logger::info("consola: faltan {} archivos del pack", malos.size());
                 if (indice.entradas.empty() && !url.empty()) indice = zipvivo::leerIndice(url);
                 if (indice.entradas.empty() || !indice.apto)
-                    *resultado = fmt::format("menus/consola/malos_sin_red"_i18n, malos.size());
+                    *resultado = fmt::format("menus/consola/malos_sin_red"_i18n, malos.size(), detalle(malos));
                 else {
                     actividad::paso(fmt::format("menus/consola/reponiendo"_i18n, malos.size()));
                     if (zipvivo::instalarSolo(url, indice, malos) == 200)
-                        *resultado = fmt::format("menus/consola/repuestos"_i18n, malos.size(), revisados);
+                        *resultado = fmt::format("menus/consola/repuestos"_i18n, revisados, malos.size(), detalle(malos));
                     else
-                        *resultado = fmt::format("menus/consola/fallo"_i18n, malos.size());
+                        *resultado = fmt::format("menus/consola/fallo"_i18n, malos.size(), detalle(malos));
                 }
             }
             progress.setStep(progress.getMax());
