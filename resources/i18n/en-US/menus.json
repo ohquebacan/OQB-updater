@@ -1169,9 +1169,9 @@
         "aod_despertar": "Any button turns the screen on"
     },
     "consola": {
-        "titulo": "Check console",
-        "sub": "If the console misbehaves: restores missing or damaged pack files",
-        "revisando": "Checking the pack files",
+        "titulo": "Check installed pack",
+        "sub": "Looks on the SD card for missing or damaged pack files and restores them",
+        "revisando": "Checking the pack files on the SD card",
         "reponiendo": "Restoring {} files",
         "bien": "{} pack files were checked and they are all in place.\n\n{}\n\nIf the console still fails, it is most likely something else: see Home > Status > Diagnostics.",
         "repuestos": "{} pack files were checked. {} were missing or damaged and have been restored:\n{}\n\nRestart the console to apply them.",
@@ -1185,7 +1185,7 @@
         "p_hekate": "Hekate",
         "p_modulos": "system modules",
         "p_parches": "patches",
-        "p_temas": "themes",
+        "p_temas": "theme support",
         "p_ajustes": "settings",
         "p_otros": "other"
     },

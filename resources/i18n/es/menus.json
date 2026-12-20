@@ -1190,9 +1190,9 @@
         "aod_despertar": "Cualquier botón enciende la pantalla"
     },
     "consola": {
-        "titulo": "Revisar consola",
-        "sub": "Si la consola falla: repone los archivos del pack que falten o estén dañados",
-        "revisando": "Revisando los archivos del pack",
+        "titulo": "Revisar pack instalado",
+        "sub": "Busca en la SD los archivos del pack que falten o estén dañados y los repone",
+        "revisando": "Revisando los archivos del pack en la SD",
         "reponiendo": "Reponiendo {} archivos",
         "bien": "Se revisaron {} archivos del pack y están todos en su lugar.\n\n{}\n\nSi la consola sigue fallando, lo más probable es que sea otra cosa: mira Inicio > Estado > Diagnóstico.",
         "repuestos": "Se revisaron {} archivos del pack. Faltaban o estaban dañados {} y ya se repusieron:\n{}\n\nReinicia la consola para que se apliquen.",
@@ -1206,7 +1206,7 @@
         "p_hekate": "Hekate",
         "p_modulos": "módulos del sistema",
         "p_parches": "parches",
-        "p_temas": "temas",
+        "p_temas": "soporte de temas",
         "p_ajustes": "ajustes",
         "p_otros": "otros"
     },

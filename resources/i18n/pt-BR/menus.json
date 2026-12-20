@@ -1187,9 +1187,9 @@
     "aod_despertar": "Qualquer botão liga a tela"
   },
   "consola": {
-    "titulo": "Verificar console",
-    "sub": "Se o console falhar: repõe os arquivos do pack que faltam ou estão danificados",
-    "revisando": "Verificando os arquivos do pack",
+    "titulo": "Verificar pack instalado",
+    "sub": "Procura no SD os arquivos do pack que faltam ou estão danificados e os repõe",
+    "revisando": "Verificando os arquivos do pack no SD",
     "reponiendo": "Repondo {} arquivos",
     "bien": "{} arquivos do pack foram verificados e estão todos no lugar.\n\n{}\n\nSe o console continuar falhando, o mais provável é que seja outra coisa: veja Início > Estado > Diagnóstico.",
     "repuestos": "{} arquivos do pack foram verificados. {} faltavam ou estavam danificados e já foram repostos:\n{}\n\nReinicie o console para aplicá-los.",
@@ -1203,7 +1203,7 @@
     "p_hekate": "Hekate",
     "p_modulos": "módulos do sistema",
     "p_parches": "patches",
-    "p_temas": "temas",
+    "p_temas": "suporte a temas",
     "p_ajustes": "ajustes",
     "p_otros": "outros"
   },
