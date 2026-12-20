@@ -30,6 +30,10 @@
 #include "utils.hpp"
 #include "worker_page.hpp"
 #include "zip_vivo.hpp"
+#include "current_cfw.hpp"
+#include "pack_version.hpp"
+#include "soporte.hpp"
+#include <dirent.h>
 
 // Táctil: un toque que equivale a apretar ese botón.
 static void pulsar(int boton)
@@ -577,17 +581,30 @@ namespace {
                     return true;
                 });
             }
-            /* Revisar archivos (6.1.0): − compara lo instalado con sus zips y
-               baja otra vez lo que falte o este cortado. */
+            /* ¿No abre? (6.1.0): − ofrece revisar los archivos (los compara con
+               sus zips y baja otra vez lo que falte o este cortado) o mandar un
+               reporte con los registros a soporte. */
             {
-                bool zips = false;
-                for (const auto& pt : this->port.partes) zips = zips || (pt.instalada && !nspInstaller::isNspUrl(pt.url));
-                if (zips) {
+                bool zips = false, algoInstalado = false;
+                for (const auto& pt : this->port.partes) {
+                    zips = zips || (pt.instalada && !nspInstaller::isNspUrl(pt.url));
+                    algoInstalado = algoInstalado || pt.instalada;
+                }
+                if (algoInstalado) {
                     const nlohmann::ordered_json nx = this->nxlinks;
                     ports::Port p = this->port;
                     p.imagen = -1;
-                    this->registerAction("menus/ports/revisar"_i18n, brls::Key::MINUS, [nx, p] {
-                        brls::Application::popView(brls::ViewAnimation::FADE, [nx, p] { ports::revisar(nx, p); });
+                    this->registerAction("menus/ports/no_abre"_i18n, brls::Key::MINUS, [nx, p, zips] {
+                        brls::Dialog* d = new DialogoCentrado(fmt::format("menus/ports/no_abre_pregunta"_i18n, p.nombre), 380);
+                        if (zips)
+                            d->addButton("menus/ports/revisar"_i18n, [d, nx, p](brls::View*) {
+                                d->close([nx, p] { brls::Application::popView(brls::ViewAnimation::FADE, [nx, p] { ports::revisar(nx, p); }); });
+                            });
+                        d->addButton("menus/ports/reportar"_i18n, [d, nx, p](brls::View*) {
+                            d->close([nx, p] { ports::reportar(nx, p); });
+                        });
+                        d->addButton("menus/common/cancel"_i18n, [d](brls::View*) { d->close(); });
+                        d->open();
                         return true;
                     });
                 }
@@ -1483,6 +1500,178 @@ namespace ports {
             return false;
         }
     }  // namespace
+
+    namespace {
+        std::string leerFinal(const std::string& ruta, std::size_t maximo)
+        {
+            std::ifstream f(ruta, std::ios::binary);
+            if (!f) return "(no existe)\n";
+            f.seekg(0, std::ios::end);
+            const std::streamoff tam = f.tellg();
+            const std::streamoff desde = tam > (std::streamoff)maximo ? tam - (std::streamoff)maximo : 0;
+            f.seekg(desde);
+            std::string t((std::size_t)(tam - desde), '\0');
+            f.read(t.data(), t.size());
+            if (desde > 0) t = "[...]\n" + t;
+            if (!t.empty() && t.back() != '\n') t += "\n";
+            return t;
+        }
+
+        // Lo de arriba de un reporte de cierre: resultado, hilo que cayo y su traza.
+        std::string cabeceraCierre(const std::string& ruta)
+        {
+            std::ifstream f(ruta);
+            std::string linea, out;
+            int lineas = 0;
+            while (std::getline(f, linea) && lineas < 70) {
+                if (linea.find("Stack Dump:") != std::string::npos) break;
+                out += linea + "\n";
+                ++lineas;
+            }
+            return out;
+        }
+
+        struct Log {
+            std::string ruta;
+            time_t cuando = 0;
+        };
+
+        void buscarLogs(const std::string& carpeta, std::vector<Log>& out)
+        {
+            DIR* d = opendir(carpeta.c_str());
+            if (!d) return;
+            while (const dirent* e = readdir(d)) {
+                const std::string n = e->d_name;
+                if (n == "." || n == "..") continue;
+                const std::string ruta = carpeta + "/" + n;
+                struct stat st{};
+                if (stat(ruta.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) continue;
+                const std::string b = minusculas(n);
+                const bool esLog = (b.size() > 4 && b.compare(b.size() - 4, 4, ".log") == 0) ||
+                                   (b.find("log") != std::string::npos && b.size() > 4 && b.compare(b.size() - 4, 4, ".txt") == 0);
+                if (esLog) out.push_back({ruta, st.st_mtime});
+            }
+            closedir(d);
+        }
+
+        std::string generarReporte(const nlohmann::ordered_json& nxlinks, const Port& port)
+        {
+            const std::string carpeta = "/oqb/soporte/";
+            fs::createTree(carpeta);
+            const std::time_t t = std::time(nullptr);
+            std::tm local{};
+            localtime_r(&t, &local);
+            char nombre[64];
+            std::strftime(nombre, sizeof(nombre), "port-%Y%m%d-%H%M.txt", &local);
+            const std::string ruta = carpeta + nombre;
+            std::ofstream f(ruta, std::ios::trunc);
+            if (!f) return "";
+            SetSysFirmwareVersion fw{};
+            setsysGetFirmwareVersion(&fw);
+            f << "== Port · reporte\n";
+            f << "OQB Updater: " << APP_VERSION << "\n";
+            f << "Firmware: " << fw.display_version << "\n";
+            f << "Atmosphère: " << CurrentCfw::getAmsInfo() << "\n";
+            f << "Consola: " << (util::isErista() ? "Erista" : "Mariko") << "\n";
+            f << "Pack: " << packVersion::current() << "\n";
+            f << "\n== " << port.nombre << "\n";
+            f << "Version: " << port.version << " · actualizado " << port.actualizado << "\n";
+            if (!port.reqFirmware.empty() || port.reqOverclock)
+                f << "Requisitos: firmware " << port.reqFirmware << (port.reqOverclock ? " · overclock" : "") << (firmwareCorto(port) ? " · NO LLEGA" : "") << "\n";
+            f << "Estado: " << port.estado() << (port.versionNueva() ? " · con actualizacion pendiente" : "") << "\n";
+            for (const auto& pt : port.partes)
+                f << "  " << actividad::nombre(pt.url) << "  " << (pt.instalada ? "instalada" : pt.nueva ? "nueva" : "falta")
+                  << "  " << appUpdates::published(nxlinks, pt.url) << "\n";
+
+            // Los archivos del port contra su lista guardada (sin internet).
+            std::set<std::string> carpetas;
+            int revisados = 0, faltan = 0, distintos = 0, sinLista = 0;
+            std::vector<std::string> malos;
+            for (const auto& pt : port.partes) {
+                if (!pt.instalada || nspInstaller::isNspUrl(pt.url)) continue;
+                const std::string fecha = appUpdates::published(nxlinks, pt.url);
+                std::vector<std::pair<std::string, std::uint64_t>> lista;
+                if (!leerTamanos(pt.url, fecha, lista)) {
+                    std::vector<std::string> nombres;
+                    if (leerLista(pt.url, fecha, nombres))
+                        for (auto& n : nombres) lista.emplace_back(std::move(n), 0);
+                    else
+                        sinLista++;
+                }
+                for (const auto& [n, tam] : lista) {
+                    const auto barra = n.rfind('/');
+                    if (barra != std::string::npos) carpetas.insert(n.substr(0, barra));
+                    if (revisados >= 6000 || intocable(n)) continue;
+                    revisados++;
+                    struct stat st{};
+                    const std::string r = std::string(ROOT_PATH) + n;
+                    if (stat(r.c_str(), &st) != 0) {
+                        faltan++;
+                        if (malos.size() < 25) malos.push_back("falta: " + n);
+                    }
+                    else if (tam > 0 && !editable(n) && (std::uint64_t)st.st_size != tam) {
+                        distintos++;
+                        if (malos.size() < 25) malos.push_back(fmt::format("tamano {} (esperado {}): {}", (long long)st.st_size, tam, n));
+                    }
+                }
+            }
+            f << "\n== Archivos: " << revisados << " revisados, " << faltan << " faltan, " << distintos << " con otro tamano"
+              << (sinLista ? fmt::format(", {} partes sin lista guardada", sinLista) : "") << "\n";
+            for (const auto& m : malos) f << "  " << m << "\n";
+
+            f << "\n== nsp_install.log (final)\n" << leerFinal(std::string(CONFIG_PATH) + "nsp_install.log", 4096);
+
+            // Los ultimos reportes de cierre de Atmosphère.
+            {
+                std::vector<std::string> cierres;
+                if (DIR* d = opendir("/atmosphere/crash_reports")) {
+                    while (const dirent* e = readdir(d)) {
+                        const std::string n = e->d_name;
+                        if (n.size() > 4 && n.compare(n.size() - 4, 4, ".log") == 0) cierres.push_back(n);
+                    }
+                    closedir(d);
+                }
+                std::sort(cierres.rbegin(), cierres.rend());  // el nombre empieza con la hora
+                f << "\n== Reportes de cierre (" << cierres.size() << ")\n";
+                for (std::size_t i = 0; i < cierres.size() && i < 6; ++i) f << "  " << cierres[i] << "\n";
+                for (std::size_t i = 0; i < cierres.size() && i < 2; ++i)
+                    f << "\n-- " << cierres[i] << "\n" << cabeceraCierre("/atmosphere/crash_reports/" + cierres[i]);
+            }
+
+            /* Los registros del juego: los .log de sus carpetas (y de su logs/),
+               y de la carpeta de arriba si es propia del port (aw-nx/). */
+            std::set<std::string> donde;
+            for (const auto& c : carpetas) {
+                donde.insert(c);
+                donde.insert(c + "/logs");
+                const auto barra = c.find('/');
+                const std::string raiz = barra == std::string::npos ? c : c.substr(0, barra);
+                const std::string r = minusculas(raiz);
+                if (r != "switch" && r != "atmosphere" && r != "config" && r != "retroarch" && r != "emummc" && r != "nintendo") donde.insert(raiz);
+            }
+            std::vector<Log> logs;
+            for (const auto& c : donde) buscarLogs(std::string(ROOT_PATH) + c, logs);
+            std::sort(logs.begin(), logs.end(), [](const Log& a, const Log& b) { return a.cuando > b.cuando; });
+            logs.erase(std::unique(logs.begin(), logs.end(), [](const Log& a, const Log& b) { return a.ruta == b.ruta; }), logs.end());
+            f << "\n== Registros del juego (" << logs.size() << ")\n";
+            for (std::size_t i = 0; i < logs.size() && i < 5; ++i) {
+                char cuando[32];
+                std::tm tm{};
+                localtime_r(&logs[i].cuando, &tm);
+                std::strftime(cuando, sizeof(cuando), "%Y-%m-%d %H:%M", &tm);
+                f << "\n-- " << logs[i].ruta << " (" << cuando << ")\n" << leerFinal(logs[i].ruta, 16 * 1024);
+            }
+            f << "\n";
+            return f ? ruta : "";
+        }
+    }  // namespace
+
+    void reportar(const nlohmann::ordered_json& nxlinks, const Port& port)
+    {
+        abrirEnviarSoporte("OQB Updater", [nxlinks, port]() { return generarReporte(nxlinks, port); },
+                           {"menus/ports/rep_inc_versiones"_i18n, "menus/ports/rep_inc_archivos"_i18n, "menus/ports/rep_inc_cierres"_i18n,
+                            "menus/ports/rep_inc_registros"_i18n});
+    }
 
     void revisar(const nlohmann::ordered_json& nxlinks, const Port& port)
     {

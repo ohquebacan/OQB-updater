@@ -93,6 +93,11 @@ namespace ports {
        juego o el usuario cambian (ajustes, partidas) no se toca. */
     void revisar(const nlohmann::ordered_json& nxlinks, const Port& port);
 
+    /* Manda a soporte (OQB Reportes) un reporte del port: versiones, sus
+       archivos contra la lista guardada, los ultimos cierres y sus registros.
+       Pasa por la pantalla de siempre: el usuario escribe que le pasa y envia. */
+    void reportar(const nlohmann::ordered_json& nxlinks, const Port& port);
+
     // El firmware de la consola no llega al que pide el port.
     bool firmwareCorto(const Port& port);
 
