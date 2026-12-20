@@ -17,6 +17,7 @@
 #include "download.hpp"
 #include "main_frame.hpp"
 #include "pack_list_item.hpp"
+#include "revisar_consola.hpp"
 #include "pack_version.hpp"
 #include "progress_event.hpp"
 #include "oqb_theme.hpp"
@@ -458,6 +459,7 @@ namespace {
                 util::extractArchive(contentType::ams_cfw);
                 if (ProgressEvent::instance().getStatusCode() <= 399) {
                     packVersion::recordInstalled(estado->clave, estado->fecha);
+                    revisarConsola::guardarLista(AMS_FILENAME, estado->clave, estado->fecha);  // antes de borrar el zip
                     estadoPack::anotarInstalado();
                     hekateIdioma::trasInstalarPack();  // el pack trae hekate en inglés
                     btFirmware::alAbrir();  // la limpieza se lleva bootloader/bluetooth

@@ -37,6 +37,7 @@
 #include "progress_event.hpp"
 #include "protection.hpp"
 #include "protection_page.hpp"
+#include "revisar_consola.hpp"
 #include "diagnostics_page.hpp"
 #include "utils.hpp"
 #include "worker_page.hpp"
@@ -744,6 +745,12 @@ ToolsTab::ToolsTab(const std::string& tag, const nlohmann::ordered_json& payload
     quitar(juegos, cheats);
     quitar(consola, protectionCheck);
     std::vector<brls::View*> sdOrden;
+    /* Primero: lo que se usa cuando la consola no anda bien. */
+    {
+        brls::ListItem* revisar = new brls::ListItem("menus/consola/titulo"_i18n, "", "menus/consola/sub"_i18n);
+        revisar->getClickEvent()->subscribe([nxlinks](brls::View*) { revisarConsola::abrir(nxlinks); });
+        sdOrden.push_back(revisar);
+    }
     for (brls::View* v : {static_cast<brls::View*>(cleanUp), static_cast<brls::View*>(cleanMac), static_cast<brls::View*>(homeRotosItem)})
         if (std::find(archivos.begin(), archivos.end(), v) != archivos.end()) sdOrden.push_back(v);
     std::vector<brls::View*> otrosArchivos;

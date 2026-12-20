@@ -22,6 +22,7 @@
 #include "list_download_tab.hpp"
 #include "progress_event.hpp"
 #include "pack_list_item.hpp"
+#include "revisar_consola.hpp"
 #include "pack_version.hpp"
 #include "utils.hpp"
 #include "worker_page.hpp"
@@ -231,6 +232,7 @@ void AmsTab::CreateStagedFrames(const std::string& text, const std::string& url,
                y solo si salio bien, para no dar por instalado algo que fallo. */
             if (ProgressEvent::instance().getStatusCode() <= 399) {
                 packVersion::recordInstalled(packKey, packDate);
+                revisarConsola::guardarLista(AMS_FILENAME, packKey, packDate);  // para «Revisar consola»
                 estadoPack::anotarInstalado();  // para saber despues si quedo en uso
                 /* El pack trae hekate en inglés: se pone en el idioma de la consola. */
                 if (this->type == contentType::ams_cfw && !packKey.empty()) hekateIdioma::trasInstalarPack();

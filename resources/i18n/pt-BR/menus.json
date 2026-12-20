@@ -1186,6 +1186,19 @@
     "aod_espera": "Na fila, depois de {}",
     "aod_despertar": "Qualquer botão liga a tela"
   },
+  "consola": {
+    "titulo": "Verificar console",
+    "sub": "Se o console falhar: repõe os arquivos do pack que faltam ou estão danificados",
+    "revisando": "Verificando os arquivos do pack",
+    "reponiendo": "Repondo {} arquivos",
+    "bien": "{} arquivos do pack foram verificados e estão todos no lugar.\n\nSe o console continuar falhando, o mais provável é que seja outra coisa: veja Início > Estado > Diagnóstico.",
+    "repuestos": "{} de {} arquivos do pack faltavam ou estavam danificados e já foram repostos.\n\nReinicie o console para aplicá-los.",
+    "fallo": "{} arquivos do pack faltam ou estão danificados e não puderam ser baixados. O mais provável é a conexão; tente de novo daqui a pouco.",
+    "malos_sin_red": "{} arquivos do pack faltam ou estão danificados. Para repô-los é preciso internet: conecte-se e verifique de novo.",
+    "sin_red": "Este pack foi instalado com uma versão anterior do app, que não guardava a lista de arquivos. É preciso internet uma vez para verificá-lo: conecte-se e tente de novo.",
+    "sin_url": "Seu pack não foi encontrado na lista de packs. O mais provável é que não esteja mais publicado; instale o atual em Packs e firmwares.",
+    "sin_pack": "Não se sabe qual pack você tem porque ele não foi instalado por este app. Instale-o em Packs e firmwares e depois poderá verificá-lo."
+  },
   "ports": {
       "revisando_comparte": "Verificando o que compartilha com {}",
       "leyendo_lista": "Lendo a lista de arquivos de {}",

@@ -1189,6 +1189,19 @@
         "aod_espera": "En cola, detrás de {}",
         "aod_despertar": "Cualquier botón enciende la pantalla"
     },
+    "consola": {
+        "titulo": "Revisar consola",
+        "sub": "Si la consola falla: repone los archivos del pack que falten o estén dañados",
+        "revisando": "Revisando los archivos del pack",
+        "reponiendo": "Reponiendo {} archivos",
+        "bien": "Se revisaron {} archivos del pack y están todos en su lugar.\n\nSi la consola sigue fallando, lo más probable es que sea otra cosa: mira Inicio > Estado > Diagnóstico.",
+        "repuestos": "Faltaban o estaban dañados {} de {} archivos del pack y ya se repusieron.\n\nReinicia la consola para que se apliquen.",
+        "fallo": "Faltan o están dañados {} archivos del pack y no se pudieron bajar. Lo más probable es que falle la conexión; vuelve a intentarlo en un rato.",
+        "malos_sin_red": "Faltan o están dañados {} archivos del pack. Para reponerlos hace falta internet: conéctate y vuelve a revisar.",
+        "sin_red": "Este pack se instaló con una versión anterior de la app, que no guardaba su lista de archivos. Hace falta internet una sola vez para revisarlo: conéctate y vuelve a intentarlo.",
+        "sin_url": "No se encontró tu pack en la lista de packs. Lo más probable es que ya no esté publicado; instala el actual desde Packs y firmwares.",
+        "sin_pack": "No se sabe qué pack tienes porque no se instaló desde esta app. Instálalo desde Packs y firmwares y después ya se podrá revisar."
+    },
     "ports": {
         "categoria": "Categoría: {}",
         "cat_todas": "Todas",
