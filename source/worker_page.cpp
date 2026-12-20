@@ -69,6 +69,10 @@ static brls::ProgressDisplay* barraSinSpinner()
 {
     void* memoria = ::operator new(sizeof(brls::ProgressDisplay));
     std::memset(memoria, 0, sizeof(brls::ProgressDisplay));
+    /* GCC 16 da por muerta esa memoria antes del constructor y quitaba el
+       memset (-flifetime-dse): `spinner` quedaba con basura y la app se caia
+       al dibujar la barra. Esta barrera obliga a que el memset se haga. */
+    asm volatile("" : : "r"(memoria) : "memory");
     return new (memoria) brls::ProgressDisplay(brls::ProgressDisplayFlags::PERCENTAGE);
 }
 
