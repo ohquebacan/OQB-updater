@@ -45,7 +45,9 @@ namespace openpakOqb {
         constexpr const char SERVIDOR_TXT[] = "/switch/openpak/server.txt";
 
         // package3 de las ramas *-openpak (revisión = commit de Atmosphère).
-        const std::set<uint32_t> REVISIONES = {0xd1f69a31, 0xe6b5c60c, 0x3a4dbe99, 0xfa0c4511};
+        // Con OpenPak (fase 1) y con OpenPak solo en emuMMC (normal, OC, Nexus, Nexus OC).
+        const std::set<uint32_t> REVISIONES = {0xd1f69a31, 0xe6b5c60c, 0x3a4dbe99, 0xfa0c4511,
+                                               0xb69c9057, 0x76aff447, 0x31658c69, 0x4c7c4a21};
 
         // Para esta versión de prueba. El catálogo manda si trae la clave.
         const nlohmann::ordered_json URLS = {
