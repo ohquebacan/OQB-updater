@@ -1533,14 +1533,16 @@
         "hero_move": "One step left: tap Reapply so OpenPak works with the new Atmosphère.",
         "nand_unknown": "Could not tell whether you booted emuMMC or sysMMC.",
         "sysmmc_need_ams": "OpenPak on sysMMC needs the latest Atmosphère with OpenPak. Install it from step 1 and reboot.",
-        "sysmmc_warn": "You are about to turn on OpenPak on sysMMC, your original console.\n\nWhile it is on, sysMMC connects to OpenPak instead of Nintendo, with your real console and account. Only use it if you accept that risk. emuMMC is not touched.",
-        "sysmmc_yes": "Turn on in sysMMC",
+        "sysmmc_warn": "Warning: you are about to turn on OpenPak on sysMMC, your original console.\n\nWhile it is on, sysMMC connects to OpenPak instead of Nintendo, with your real serial and account. Only use it if this console is already banned or you accept that risk. emuMMC is not touched.",
+        "sysmmc_yes": "Yes, turn on in sysMMC",
         "needs_reapply": "Reapply needed",
         "hero_other": "Already on in {}. Here in {} it is off and you stay connected to Nintendo.",
         "btn_activate_here": "Turn on in {}",
         "on_other": "On in {}",
-        "sysmmc_online": "Your sysMMC is online with Nintendo (real PRODINFO). OpenPak can't be turned on there: it would mix your real certificate with a server that isn't Nintendo's.\n\nTo use OpenPak on sysMMC, first set it to «Protected» from the OQB Home in hekate.",
-        "hero_sysmmc_online": "sysMMC is online with Nintendo: OpenPak isn't used here. To use it, set it to «Protected» in hekate.",
-        "hero_sysmmc_online_other": "On in emuMMC. This sysMMC is online with Nintendo, so OpenPak isn't used here."
+        "hero_sysmmc_online": "sysMMC is online with Nintendo. OpenPak is off here.",
+        "hero_sysmmc_online_other": "On in emuMMC. This sysMMC is online with Nintendo and OpenPak is off here.",
+        "sysmmc_online_warn": "Warning: your sysMMC is online with Nintendo, with your real PRODINFO.\n\nIf you turn on OpenPak here:\n• it stops connecting to Nintendo;\n• your real certificate and account are used with OpenPak's servers;\n• if you flip the PRODINFO switch in hekate, its rules are erased.\n\nOnly use it if this console is already banned or you accept that risk.",
+        "sysmmc_continue": "I understand, continue",
+        "sysmmc_confirm": "Last confirmation: turn on OpenPak on sysMMC?\n\nTo undo it, come back here and tap «Turn off»."
     }
 }

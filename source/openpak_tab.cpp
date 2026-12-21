@@ -473,14 +473,19 @@ namespace {
         if (!e.firmwareOk) { util::showDialogBoxInfo(fmt::format("menus/openpak/bad_firmware"_i18n, e.firmware)); return; }
         if (!e.atmosphereSd) { util::showDialogBoxInfo("menus/openpak/need_ams"_i18n); return; }
         // En sysMMC hace falta el Atmosphère por NAND (el de antes lo dejaba solo en emuMMC).
-        if (e.emummc == 0 && e.sysmmcEnLinea) { util::showDialogBoxInfo(t("sysmmc_online")); return; }
         if (e.emummc == 0 && e.nivelLado < 2) { util::showDialogBoxInfo(t("sysmmc_need_ams")); return; }
         auto seguir = []() {
             flujo("menus/openpak/turn_on"_i18n, "menus/openpak/turn_on_explain"_i18n,
                   []() { openpakOqb::activar(); }, "menus/openpak/turned_on"_i18n, true);
         };
-        // En la consola original, primero se avisa qué cambia.
-        if (e.emummc == 0) elegir(t("sysmmc_warn"), t("sysmmc_yes"), seguir, "menus/common/cancel"_i18n, []() {});
+        /* En la consola original, dos avisos con «Cancelar» primero (el que queda
+           elegido): solo lo activa quien de verdad quiere. */
+        if (e.emummc == 0) {
+            const std::string aviso = e.sysmmcEnLinea ? t("sysmmc_online_warn") : t("sysmmc_warn");
+            elegir(aviso, "menus/common/cancel"_i18n, []() {}, t("sysmmc_continue"), [seguir]() {
+                elegir(t("sysmmc_confirm"), "menus/common/cancel"_i18n, []() {}, t("sysmmc_yes"), seguir);
+            });
+        }
         else seguir();
     }
 
@@ -542,8 +547,10 @@ void OpenPakTab::armar()
         hacer = []() { reaplicar(); };
     }
     else if (!e.activo && e.emummc == 0 && e.sysmmcEnLinea) {
-        // En línea oficial: ahí no va OpenPak. Sin botón para activarlo.
+        // En línea oficial: se puede activar igual, con los dos avisos.
         estado = e.activoOtra ? t("hero_sysmmc_online_other") : t("hero_sysmmc_online");
+        accion = i18n::getStr("menus/openpak/btn_activate_here", "sysMMC");
+        hacer = [e]() { activar(e); };
     }
     else if (!e.activo && e.activoOtra) {
         // Activo en la otra NAND: aquí sigue apagado (y conectado a Nintendo).

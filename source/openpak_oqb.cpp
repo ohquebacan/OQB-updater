@@ -454,11 +454,6 @@ namespace openpakOqb {
             return;
         }
         // En sysMMC hace falta nuestro Atmosphère por NAND: el de antes lo dejaba solo en emuMMC.
-        if (nand == 0 && sysmmcEnLinea()) {
-            error = "La sysMMC está en línea oficial. Ponla en «Protegido» desde el Inicio OQB de hekate antes de usar OpenPak ahí";
-            terminar();
-            return;
-        }
         /* Un sysmmc.txt.bak que es el archivo «en línea» de antes: al desactivar
            OpenPak se restauraría y la sysMMC quedaría sin bloqueo. Se aparta. */
         if (nand == 0 && leerTodo(std::string(SYSMMC_HOSTS) + ".bak").rfind(MARCA_EN_LINEA, 0) == 0) {

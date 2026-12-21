@@ -1554,14 +1554,16 @@
         "hero_move": "Falta un paso: toca Reaplicar para que OpenPak funcione con el Atmosphère nuevo.",
         "nand_unknown": "No se pudo saber si arrancaste en emuMMC o sysMMC.",
         "sysmmc_need_ams": "Para usar OpenPak en sysMMC hace falta el Atmosphère con OpenPak más reciente. Instálalo desde el paso 1 y reinicia.",
-        "sysmmc_warn": "Vas a activar OpenPak en sysMMC, tu consola original.\n\nMientras esté activo, la sysMMC se conecta a OpenPak en vez de Nintendo, con tu consola y tu cuenta reales. Úsalo solo si aceptas ese riesgo. La emuMMC no se toca.",
-        "sysmmc_yes": "Activar en sysMMC",
+        "sysmmc_warn": "Atención: vas a activar OpenPak en sysMMC, tu consola original.\n\nMientras esté activo, la sysMMC se conecta a OpenPak en vez de Nintendo, con tu número de serie y tu cuenta reales. Úsalo solo si esta consola ya está baneada o si aceptas ese riesgo. La emuMMC no se toca.",
+        "sysmmc_yes": "Sí, activar en sysMMC",
         "needs_reapply": "Falta Reaplicar",
         "hero_other": "Ya está activo en {}. Aquí, en {}, está apagado y sigues conectado a Nintendo.",
         "btn_activate_here": "Activar en {}",
         "on_other": "Activo en {}",
-        "sysmmc_online": "Tu sysMMC está en línea oficial (con tu PRODINFO real). OpenPak no se puede activar ahí: mezclaría tu certificado real con un servidor que no es de Nintendo.\n\nSi quieres OpenPak en sysMMC, primero ponla en «Protegido» desde el Inicio OQB de hekate.",
-        "hero_sysmmc_online": "sysMMC en línea oficial: aquí no se usa OpenPak. Para usarlo, ponla en «Protegido» desde hekate.",
-        "hero_sysmmc_online_other": "Activo en emuMMC. Esta sysMMC está en línea oficial con Nintendo, así que aquí OpenPak no se usa."
+        "hero_sysmmc_online": "sysMMC en línea oficial con Nintendo. OpenPak está apagado aquí.",
+        "hero_sysmmc_online_other": "Activo en emuMMC. Esta sysMMC está en línea oficial con Nintendo y aquí OpenPak está apagado.",
+        "sysmmc_online_warn": "Atención: tu sysMMC está en línea oficial, con tu PRODINFO real.\n\nSi activas OpenPak aquí:\n• deja de conectarse a Nintendo;\n• tu certificado real y tu cuenta se usan con los servidores de OpenPak;\n• si cambias el interruptor de PRODINFO en hekate, se borran sus reglas.\n\nÚsalo solo si esta consola ya está baneada o si aceptas ese riesgo.",
+        "sysmmc_continue": "Entiendo, seguir",
+        "sysmmc_confirm": "Última confirmación: ¿activar OpenPak en sysMMC?\n\nPara deshacerlo, vuelve aquí y toca «Desactivar»."
     }
 }
