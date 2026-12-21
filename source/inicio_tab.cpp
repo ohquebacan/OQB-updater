@@ -344,8 +344,8 @@ void InicioTab::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
                 case Destino::Nextendo:
                     icono = iconos::Icono::Nextendo;
                     num = this->datos.nextendoFunciona ? "ON" : "OFF";
-                    titulo = "Nextendo";
-                    sub = this->datos.nextendoFunciona ? "menus/inicio/nextendo_on"_i18n : "menus/inicio/nextendo_off"_i18n;
+                    titulo = "OpenPak";
+                    sub = this->datos.nextendoFunciona ? "menus/inicio/openpak_on"_i18n : "menus/inicio/openpak_off"_i18n;
                     break;
                 default: break;
             }

@@ -1,0 +1,282 @@
+#include "openpak_oqb.hpp"
+
+#include <switch.h>
+
+#include <cstdio>
+#include <filesystem>
+#include <set>
+
+#include "constants.hpp"
+#include "download.hpp"
+#include "estado_pack.hpp"
+#include "extract.hpp"
+#include "fs.hpp"
+#include "nexus_tab.hpp"
+#include "progress_event.hpp"
+#include "utils.hpp"
+
+extern "C" {
+#include "ca.h"
+#include "hosts.h"
+#include "installtrust.h"
+#include "netfetch.h"
+#include "news.h"
+#include "nssettings.h"
+bool openpak_oqb_install(char* err, int errlen);
+bool openpak_oqb_remove(char* err, int errlen);
+int openpak_oqb_on_emummc(void);
+#include "system.h"
+}
+
+namespace openpakOqb {
+
+    namespace {
+        constexpr const char PACKAGE3[] = "/atmosphere/package3";
+        constexpr const char FUSEE[] = "/bootloader/payloads/fusee.bin";
+        constexpr const char HOC_KIP[] = "/atmosphere/kips/hoc.kip";
+        constexpr const char RESPALDO[] = "/config/aio-switch-updater/openpak/respaldo/";
+        constexpr const char RESPALDO_REG[] = "/config/aio-switch-updater/openpak/respaldo.json";
+        // La dirección que usa su app si el perfil de red no trae otra.
+        constexpr const char SERVIDOR[] = "145.241.199.19";
+        constexpr const char SERVIDOR_TXT[] = "/switch/openpak/server.txt";
+
+        // package3 de las ramas *-openpak (revisión = commit de Atmosphère).
+        const std::set<uint32_t> REVISIONES = {0xd1f69a31, 0xe6b5c60c, 0x3a4dbe99, 0xfa0c4511};
+
+        // Para esta versión de prueba. El catálogo manda si trae la clave.
+        const nlohmann::ordered_json URLS = {
+            {"normal", "https://github.com/ohquebacan/OQB-HATS-PACK/releases/download/openpak-prueba/OpenPak-OQB-normal.zip"},
+            {"oc", "https://github.com/ohquebacan/OQB-HATS-PACK/releases/download/openpak-prueba/OpenPak-OQB-oc.zip"},
+            {"nexus", "https://github.com/ohquebacan/OQB-HATS-PACK/releases/download/openpak-prueba/OpenPak-OQB-nexus.zip"},
+            {"nexus-oc", "https://github.com/ohquebacan/OQB-HATS-PACK/releases/download/openpak-prueba/OpenPak-OQB-nexus-oc.zip"},
+        };
+
+        const char* const PISADOS[] = {PACKAGE3, FUSEE, HOC_KIP};
+
+        std::string error;
+        std::vector<std::string> notas;
+
+        bool existe(const std::string& p)
+        {
+            std::error_code ec;
+            return std::filesystem::exists(p, ec);
+        }
+
+        std::set<uint32_t> revisiones(const nlohmann::ordered_json& nxlinks)
+        {
+            std::set<uint32_t> r = REVISIONES;
+            const auto op = nxlinks.find("openpak");
+            if (op != nxlinks.end() && op->is_object() && op->contains("revisiones") && (*op)["revisiones"].is_array())
+                for (const auto& v : (*op)["revisiones"])
+                    if (v.is_string()) r.insert(static_cast<uint32_t>(std::strtoul(v.get<std::string>().c_str(), nullptr, 16)));
+            return r;
+        }
+
+        uint32_t revisionEnUso()
+        {
+            u64 hash = 0;
+            if (R_FAILED(splInitialize())) return 0;
+            const Result rc = splGetConfig(static_cast<SplConfigItem>(65003), &hash);  // ExosphereGitCommitHash
+            splExit();
+            return R_SUCCEEDED(rc) ? static_cast<uint32_t>(hash >> 32) : 0;
+        }
+
+        std::string servidor()
+        {
+            const char* delPerfil = openpak_active_policy()->address;
+            std::string ip = delPerfil[0] ? delPerfil : SERVIDOR;
+            if (FILE* f = std::fopen(SERVIDOR_TXT, "rb")) {
+                char linea[64] = {};
+                if (std::fgets(linea, sizeof(linea), f)) {
+                    std::string s(linea);
+                    s.erase(s.find_last_not_of("\r\n") + 1);
+                    if (!s.empty()) ip = s;
+                }
+                std::fclose(f);
+            }
+            return ip;
+        }
+
+        void terminar()
+        {
+            ProgressEvent::instance().setStep(ProgressEvent::instance().getMax());
+        }
+    }  // namespace
+
+    const std::string& ultimoError() { return error; }
+    const std::vector<std::string>& ultimasNotas() { return notas; }
+
+    Estado leer(const nlohmann::ordered_json& nxlinks)
+    {
+        Estado e;
+        const bool nexus = NexusTab::instalado();
+        const bool oc = existe(HOC_KIP);
+        e.variante = nexus ? (oc ? "nexus-oc" : "nexus") : (oc ? "oc" : "normal");
+        const std::set<uint32_t> revs = revisiones(nxlinks);
+        const uint32_t sd = estadoPack::revisionPackage3(PACKAGE3);
+        e.atmosphereSd = sd != 0 && revs.count(sd);
+        e.atmosphereEnUso = e.atmosphereSd && revisionEnUso() == sd;
+        e.respaldo = existe(RESPALDO_REG);
+        e.activo = openpak_enabled();
+        e.emummc = openpak_oqb_on_emummc();
+        char ver[0x40] = "";
+        e.firmwareOk = openpak_firmware_supported(ver, sizeof(ver));
+        SetSysFirmwareVersion fw;
+        if (R_SUCCEEDED(setsysGetFirmwareVersion(&fw))) e.firmware = fw.display_version;
+        return e;
+    }
+
+    std::string urlAtmosphere(const nlohmann::ordered_json& nxlinks, const std::string& variante)
+    {
+        const auto op = nxlinks.find("openpak");
+        if (op != nxlinks.end() && op->is_object() && op->contains("atmosphere") && (*op)["atmosphere"].is_object()) {
+            const auto& a = (*op)["atmosphere"];
+            return a.contains(variante) && a[variante].is_string() ? a[variante].get<std::string>() : "";
+        }
+        return URLS.contains(variante) ? URLS[variante].get<std::string>() : "";
+    }
+
+    void instalarAtmosphere(const std::string& url)
+    {
+        error.clear();
+        notas.clear();
+        // Respaldo de lo que el zip pisa, solo la primera vez: un respaldo de
+        // un Atmosphère con OpenPak no serviría para volver atrás.
+        if (!existe(RESPALDO_REG)) {
+            fs::removeDir(RESPALDO);
+            nlohmann::ordered_json reg = nlohmann::ordered_json::object();
+            for (const char* p : PISADOS) {
+                const bool hay = existe(p);
+                reg[p] = hay;
+                if (hay) {
+                    const std::string copia = std::string(RESPALDO) + (p + 1);
+                    fs::createTree(copia.substr(0, copia.find_last_of('/') + 1));
+                    if (!fs::copyFile(p, copia)) {
+                        error = "No se pudo respaldar " + std::string(p);
+                        terminar();
+                        return;
+                    }
+                }
+            }
+            fs::writeJsonToFile(reg, RESPALDO_REG);
+        }
+        long status = 0;
+        // Sin enlace: el zip ya está en CUSTOM_FILENAME (copiado de la SD para probar).
+        if (!url.empty()) util::downloadArchive(url, contentType::custom, status);
+        if (!util::isArchive(CUSTOM_FILENAME) || !extract::zipIntegro(CUSTOM_FILENAME, true)) {
+            error = "La descarga no llegó completa (código " + std::to_string(status) + ")";
+            std::filesystem::remove(CUSTOM_FILENAME);
+            terminar();
+            return;
+        }
+        extract::extract(CUSTOM_FILENAME, ROOT_PATH, false);
+        std::filesystem::remove(CUSTOM_FILENAME);
+        estadoPack::anotarInstalado();
+        terminar();
+    }
+
+    void quitarAtmosphere()
+    {
+        error.clear();
+        notas.clear();
+        const nlohmann::ordered_json reg = fs::parseJsonFile(RESPALDO_REG);
+        if (!reg.is_object()) {
+            error = "No hay respaldo: reinstala el pack desde Packs y firmwares";
+            terminar();
+            return;
+        }
+        for (const char* p : PISADOS) {
+            const std::string copia = std::string(RESPALDO) + (p + 1);
+            if (existe(copia)) {
+                // En la Switch, rename/copia encima de un archivo existente falla.
+                std::filesystem::remove(p);
+                if (!fs::copyFile(copia, p)) {
+                    error = "No se pudo restaurar " + std::string(p);
+                    terminar();
+                    return;
+                }
+            }
+            else if (!reg.value(p, true))
+                std::filesystem::remove(p);
+        }
+        fs::removeDir(RESPALDO);
+        std::filesystem::remove(RESPALDO_REG);
+        estadoPack::anotarInstalado();
+        terminar();
+    }
+
+    void activar()
+    {
+        error.clear();
+        notas.clear();
+        char err[192] = "", nota[192] = "";
+        if (openpak_oqb_on_emummc() != 1) {
+            error = "OpenPak se activa solo en emuMMC";
+            terminar();
+            return;
+        }
+        char ver[0x40] = "";
+        if (!openpak_firmware_supported(ver, sizeof(ver))) {
+            error = "Firmware no compatible con OpenPak";
+            terminar();
+            return;
+        }
+        // Las reglas de red vigentes de openpak.org (si no hay internet, las guardadas).
+        openpak_network_refresh(nota, sizeof(nota));
+        if (nota[0]) notas.push_back(nota);
+        const std::string ip = servidor();
+
+        if (!openpak_oqb_install(err, sizeof(err))) {
+            error = err;
+            terminar();
+            return;
+        }
+        const int bundles = openpak_ca_install(err, sizeof(err));
+        const int parches = openpak_patches_install();
+        {
+            char e2[128] = "";
+            openpak_news_reset_once(e2, sizeof(e2));
+        }
+        openpak_news_subscribe();
+        {
+            char e2[128] = "";
+            openpak_nssettings_ensure(e2, sizeof(e2));
+        }
+        if (bundles <= 0 || parches <= 0) {
+            error = "No se pudo terminar la instalación de certificados y parches";
+            terminar();
+            return;
+        }
+        if (!openpak_enable(ip.c_str(), err, sizeof(err))) {
+            error = err;
+            terminar();
+            return;
+        }
+        nota[0] = '\0';
+        if (!openpak_fetchd_install(nota, sizeof(nota)) && nota[0]) notas.push_back(nota);
+        terminar();
+    }
+
+    void desactivar()
+    {
+        error.clear();
+        notas.clear();
+        char err[192] = "", nota[192] = "";
+        if (!openpak_oqb_remove(err, sizeof(err))) {
+            error = err;
+            terminar();
+            return;
+        }
+        openpak_ca_remove(err, sizeof(err));
+        openpak_patches_remove();
+        openpak_news_unsubscribe();
+        err[0] = '\0';
+        if (!openpak_disable(err, sizeof(err))) {
+            error = err;
+            terminar();
+            return;
+        }
+        if (!openpak_fetchd_remove(nota, sizeof(nota)) && nota[0]) notas.push_back(nota);
+        terminar();
+    }
+}  // namespace openpakOqb

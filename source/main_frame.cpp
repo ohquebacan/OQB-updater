@@ -42,7 +42,7 @@
 #include "extract.hpp"
 #include "language_tab.hpp"
 #include "list_download_tab.hpp"
-#include "nextendo_tab.hpp"
+#include "openpak_tab.hpp"
 #include "ports_page.hpp"
 #include "nexus_tab.hpp"
 #include "protection.hpp"
@@ -313,8 +313,8 @@ MainFrame::MainFrame() : TabFrame()
        Inicio, Firmwares dentro de Packs e Idioma en Herramientas. */
     const bool conBacan = !util::getBoolValue(hideStatus, "apps") && BacanShopTab::available(nxlinks);
     const bool conTrucos = !util::getBoolValue(hideStatus, "cheats");
-    const bool conNextendo = !util::getBoolValue(hideStatus, "apps") && NextendoTab::available(nxlinks);
-    const bool nextendoActivo = protection::failedOnlyByNextendo(checks);
+    /* La sección de Nextendo (cerró) la reemplaza OpenPak; las variables conservan el nombre. */
+    const bool conNextendo = !util::getBoolValue(hideStatus, "apps");
 
     // Lo que muestra Inicio: todo de lo que ya se calculo, sin red ni SD aparte.
     InicioTab::Datos datos;
@@ -467,7 +467,7 @@ MainFrame::MainFrame() : TabFrame()
             }
         }
         datos.hayNextendo = conNextendo;
-        datos.nextendoFunciona = conNextendo && NextendoTab::working(nxlinks, nextendoActivo);
+        datos.nextendoFunciona = conNextendo && OpenPakTab::working(nxlinks);
         /* Nextendo activo solo en la otra NAND: lo que «falla» es de aquella, esta
            sigue bloqueando. No se cuenta como «por revisar»; la linea lo dice. */
         const bool otraNand = protection::nextendoOnlyOtherNand(checks);
@@ -677,15 +677,15 @@ MainFrame::MainFrame() : TabFrame()
             this->bacanItem = this->bacanSidebar;
     }
 
-    /* Nextendo: solo con la consola en modo Nextendo, que es cuando sirve. */
+    /* OpenPak: juego en línea (reemplaza a Nextendo, que cerró). */
     if (conNextendo) {
         PaginaOqb::Opciones op;
         op.forma = PaginaOqb::Forma::Secciones;
-        this->addTab("Nextendo", vistaNextendo = new PaginaOqb("NEXTENDO", "menus/inicio/sub_nextendo"_i18n, new NextendoTab(nxlinks, nextendoActivo), op));
+        this->addTab("OpenPak", vistaNextendo = new PaginaOqb("OPENPAK", "menus/inicio/sub_openpak"_i18n, new OpenPakTab(nxlinks), op));
         this->itemNextendo = entrada(iconos::Icono::Nextendo);
-        arranque::marca("ventana: pestaña nextendo");
+        arranque::marca("ventana: pestaña openpak");
         this->nextendoFunciona = datos.nextendoFunciona;
-        if (!NextendoTab::seen() || this->nextendoFunciona)
+        if (!OpenPakTab::seen() || this->nextendoFunciona)
             this->nextendoItem = this->itemNextendo;
     }
     /* Nexus Bacán: juegos en un disco USB. Solo si el catalogo la trae. */
@@ -902,7 +902,7 @@ void MainFrame::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
        lento. Otro color y otro ritmo que el aviso verde de las apps, para que
        se lea como una invitacion y no como algo pendiente. */
     /* Encendido y quieto cuando Nextendo esta funcionando: se ve que esta activo. */
-    if (this->nextendoItem && (!NextendoTab::seen() || this->nextendoFunciona)) {
+    if (this->nextendoItem && (!OpenPakTab::seen() || this->nextendoFunciona)) {
         static const auto inicioN = std::chrono::steady_clock::now();
         const float t = std::chrono::duration<float>(std::chrono::steady_clock::now() - inicioN).count();
         const float respiro = this->nextendoFunciona ? 1.0f : 0.5f + 0.5f * std::sin(t * 1.4f);
