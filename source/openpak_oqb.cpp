@@ -11,6 +11,7 @@
 #include <fstream>
 #include <set>
 
+#include "actividad.hpp"
 #include "constants.hpp"
 #include "download.hpp"
 #include "estado_pack.hpp"
@@ -114,6 +115,25 @@ namespace openpakOqb {
         {
             ProgressEvent::instance().setStep(ProgressEvent::instance().getMax());
         }
+
+        /* Un paso de la ventana de trabajo: la barra avanza y la línea entra en
+           la cascada. La pausa corta deja leer cada paso (sin ella, todo pasa en
+           menos de un segundo y solo se ve el último). */
+        void avance(int paso, const char* clave, const std::string& valor = "")
+        {
+            ProgressEvent::instance().setStep(paso);
+            actividad::paso(actividad::texto(clave, valor));
+            svcSleepThread(350'000'000ULL);
+        }
+        void detalle(const char* clave, const std::string& valor = "")
+        {
+            actividad::paso(actividad::texto(clave, valor));
+        }
+        void detalle(const char* clave, const std::string& valor, const std::string& otro)
+        {
+            actividad::paso(actividad::texto(clave, valor, otro));
+        }
+        const char* nombreNand() { return oqb_lado_emummc ? "emuMMC" : "sysMMC"; }
     }  // namespace
 
     namespace {
@@ -395,7 +415,10 @@ namespace openpakOqb {
     {
         error.clear();
         notas.clear();
+        actividad::limpiar();
+        ProgressEvent::instance().setTotalSteps(9);
         char err[192] = "", nota[192] = "";
+        avance(0, "op_revisando");
         const int nand = openpak_oqb_on_emummc();
         if (nand < 0) {
             error = "No se pudo saber si arrancaste en emuMMC o sysMMC";
@@ -414,21 +437,34 @@ namespace openpakOqb {
             terminar();
             return;
         }
+        porLado();
+        detalle("op_nand_fw", nombreNand(), ver);
         // Con nuestro Atmosphère nuevo, lo de antes (para las dos NAND) se quita y se pone solo en emuMMC.
-        if (porLado() && instaladoParaAmbas()) quitarParaAmbas();
+        if (oqb_por_lado && instaladoParaAmbas()) {
+            avance(1, "op_moviendo", nombreNand());
+            quitarParaAmbas();
+        }
         if (oqb_por_lado) borrarCarpetasVacias();
         // Las reglas de red vigentes de openpak.org (si no hay internet, las guardadas).
+        avance(2, "op_reglas");
         openpak_network_refresh(nota, sizeof(nota));
         if (nota[0]) notas.push_back(nota);
         const std::string ip = servidor();
+        detalle("op_servidor", ip);
 
+        avance(3, "op_certificado");
         if (!openpak_oqb_install(err, sizeof(err))) {
             error = err;
             terminar();
             return;
         }
+        avance(4, "op_confianza");
         const int bundles = openpak_ca_install(err, sizeof(err));
+        if (bundles > 0) detalle("op_confianza_ok", std::to_string(bundles));
+        avance(5, "op_parches");
         const int parches = openpak_patches_install();
+        if (parches > 0) detalle("op_parches_ok", std::to_string(parches));
+        avance(6, "op_noticias");
         {
             char e2[128] = "";
             openpak_news_reset_once(e2, sizeof(e2));
@@ -443,6 +479,7 @@ namespace openpakOqb {
             terminar();
             return;
         }
+        avance(7, "op_redirigiendo", oqb_lado_emummc ? "emummc.txt" : "sysmmc.txt");
         if (!openpak_enable(ip.c_str(), err, sizeof(err))) {
             error = err;
             terminar();
@@ -462,7 +499,11 @@ namespace openpakOqb {
         /* fetchd solo refresca las reglas de emummc.txt y default.txt: en sysMMC
            no serviría (las reglas van en sysmmc.txt) y ocuparía memoria. */
         nota[0] = '\0';
-        if (oqb_lado_emummc && !openpak_fetchd_install(nota, sizeof(nota)) && nota[0]) notas.push_back(nota);
+        if (oqb_lado_emummc) {
+            avance(8, "op_fetchd");
+            if (!openpak_fetchd_install(nota, sizeof(nota)) && nota[0]) notas.push_back(nota);
+        }
+        avance(9, "op_listo", nombreNand());
         terminar();
     }
 
@@ -470,18 +511,26 @@ namespace openpakOqb {
     {
         error.clear();
         notas.clear();
+        actividad::limpiar();
+        ProgressEvent::instance().setTotalSteps(6);
         char err[192] = "", nota[192] = "";
-        if (porLado() && instaladoParaAmbas()) quitarParaAmbas();
+        avance(0, "op_revisando");
+        porLado();
+        if (oqb_por_lado && instaladoParaAmbas()) quitarParaAmbas();
         if (oqb_por_lado) borrarCarpetasVacias();
+        avance(1, "op_q_certificado");
         if (!openpak_oqb_remove(err, sizeof(err))) {
             error = err;
             terminar();
             return;
         }
+        avance(2, "op_q_confianza");
         openpak_ca_remove(err, sizeof(err));
+        avance(3, "op_q_parches");
         openpak_patches_remove();
         openpak_news_unsubscribe();
         err[0] = '\0';
+        avance(4, "op_q_reglas", oqb_lado_emummc ? "emummc.txt" : "sysmmc.txt");
         if (!openpak_disable(err, sizeof(err))) {
             error = err;
             terminar();
@@ -493,7 +542,11 @@ namespace openpakOqb {
             std::filesystem::remove(marcaLado(), ec);
         }
         // fetchd es de emuMMC (en sysMMC no se instala).
-        if (oqb_lado_emummc && !openpak_fetchd_remove(nota, sizeof(nota)) && nota[0]) notas.push_back(nota);
+        if (oqb_lado_emummc) {
+            avance(5, "op_q_fetchd");
+            if (!openpak_fetchd_remove(nota, sizeof(nota)) && nota[0]) notas.push_back(nota);
+        }
+        avance(6, "op_q_listo", nombreNand());
         terminar();
     }
 }  // namespace openpakOqb
