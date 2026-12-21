@@ -578,10 +578,13 @@ void OpenPakTab::armar()
     }
     {
         PackListItem* item = new PackListItem(t("step_net"), "", t("step_net_sub"));
-        if (e.activo) item->setPositiveValue("menus/openpak/on"_i18n);
+        if (e.activo && e.porMover) item->setWarningValue(t("needs_reapply"));
+        else if (e.activo) item->setPositiveValue("menus/openpak/on"_i18n);
         else item->setWarningValue(t("pending"));
         item->getClickEvent()->subscribe([e](brls::View*) {
-            if (e.activo)
+            if (e.activo && e.porMover)
+                reaplicar();
+            else if (e.activo)
                 elegir(t("active_ask"), t("reapply"), []() { reaplicar(); }, t("turn_off"), []() { desactivar(); });
             else
                 activar(e);

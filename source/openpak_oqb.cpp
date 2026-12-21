@@ -159,10 +159,30 @@ namespace openpakOqb {
 
     namespace {
         // Piezas de una instalación de antes, que sirven a emuMMC y a sysMMC.
+        // Una carpeta con algo adentro (las de parches quedan vacías al quitarlos).
+        bool conArchivos(const std::string& dir)
+        {
+            std::error_code ec;
+            return std::filesystem::is_directory(dir, ec) && !std::filesystem::is_empty(dir, ec);
+        }
+
         bool instaladoParaAmbas()
         {
-            return existe("/atmosphere/contents/01FE000000000F00") || existe("/atmosphere/exefs_patches/openpak_bcat_key") ||
-                   existe("/atmosphere/exefs_patches/openpak_news_no_dauth") || (defaultConOpenPak() && existe(std::string(DEFAULT_HOSTS) + ".bak"));
+            return existe("/atmosphere/contents/01FE000000000F00") || conArchivos("/atmosphere/exefs_patches/openpak_bcat_key") ||
+                   conArchivos("/atmosphere/exefs_patches/openpak_news_no_dauth") || (defaultConOpenPak() && existe(std::string(DEFAULT_HOSTS) + ".bak"));
+        }
+
+        // Las carpetas de parches de OpenPak que quedaron vacías en exefs_patches/ (solo si están vacías).
+        void borrarCarpetasVacias()
+        {
+            std::error_code ec;
+            std::vector<std::filesystem::path> vacias;
+            for (const auto& d : std::filesystem::directory_iterator("/atmosphere/exefs_patches", ec)) {
+                const std::string n = d.path().filename().string();
+                if ((n == "disable_ca_verification" || n.rfind("openpak_", 0) == 0) && d.is_directory(ec) && std::filesystem::is_empty(d.path(), ec))
+                    vacias.push_back(d.path());
+            }
+            for (const auto& v : vacias) std::filesystem::remove(v, ec);
         }
 
         // Quita esas piezas con su propio código (las reglas de red no se tocan).
@@ -177,6 +197,7 @@ namespace openpakOqb {
             openpak_patches_remove();
             openpak_fetchd_remove(nota, sizeof(nota));
             restaurarDefault();
+            borrarCarpetasVacias();
             oqb_por_lado = antes;
             oqb_set_lado(lado);
         }
@@ -208,6 +229,8 @@ namespace openpakOqb {
         e.atmosphereEnUso = sdOk && !hayAio && (existe(EXOSPHERE_SD) || revisionEnUso() == sd);
         e.respaldo = existe(RESPALDO_REG);
         e.activo = openpak_enabled();
+        // Con el Atmosphère por NAND, sin la marca de esta NAND OpenPak no actúa: falta Reaplicar.
+        if (e.activo && e.nivelLado >= 2 && openpak_oqb_on_emummc() >= 0 && !existe(marcaLado())) e.porMover = true;
         e.emummc = openpak_oqb_on_emummc();
         char ver[0x40] = "";
         e.firmwareOk = openpak_firmware_supported(ver, sizeof(ver));

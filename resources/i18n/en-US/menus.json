@@ -1510,10 +1510,11 @@
         "credits_sub": "openpak.org · AGPL-3.0 license",
         "step_account_linked": "Linked: {}",
         "account_steps": "1. Scan the QR and create your free account at openpak.org.\n2. In Settings › Users, link your user to that account.\n3. Update your games before playing online.",
-        "hero_move": "OpenPak can now stay in emuMMC only. Tap Reapply to leave sysMMC clean.",
+        "hero_move": "One step left: tap Reapply so OpenPak works with the new Atmosphère.",
         "nand_unknown": "Could not tell whether you booted emuMMC or sysMMC.",
         "sysmmc_need_ams": "OpenPak on sysMMC needs the latest Atmosphère with OpenPak. Install it from step 1 and reboot.",
         "sysmmc_warn": "You are about to turn on OpenPak on sysMMC, your original console.\n\nWhile it is on, sysMMC connects to OpenPak instead of Nintendo, with your real console and account. Only use it if you accept that risk. emuMMC is not touched.",
-        "sysmmc_yes": "Turn on in sysMMC"
+        "sysmmc_yes": "Turn on in sysMMC",
+        "needs_reapply": "Reapply needed"
     }
 }
