@@ -33,6 +33,7 @@ namespace openpakOqb {
         bool reiniciarRed = false;   // se activó o desactivó en esta sesión
         bool porLado = false;        // nuestro Atmosphère usa sus piezas por NAND
         int nivelLado = 0;           // 0 sin soporte, 1 solo emuMMC, 2 por NAND
+        bool sysmmcEnLinea = false;  // sysMMC en línea oficial (hekate): ahí no se activa OpenPak
         bool activoOtra = false;     // activo en la otra NAND (su marca está en la SD)
         bool porMover = false;       // activo, pero sus piezas siguen donde sirven a las dos NAND
     };

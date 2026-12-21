@@ -8,6 +8,8 @@
 #include <unistd.h>
 
 #include <filesystem>
+#include <sstream>
+#include <algorithm>
 #include <fstream>
 #include <set>
 
@@ -168,6 +170,30 @@ namespace openpakOqb {
         }
     }  // namespace
 
+    namespace {
+        std::string leerTodo(const std::string& ruta)
+        {
+            std::ifstream f(ruta, std::ios::binary);
+            return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+        }
+        constexpr const char MARCA_EN_LINEA[] = "# OQB: sysNAND en linea";
+    }  // namespace
+
+    /* La sysNAND en línea oficial (interruptor de PRODINFO de hekate): su
+       sysmmc.txt con la marca, o el PRODINFO real en exosphere.ini. Con
+       cualquiera de las dos, OpenPak no se activa en sysMMC: mezclaría el
+       certificado real con un servidor que no es de Nintendo. */
+    bool sysmmcEnLinea()
+    {
+        if (leerTodo("/atmosphere/hosts/sysmmc.txt").rfind(MARCA_EN_LINEA, 0) == 0) return true;
+        std::istringstream ini(leerTodo("/exosphere.ini"));
+        for (std::string l; std::getline(ini, l);) {
+            l.erase(std::remove_if(l.begin(), l.end(), [](char c) { return c == ' ' || c == '\t' || c == '\r'; }), l.end());
+            if (l == "blank_prodinfo_sysmmc=0") return true;
+        }
+        return false;
+    }
+
     /* Prepara el código de OpenPak para la NAND en que se arrancó: con nuestro
        Atmosphère, sus títulos y parches van a contents_<lado>/ y
        exefs_patches_<lado>/, y sus reglas a emummc.txt o sysmmc.txt (ver
@@ -256,6 +282,7 @@ namespace openpakOqb {
         e.atmosphereEnUso = sdOk && !hayAio && (existe(EXOSPHERE_SD) || revisionEnUso() == sd);
         e.respaldo = existe(RESPALDO_REG);
         e.activo = openpak_enabled();
+        e.sysmmcEnLinea = sysmmcEnLinea();
         e.activoOtra = existe(std::string("/atmosphere/config/openpak/") + (oqb_lado_emummc ? "activo_sysmmc" : "activo_emummc"));
         // Con el Atmosphère por NAND, sin la marca de esta NAND OpenPak no actúa: falta Reaplicar.
         if (e.activo && e.nivelLado >= 2 && openpak_oqb_on_emummc() >= 0 && !existe(marcaLado())) e.porMover = true;
@@ -427,6 +454,18 @@ namespace openpakOqb {
             return;
         }
         // En sysMMC hace falta nuestro Atmosphère por NAND: el de antes lo dejaba solo en emuMMC.
+        if (nand == 0 && sysmmcEnLinea()) {
+            error = "La sysMMC está en línea oficial. Ponla en «Protegido» desde el Inicio OQB de hekate antes de usar OpenPak ahí";
+            terminar();
+            return;
+        }
+        /* Un sysmmc.txt.bak que es el archivo «en línea» de antes: al desactivar
+           OpenPak se restauraría y la sysMMC quedaría sin bloqueo. Se aparta. */
+        if (nand == 0 && leerTodo(std::string(SYSMMC_HOSTS) + ".bak").rfind(MARCA_EN_LINEA, 0) == 0) {
+            std::error_code ec;
+            std::filesystem::remove(std::string(SYSMMC_HOSTS) + ".bak-enlinea", ec);
+            std::filesystem::rename(std::string(SYSMMC_HOSTS) + ".bak", std::string(SYSMMC_HOSTS) + ".bak-enlinea", ec);
+        }
         if (nand == 0 && nivelLado() < 2) {
             error = "Para usar OpenPak en sysMMC, instala primero el Atmosphère con OpenPak más reciente (paso 1)";
             terminar();

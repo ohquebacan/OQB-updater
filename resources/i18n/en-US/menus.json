@@ -1538,6 +1538,9 @@
         "needs_reapply": "Reapply needed",
         "hero_other": "Already on in {}. Here in {} it is off and you stay connected to Nintendo.",
         "btn_activate_here": "Turn on in {}",
-        "on_other": "On in {}"
+        "on_other": "On in {}",
+        "sysmmc_online": "Your sysMMC is online with Nintendo (real PRODINFO). OpenPak can't be turned on there: it would mix your real certificate with a server that isn't Nintendo's.\n\nTo use OpenPak on sysMMC, first set it to «Protected» from the OQB Home in hekate.",
+        "hero_sysmmc_online": "sysMMC is online with Nintendo: OpenPak isn't used here. To use it, set it to «Protected» in hekate.",
+        "hero_sysmmc_online_other": "On in emuMMC. This sysMMC is online with Nintendo, so OpenPak isn't used here."
     }
 }

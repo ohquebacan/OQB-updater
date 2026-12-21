@@ -473,6 +473,7 @@ namespace {
         if (!e.firmwareOk) { util::showDialogBoxInfo(fmt::format("menus/openpak/bad_firmware"_i18n, e.firmware)); return; }
         if (!e.atmosphereSd) { util::showDialogBoxInfo("menus/openpak/need_ams"_i18n); return; }
         // En sysMMC hace falta el Atmosphère por NAND (el de antes lo dejaba solo en emuMMC).
+        if (e.emummc == 0 && e.sysmmcEnLinea) { util::showDialogBoxInfo(t("sysmmc_online")); return; }
         if (e.emummc == 0 && e.nivelLado < 2) { util::showDialogBoxInfo(t("sysmmc_need_ams")); return; }
         auto seguir = []() {
             flujo("menus/openpak/turn_on"_i18n, "menus/openpak/turn_on_explain"_i18n,
@@ -540,6 +541,10 @@ void OpenPakTab::armar()
         accion = t("reapply");
         hacer = []() { reaplicar(); };
     }
+    else if (!e.activo && e.emummc == 0 && e.sysmmcEnLinea) {
+        // En línea oficial: ahí no va OpenPak. Sin botón para activarlo.
+        estado = e.activoOtra ? t("hero_sysmmc_online_other") : t("hero_sysmmc_online");
+    }
     else if (!e.activo && e.activoOtra) {
         // Activo en la otra NAND: aquí sigue apagado (y conectado a Nintendo).
         estado = i18n::getStr("menus/openpak/hero_other", otraNand(e), aquiNand(e));
@@ -558,7 +563,7 @@ void OpenPakTab::armar()
     }
     std::vector<std::string> chips = {nombreVariante(variante), e.emummc == 1 ? "emuMMC" : e.emummc == 0 ? "sysMMC" : "?",
                                       "FW " + (e.firmware.empty() ? std::string("?") : e.firmware)};
-    this->addView(new Tarjeta(estado, conectado || (!e.activo && e.activoOtra), chips));
+    this->addView(new Tarjeta(estado, conectado || (!e.activo && (e.activoOtra || (e.emummc == 0 && e.sysmmcEnLinea))), chips));
     if (hacer) {
         PackListItem* boton = new PackListItem(accion);
         boton->setPositiveValue(accion);  // relleno con el acento

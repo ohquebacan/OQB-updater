@@ -1559,6 +1559,9 @@
         "needs_reapply": "Falta Reaplicar",
         "hero_other": "Ya está activo en {}. Aquí, en {}, está apagado y sigues conectado a Nintendo.",
         "btn_activate_here": "Activar en {}",
-        "on_other": "Activo en {}"
+        "on_other": "Activo en {}",
+        "sysmmc_online": "Tu sysMMC está en línea oficial (con tu PRODINFO real). OpenPak no se puede activar ahí: mezclaría tu certificado real con un servidor que no es de Nintendo.\n\nSi quieres OpenPak en sysMMC, primero ponla en «Protegido» desde el Inicio OQB de hekate.",
+        "hero_sysmmc_online": "sysMMC en línea oficial: aquí no se usa OpenPak. Para usarlo, ponla en «Protegido» desde hekate.",
+        "hero_sysmmc_online_other": "Activo en emuMMC. Esta sysMMC está en línea oficial con Nintendo, así que aquí OpenPak no se usa."
     }
 }
