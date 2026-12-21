@@ -160,6 +160,7 @@ const char *openpak_root = "";
 
 #ifdef OQB_UPDATER
 int oqb_por_lado = 0;
+int oqb_lado_emummc = 1;
 
 const char *oqb_lado(const char *p) {
     static const char *const contents[] = {
@@ -175,7 +176,7 @@ const char *oqb_lado(const char *p) {
     for (size_t i = 0; i < sizeof(contents) / sizeof(contents[0]); i++) {
         size_t n = strlen(contents[i]);
         if (strncasecmp(p, contents[i], n) == 0 && (p[n] == '\0' || p[n] == '/')) {
-            side = "/atmosphere/contents_emummc";
+            side = oqb_lado_emummc ? "/atmosphere/contents_emummc" : "/atmosphere/contents_sysmmc";
             rest = p + strlen("/atmosphere/contents");
             break;
         }
@@ -185,8 +186,18 @@ const char *oqb_lado(const char *p) {
         const size_t n = sizeof(patches) - 1;
         if (strncmp(p, patches, n) == 0 &&
             (strncmp(p + n, "openpak", 7) == 0 || strncmp(p + n, "disable_ca_verification", 23) == 0)) {
-            side = "/atmosphere/exefs_patches_emummc";
+            side = oqb_lado_emummc ? "/atmosphere/exefs_patches_emummc" : "/atmosphere/exefs_patches_sysmmc";
             rest = p + n - 1;
+        }
+    }
+    if (!side && !oqb_lado_emummc) {
+        /* El estado del certificado (respaldo y marcas) por NAND: el de emuMMC
+           sigue en system/, como antes; el de sysMMC, en system_sysmmc/. */
+        static const char state[] = "/switch/openpak/system";
+        const size_t n = sizeof(state) - 1;
+        if (strncmp(p, state, n) == 0 && (p[n] == '\0' || p[n] == '/')) {
+            side = "/switch/openpak/system_sysmmc";
+            rest = p + n;
         }
     }
     if (!side) return p;
@@ -197,11 +208,23 @@ const char *oqb_lado(const char *p) {
 }
 #endif
 
+#ifdef OQB_UPDATER
+/* OQB: OpenPak por NAND. Las reglas van solo al archivo de la NAND en que se
+   activa: emummc.txt o sysmmc.txt. default.txt no se toca. */
+static const char *hosts_files[] = {"/atmosphere/hosts/emummc.txt"};
+static const int hosts_files_count = 1;
+
+void oqb_set_lado(int emummc) {
+    oqb_lado_emummc = emummc ? 1 : 0;
+    hosts_files[0] = emummc ? "/atmosphere/hosts/emummc.txt" : "/atmosphere/hosts/sysmmc.txt";
+}
+#else
 static const char *const hosts_files[] = {
     "/atmosphere/hosts/default.txt",
     "/atmosphere/hosts/emummc.txt",
 };
 static const int hosts_files_count = (int)(sizeof(hosts_files) / sizeof(hosts_files[0]));
+#endif
 // The largest hosts file dns_mitm will load; one byte more and ams_mitm aborts at boot.
 #define HOSTS_FILE_MAX 0x8000
 
@@ -346,9 +369,11 @@ static bool ci_suffix(const char *s, const char *suf) {
 // OpenPak is active so dns_mitm loads our clean emummc.txt / default.txt instead.
 static bool is_extra_hosts_name(const char *name, bool backup) {
 #ifdef OQB_UPDATER
-    /* OQB: OpenPak solo en emuMMC. sysmmc.txt se deja donde está, así la
-       sysNAND sigue con su propia lista (la del interruptor de hekate). */
-    if (!backup && ci_eq(name, "sysmmc.txt")) return false;
+    /* OQB: OpenPak por NAND. En sysMMC no hay nada que le gane a sysmmc.txt,
+       así que no se aparta nada. En emuMMC solo los emummc_<id>.txt (le ganan
+       a emummc.txt); sysmmc.txt es de la otra NAND y no se toca. */
+    if (!oqb_lado_emummc) return false;
+    if (ci_eq(name, "sysmmc.txt") || ci_eq(name, "sysmmc.txt.bak")) return false;
 #endif
     const char *sys = backup ? "sysmmc.txt.bak" : "sysmmc.txt";
     const char *suf = backup ? ".txt.bak" : ".txt";

@@ -462,13 +462,22 @@ namespace {
               "menus/openpak/ams_done"_i18n, true);
     }
 
+    void elegir(const std::string& pregunta, const std::string& a, std::function<void()> fa, const std::string& b, std::function<void()> fb);
+
     void activar(const openpakOqb::Estado& e)
     {
-        if (e.emummc != 1) { util::showDialogBoxInfo("menus/openpak/only_emummc"_i18n); return; }
+        if (e.emummc < 0) { util::showDialogBoxInfo(t("nand_unknown")); return; }
         if (!e.firmwareOk) { util::showDialogBoxInfo(fmt::format("menus/openpak/bad_firmware"_i18n, e.firmware)); return; }
         if (!e.atmosphereSd) { util::showDialogBoxInfo("menus/openpak/need_ams"_i18n); return; }
-        flujo("menus/openpak/turn_on"_i18n, "menus/openpak/turn_on_explain"_i18n,
-              []() { openpakOqb::activar(); }, "menus/openpak/turned_on"_i18n, true);
+        // En sysMMC hace falta el Atmosphère por NAND (el de antes lo dejaba solo en emuMMC).
+        if (e.emummc == 0 && e.nivelLado < 2) { util::showDialogBoxInfo(t("sysmmc_need_ams")); return; }
+        auto seguir = []() {
+            flujo("menus/openpak/turn_on"_i18n, "menus/openpak/turn_on_explain"_i18n,
+                  []() { openpakOqb::activar(); }, "menus/openpak/turned_on"_i18n, true);
+        };
+        // En la consola original, primero se avisa qué cambia.
+        if (e.emummc == 0) elegir(t("sysmmc_warn"), t("sysmmc_yes"), seguir, "menus/common/cancel"_i18n, []() {});
+        else seguir();
     }
 
     void reaplicar()
@@ -510,8 +519,8 @@ void OpenPakTab::armar()
     /* La tarjeta: cómo está y la acción que toca ahora. */
     std::string estado, accion;
     std::function<void()> hacer;
-    if (e.emummc == 0) {
-        estado = t("hero_sysmmc");
+    if (e.emummc < 0) {
+        estado = t("nand_unknown");
     }
     else if (e.aioPendiente || (e.activo && e.reiniciarRed) || (!e.activo && e.reiniciarRed)) {
         estado = e.aioPendiente ? t("hero_reboot_ams") : t("hero_reboot_net");

@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <set>
 
 #include "constants.hpp"
@@ -45,9 +46,10 @@ namespace openpakOqb {
         constexpr const char SERVIDOR_TXT[] = "/switch/openpak/server.txt";
 
         // package3 de las ramas *-openpak (revisión = commit de Atmosphère).
-        // Con OpenPak (fase 1) y con OpenPak solo en emuMMC (normal, OC, Nexus, Nexus OC).
+        // Con OpenPak (fase 1), solo en emuMMC y por NAND (normal, OC, Nexus, Nexus OC).
         const std::set<uint32_t> REVISIONES = {0xd1f69a31, 0xe6b5c60c, 0x3a4dbe99, 0xfa0c4511,
-                                               0xb69c9057, 0x76aff447, 0x31658c69, 0x4c7c4a21};
+                                               0xb69c9057, 0x76aff447, 0x31658c69, 0x4c7c4a21,
+                                               0x2b40793f, 0xfce8573d, 0x85f4cbce, 0x05a1e391};
 
         // Para esta versión de prueba. El catálogo manda si trae la clave.
         const nlohmann::ordered_json URLS = {
@@ -111,15 +113,47 @@ namespace openpakOqb {
         }
     }  // namespace
 
-    /* La marca de nuestro Atmosphère (en curso): OpenPak solo en emuMMC. Con
-       ella, sus títulos y parches van a contents_emummc/ y exefs_patches_emummc/
-       (ver oqb_lado en openpak/hosts.c). */
+    namespace {
+        // La marca de nuestro Atmosphère en curso: 0 sin soporte, 1 solo emuMMC, 2 por NAND.
+        int nivelLado()
+        {
+            u8 v = 0;
+            u64 tam = 0;
+            if (R_FAILED(setsysGetSettingsItemValue("atmosphere", "oqb_openpak_por_lado", &v, sizeof(v), &tam)) || tam != sizeof(v)) return 0;
+            return v;
+        }
+
+        // La marca que lee nuestro Atmosphère para usar OpenPak en esta NAND.
+        std::string marcaLado() { return std::string("/atmosphere/config/openpak/") + (oqb_lado_emummc ? "activo_emummc" : "activo_sysmmc"); }
+
+        /* default.txt con el bloque de OpenPak (de cuando se escribía para las dos
+           NAND): vuelve a la copia de antes de OpenPak. */
+        constexpr const char DEFAULT_HOSTS[] = "/atmosphere/hosts/default.txt";
+        bool defaultConOpenPak()
+        {
+            std::ifstream f(DEFAULT_HOSTS, std::ios::binary);
+            std::string s((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+            return s.find("# >>> openpak >>>") != std::string::npos;
+        }
+        void restaurarDefault()
+        {
+            const std::string bak = std::string(DEFAULT_HOSTS) + ".bak";
+            if (!defaultConOpenPak() || !existe(bak)) return;
+            std::error_code ec;
+            std::filesystem::remove(DEFAULT_HOSTS, ec);
+            std::filesystem::rename(bak, DEFAULT_HOSTS, ec);
+        }
+    }  // namespace
+
+    /* Prepara el código de OpenPak para la NAND en que se arrancó: con nuestro
+       Atmosphère, sus títulos y parches van a contents_<lado>/ y
+       exefs_patches_<lado>/, y sus reglas a emummc.txt o sysmmc.txt (ver
+       oqb_lado en openpak/hosts.c). */
     bool porLado()
     {
-        u8 v = 0;
-        u64 tam = 0;
-        const bool si = R_SUCCEEDED(setsysGetSettingsItemValue("atmosphere", "oqb_openpak_por_lado", &v, sizeof(v), &tam)) && tam == sizeof(v) && v == 1;
+        const bool si = nivelLado() >= 1;
         oqb_por_lado = si ? 1 : 0;
+        oqb_set_lado(openpak_oqb_on_emummc() == 0 ? 0 : 1);
         return si;
     }
 
@@ -128,20 +162,23 @@ namespace openpakOqb {
         bool instaladoParaAmbas()
         {
             return existe("/atmosphere/contents/01FE000000000F00") || existe("/atmosphere/exefs_patches/openpak_bcat_key") ||
-                   existe("/atmosphere/exefs_patches/openpak_news_no_dauth");
+                   existe("/atmosphere/exefs_patches/openpak_news_no_dauth") || (defaultConOpenPak() && existe(std::string(DEFAULT_HOSTS) + ".bak"));
         }
 
         // Quita esas piezas con su propio código (las reglas de red no se tocan).
         void quitarParaAmbas()
         {
-            const int antes = oqb_por_lado;
+            const int antes = oqb_por_lado, lado = oqb_lado_emummc;
             oqb_por_lado = 0;
+            oqb_set_lado(1);  // lo de antes se manejaba desde emuMMC
             char err[192] = "", nota[192] = "";
             openpak_oqb_remove(err, sizeof(err));
             openpak_ca_remove(err, sizeof(err));
             openpak_patches_remove();
             openpak_fetchd_remove(nota, sizeof(nota));
+            restaurarDefault();
             oqb_por_lado = antes;
+            oqb_set_lado(lado);
         }
     }  // namespace
 
@@ -152,6 +189,7 @@ namespace openpakOqb {
     {
         Estado e;
         e.porLado = porLado();
+        e.nivelLado = nivelLado();
         e.porMover = e.porLado && instaladoParaAmbas();
         const bool nexus = NexusTab::instalado();
         const bool oc = existe(HOC_KIP);
@@ -328,8 +366,15 @@ namespace openpakOqb {
         error.clear();
         notas.clear();
         char err[192] = "", nota[192] = "";
-        if (openpak_oqb_on_emummc() != 1) {
-            error = "OpenPak se activa solo en emuMMC";
+        const int nand = openpak_oqb_on_emummc();
+        if (nand < 0) {
+            error = "No se pudo saber si arrancaste en emuMMC o sysMMC";
+            terminar();
+            return;
+        }
+        // En sysMMC hace falta nuestro Atmosphère por NAND: el de antes lo dejaba solo en emuMMC.
+        if (nand == 0 && nivelLado() < 2) {
+            error = "Para usar OpenPak en sysMMC, instala primero el Atmosphère con OpenPak más reciente (paso 1)";
             terminar();
             return;
         }
@@ -374,12 +419,19 @@ namespace openpakOqb {
         }
         cambiado = true;
         // Una versión anterior apartaba sysmmc.txt (y la sysNAND tomaba las reglas de OpenPak).
-        if (!existe(SYSMMC_HOSTS) && existe(std::string(SYSMMC_HOSTS) + ".bak")) {
+        if (oqb_lado_emummc && !existe(SYSMMC_HOSTS) && existe(std::string(SYSMMC_HOSTS) + ".bak")) {
             std::error_code ec;
             std::filesystem::rename(std::string(SYSMMC_HOSTS) + ".bak", SYSMMC_HOSTS, ec);
         }
+        // La marca de esta NAND: sin ella, nuestro Atmosphère no usa su certificado ni sus redirecciones.
+        if (oqb_por_lado) {
+            fs::createTree("/atmosphere/config/openpak/");
+            std::ofstream(marcaLado()).flush();
+        }
+        /* fetchd solo refresca las reglas de emummc.txt y default.txt: en sysMMC
+           no serviría (las reglas van en sysmmc.txt) y ocuparía memoria. */
         nota[0] = '\0';
-        if (!openpak_fetchd_install(nota, sizeof(nota)) && nota[0]) notas.push_back(nota);
+        if (oqb_lado_emummc && !openpak_fetchd_install(nota, sizeof(nota)) && nota[0]) notas.push_back(nota);
         terminar();
     }
 
@@ -404,7 +456,12 @@ namespace openpakOqb {
             return;
         }
         cambiado = true;
-        if (!openpak_fetchd_remove(nota, sizeof(nota)) && nota[0]) notas.push_back(nota);
+        {
+            std::error_code ec;
+            std::filesystem::remove(marcaLado(), ec);
+        }
+        // fetchd es de emuMMC (en sysMMC no se instala).
+        if (oqb_lado_emummc && !openpak_fetchd_remove(nota, sizeof(nota)) && nota[0]) notas.push_back(nota);
         terminar();
     }
 }  // namespace openpakOqb

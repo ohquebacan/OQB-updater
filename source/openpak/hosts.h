@@ -22,6 +22,11 @@ extern const char *openpak_root;
 /* OQB: con 1, los titulos y parches de OpenPak van a contents_emummc/ y
    exefs_patches_emummc/ (nuestro Atmosphere los usa solo en emuMMC). */
 extern int oqb_por_lado;
+/* 1 si OpenPak se maneja para emuMMC, 0 para sysMMC: elige las carpetas
+   (contents_emummc/ o contents_sysmmc/, ...) y el archivo de reglas
+   (emummc.txt o sysmmc.txt). Lo pone oqb_set_lado. */
+extern int oqb_lado_emummc;
+void oqb_set_lado(int emummc);
 /* La ruta del lado emuMMC si p es de OpenPak y oqb_por_lado esta puesto; si no, p.
    Devuelve uno de 8 buffers rotativos. */
 const char *oqb_lado(const char *p);

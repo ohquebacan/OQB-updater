@@ -31,7 +31,8 @@ namespace openpakOqb {
         bool firmwareOk = false;
         bool aioPendiente = false;   // package3.aio esperando el reinicio
         bool reiniciarRed = false;   // se activó o desactivó en esta sesión
-        bool porLado = false;        // nuestro Atmosphère usa sus piezas solo en emuMMC
+        bool porLado = false;        // nuestro Atmosphère usa sus piezas por NAND
+        int nivelLado = 0;           // 0 sin soporte, 1 solo emuMMC, 2 por NAND
         bool porMover = false;       // activo, pero sus piezas siguen donde sirven a las dos NAND
     };
 
