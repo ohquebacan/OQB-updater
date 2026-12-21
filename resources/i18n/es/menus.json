@@ -1564,6 +1564,9 @@
         "hero_sysmmc_online_other": "Activo en emuMMC. Esta sysMMC está en línea oficial con Nintendo y aquí OpenPak está apagado.",
         "sysmmc_online_warn": "Atención: tu sysMMC está en línea oficial, con tu PRODINFO real.\n\nSi activas OpenPak aquí:\n• deja de conectarse a Nintendo;\n• tu certificado real y tu cuenta se usan con los servidores de OpenPak;\n• si cambias el interruptor de PRODINFO en hekate, se borran sus reglas.\n\nÚsalo solo si esta consola ya está baneada o si aceptas ese riesgo.",
         "sysmmc_continue": "Entiendo, seguir",
-        "sysmmc_confirm": "Última confirmación: ¿activar OpenPak en sysMMC?\n\nPara deshacerlo, vuelve aquí y toca «Desactivar»."
+        "sysmmc_confirm": "Última confirmación: ¿activar OpenPak en sysMMC?\n\nPara deshacerlo, vuelve aquí y toca «Desactivar».",
+        "discord": "Discord de OpenPak",
+        "discord_sub": "Únete a su comunidad y haz tus preguntas.",
+        "discord_steps": "1. Escanea el código con tu teléfono.\n2. Únete al servidor de OpenPak en Discord.\n3. Pregunta en el canal de ayuda: di tu juego, su versión, tu firmware y el código de error.\n\ndiscord.gg/dmztkueT5u"
     }
 }

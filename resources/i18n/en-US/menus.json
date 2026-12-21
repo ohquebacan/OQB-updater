@@ -1543,6 +1543,9 @@
         "hero_sysmmc_online_other": "On in emuMMC. This sysMMC is online with Nintendo and OpenPak is off here.",
         "sysmmc_online_warn": "Warning: your sysMMC is online with Nintendo, with your real PRODINFO.\n\nIf you turn on OpenPak here:\n• it stops connecting to Nintendo;\n• your real certificate and account are used with OpenPak's servers;\n• if you flip the PRODINFO switch in hekate, its rules are erased.\n\nOnly use it if this console is already banned or you accept that risk.",
         "sysmmc_continue": "I understand, continue",
-        "sysmmc_confirm": "Last confirmation: turn on OpenPak on sysMMC?\n\nTo undo it, come back here and tap «Turn off»."
+        "sysmmc_confirm": "Last confirmation: turn on OpenPak on sysMMC?\n\nTo undo it, come back here and tap «Turn off».",
+        "discord": "OpenPak Discord",
+        "discord_sub": "Join their community and ask your questions.",
+        "discord_steps": "1. Scan the code with your phone.\n2. Join the OpenPak server on Discord.\n3. Ask in the help channel: say your game, its version, your firmware and the error code.\n\ndiscord.gg/dmztkueT5u"
     }
 }
