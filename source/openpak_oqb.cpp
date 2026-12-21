@@ -4,6 +4,9 @@
 
 #include <cstdio>
 #include <cstring>
+#include <dirent.h>
+#include <unistd.h>
+
 #include <filesystem>
 #include <fstream>
 #include <set>
@@ -172,18 +175,22 @@ namespace openpakOqb {
                    conArchivos("/atmosphere/exefs_patches/openpak_news_no_dauth") || (defaultConOpenPak() && existe(std::string(DEFAULT_HOSTS) + ".bak"));
         }
 
-        // Las carpetas de parches de OpenPak que quedaron vacías en exefs_patches/ (solo si están vacías).
+        /* Las carpetas de parches de OpenPak que quedaron vacías en exefs_patches/.
+           rmdir solo borra una carpeta vacía; en la Switch, remove() no borra carpetas. */
         void borrarCarpetasVacias()
         {
-            std::error_code ec;
-            std::vector<std::filesystem::path> vacias;
-            for (const auto& d : std::filesystem::directory_iterator("/atmosphere/exefs_patches", ec)) {
-                const std::string n = d.path().filename().string();
-                if ((n == "disable_ca_verification" || n.rfind("openpak_", 0) == 0) && d.is_directory(ec) && std::filesystem::is_empty(d.path(), ec))
-                    vacias.push_back(d.path());
+            constexpr const char BASE[] = "/atmosphere/exefs_patches";
+            std::vector<std::string> nombres;
+            if (DIR* d = opendir(BASE)) {
+                while (const dirent* e = readdir(d)) {
+                    const std::string n = e->d_name;
+                    if (n == "disable_ca_verification" || n.rfind("openpak_", 0) == 0) nombres.push_back(n);
+                }
+                closedir(d);
             }
-            for (const auto& v : vacias) std::filesystem::remove(v, ec);
+            for (const auto& n : nombres) rmdir((std::string(BASE) + "/" + n).c_str());
         }
+
 
         // Quita esas piezas con su propio código (las reglas de red no se tocan).
         void quitarParaAmbas()
@@ -409,6 +416,7 @@ namespace openpakOqb {
         }
         // Con nuestro Atmosphère nuevo, lo de antes (para las dos NAND) se quita y se pone solo en emuMMC.
         if (porLado() && instaladoParaAmbas()) quitarParaAmbas();
+        if (oqb_por_lado) borrarCarpetasVacias();
         // Las reglas de red vigentes de openpak.org (si no hay internet, las guardadas).
         openpak_network_refresh(nota, sizeof(nota));
         if (nota[0]) notas.push_back(nota);
@@ -464,6 +472,7 @@ namespace openpakOqb {
         notas.clear();
         char err[192] = "", nota[192] = "";
         if (porLado() && instaladoParaAmbas()) quitarParaAmbas();
+        if (oqb_por_lado) borrarCarpetasVacias();
         if (!openpak_oqb_remove(err, sizeof(err))) {
             error = err;
             terminar();
