@@ -171,22 +171,113 @@ namespace {
         return t("diag_tip_ok");
     }
 
+    void caja(NVGcontext* vg, float x, float y, float w, float h, NVGcolor fondo, NVGcolor borde)
+    {
+        nvgBeginPath(vg);
+        nvgRoundedRect(vg, x, y, w, h, 16.0f);
+        nvgFillColor(vg, fondo);
+        nvgFill(vg);
+        nvgStrokeColor(vg, borde);
+        nvgStrokeWidth(vg, 1.0f);
+        nvgStroke(vg);
+    }
+
+    // 2 verde (bien), 1 dorado (revisar), 0 gris (omitido o sin datos).
+    int tonoDiag(const diagnostics& d, int fila)
+    {
+        if (fila == 0) return !d.enabled ? 0 : d.hosts_ok ? 2 : 1;
+        if (fila == 8) return d.reboot ? 1 : 2;
+        if (d.reboot || !d.enabled) return 0;
+        if (fila == 1) return d.cert == CERT_ACTIVE ? 2 : 1;
+        if (!d.online) return 1;
+        switch (fila) {
+            case 2: return d.dns == DNS_DISTINCT ? 2 : 1;
+            case 3: return d.profile ? 2 : 1;
+            case 4: return d.auth ? 2 : 1;
+            case 5:
+            case 6: return !d.udp_error && ((d.replies >> (2 * (fila - 5))) & 3) == 3 ? 2 : 1;
+            default: return d.changed ? 1 : d.replies == 15 ? 2 : 0;
+        }
+    }
+
+    /* El resultado: arriba la conclusión en una franja, y las 9 pruebas en dos
+       columnas, cada una con su valor en verde, dorado o gris. */
+    class ResultadoDiag : public ConfirmPage_Done
+    {
+        std::shared_ptr<diagnostics> d;
+
+    public:
+        ResultadoDiag(brls::StagedAppletFrame* frame, std::shared_ptr<diagnostics> d) : ConfirmPage_Done(frame, ""), d(std::move(d)) {}
+
+        void draw(NVGcontext* vg, int x, int y, unsigned width, unsigned height, brls::Style* style, brls::FrameContext* ctx) override
+        {
+            ConfirmPage_Done::draw(vg, x, y, width, height, style, ctx);
+            static const char* const filas[] = {"diag_hosts", "diag_cert", "diag_dns", "diag_profile", "diag_auth",
+                                                "diag_udp1", "diag_udp2", "diag_nat", "diag_reboot"};
+            const diagnostics& r = *this->d;
+            const float m = 90.0f, ancho = width - 2 * m, x0 = x + m;
+            nvgFontFaceId(vg, ctx->fontStash->regular);
+
+            // La conclusión.
+            const std::string consejo = consejoDiag(r);
+            const bool bien = consejo == t("diag_tip_ok");
+            NVGcolor c = bien ? oqb::verdeTexto() : oqb::doradoTexto(), fondo = c, borde = c;
+            fondo.a = 0.10f;
+            borde.a = 0.45f;
+            caja(vg, x0, y + 20, ancho, 70, this->a(fondo), this->a(borde));
+            nvgFontSize(vg, 18.0f);
+            nvgTextLineHeight(vg, 1.25f);
+            nvgFillColor(vg, this->a(c));
+            nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+            float b[4];
+            nvgTextBoxBounds(vg, 0, 0, ancho - 40, consejo.c_str(), nullptr, b);
+            nvgBeginPath(vg);
+            nvgTextBox(vg, x0 + 20, y + 55 - (b[3] - b[1]) / 2 + 11, ancho - 40, consejo.c_str(), nullptr);
+
+            // Las pruebas: 5 a la izquierda y 4 a la derecha.
+            const float gap = 16.0f, cw = (ancho - gap) / 2, fh = 46.0f, y0 = y + 106;
+            for (int i = 0; i < 9; i++) {
+                const int col = i < 5 ? 0 : 1, fila = i < 5 ? i : i - 5;
+                const float fx = x0 + col * (cw + gap), fy = y0 + fila * (fh + 8);
+                nvgBeginPath(vg);
+                nvgRoundedRect(vg, fx, fy, cw, fh, 10.0f);
+                nvgFillColor(vg, this->a(oqb::tarjeta()));
+                nvgFill(vg);
+                nvgFontSize(vg, 16.0f);
+                nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+                nvgFillColor(vg, this->a(ctx->theme->textColor));
+                nvgBeginPath(vg);
+                nvgText(vg, fx + 16, fy + fh / 2, t(filas[i]).c_str(), nullptr);
+                const int tono = tonoDiag(r, i);
+                const std::string v = valorDiag(r, i);
+                nvgFontSize(vg, 14.0f);
+                const float pw = nvgTextBounds(vg, 0, 0, v.c_str(), nullptr, nullptr) + 20;
+                NVGcolor tc = tono == 2 ? oqb::verdeTexto() : tono == 1 ? oqb::doradoTexto() : oqb::grisTexto(), pf = tc;
+                pf.a = 0.14f;
+                nvgBeginPath(vg);
+                nvgRoundedRect(vg, fx + cw - 12 - pw, fy + 10, pw, fh - 20, 8.0f);
+                nvgFillColor(vg, this->a(pf));
+                nvgFill(vg);
+                nvgFillColor(vg, this->a(tc));
+                nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+                nvgBeginPath(vg);
+                nvgText(vg, fx + cw - 12 - pw / 2, fy + fh / 2 + 1, v.c_str(), nullptr);
+            }
+            nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
+        }
+    };
+
     void diagnostico(const nlohmann::ordered_json& nxlinks)
     {
         const openpakOqb::Estado e = openpakOqb::leer(nxlinks);
-        auto texto = std::make_shared<std::string>();
+        auto resultado = std::make_shared<diagnostics>();
         brls::StagedAppletFrame* frame = new brls::StagedAppletFrame();
         frame->setTitle(t("diag"));
-        frame->addStage(new WorkerPage(frame, t("diag_working"), [e, texto]() {
-            const diagnostics d = openpakOqb::diagnosticar(e);
-            static const char* const filas[] = {"diag_hosts", "diag_cert", "diag_dns", "diag_profile", "diag_auth",
-                                                "diag_udp1", "diag_udp2", "diag_nat", "diag_reboot"};
-            std::string s;
-            for (int i = 0; i < 9; i++) s += t(filas[i]) + ": " + valorDiag(d, i) + "\n";
-            *texto = s + "\n" + consejoDiag(d);
+        frame->addStage(new WorkerPage(frame, t("diag_working"), [e, resultado]() {
+            *resultado = openpakOqb::diagnosticar(e);
             ProgressEvent::instance().setStep(ProgressEvent::instance().getMax());
         }));
-        frame->addStage(new ConfirmPage_Deferred(frame, texto));
+        frame->addStage(new ResultadoDiag(frame, resultado));
         brls::Application::pushView(frame);
     }
 
@@ -244,16 +335,6 @@ namespace {
         return id;
     }
 
-    void caja(NVGcontext* vg, float x, float y, float w, float h, NVGcolor fondo, NVGcolor borde)
-    {
-        nvgBeginPath(vg);
-        nvgRoundedRect(vg, x, y, w, h, 16.0f);
-        nvgFillColor(vg, fondo);
-        nvgFill(vg);
-        nvgStrokeColor(vg, borde);
-        nvgStrokeWidth(vg, 1.0f);
-        nvgStroke(vg);
-    }
 
     /* Arriba de todo: su logo, cómo está OpenPak en una frase y la variante,
        dónde corre y el firmware. A la derecha, la acción que toca (la entrada
