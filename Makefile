@@ -16,10 +16,10 @@ include $(DEVKITPRO)/libnx/switch_rules
 # DATA is a list of directories containing data files
 # INCLUDES is a list of directories containing header files
 BUILD		:=	build
-SOURCES		:=	source source/forwarder source/vendor
+SOURCES		:=	source source/forwarder source/vendor source/openpak
 RESOURCES	:=	resources
 DATA		:=	data
-INCLUDES	:=	include include/vendor /lib/borealis/library/include/borealis/extern/nlohmann
+INCLUDES	:=	include include/vendor source/openpak /lib/borealis/library/include/borealis/extern/nlohmann
 APP_TITLE	:=	All in One OQB Updater
 APP_AUTHOR	:=	OHQUEBACAN
 APP_VERSION	:=	6.1.0
@@ -46,7 +46,7 @@ CFLAGS	:=	-g -Wall -O2 -ffunction-sections \
 
 CFLAGS	+=	$(INCLUDE) -D__SWITCH__ \
 			-DBOREALIS_RESOURCES="\"$(BOREALIS_RESOURCES)\"" \
-			-DAPP_VERSION="\"$(APP_VERSION)\"" \
+			-DAPP_VERSION="\"$(APP_VERSION)\"" -DOQB_UPDATER -DOPENPAK_VERSION="\"oqb-0.5.2\"" \
 			-DAPP_TITLE="\"$(APP_TITLE)\"" -DAPP_TITLE_LOWER="\"$(TARGET)\""
 
 
@@ -55,7 +55,7 @@ CXXFLAGS	:= $(CFLAGS) -std=gnu++23 -fexceptions -Wno-reorder
 ASFLAGS	:=	-g $(ARCH)
 LDFLAGS	=	-specs=$(DEVKITPRO)/libnx/switch.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map)
 
-LIBS	:= -lm -lcurl -lnx -lz -lminizip -lmbedtls -lmbedx509 -lmbedcrypto -lstdc++fs
+LIBS	:= -lm -lcurl -ljson-c -lnx -lz -lminizip -lmbedtls -lmbedx509 -lmbedcrypto -lstdc++fs
 
 #---------------------------------------------------------------------------------
 # list of directories containing libraries, this must be the top level containing
