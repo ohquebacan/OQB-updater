@@ -1505,6 +1505,7 @@
         "remove": "Remove OpenPak",
         "remove_sub": "Turn the network off first, then go back to your previous Atmosphère",
         "credits_sub": "openpak.org · AGPL-3.0 license",
-        "step_account_linked": "Linked: {}"
+        "step_account_linked": "Linked: {}",
+        "account_steps": "1. Scan the QR and create your free account at openpak.org.\n2. In Settings › Users, link your user to that account.\n3. Update your games before playing online."
     }
 }

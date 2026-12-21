@@ -496,8 +496,18 @@ void OpenPakTab::armar()
                                               vinculado.empty() ? t("step_account_sub") : i18n::getStr("menus/openpak/step_account_linked", vinculado));
         if (!vinculado.empty()) item->setPositiveValue(t("ready"));
         else item->setWarningValue(t("pending"));
-        item->getClickEvent()->subscribe([](brls::View*) {
-            abrirDetalle(t("step_account"), t("account_text") + "\n\n" + t("link_user_text") + "\n\n" + t("games_text"), WEB);
+        item->getClickEvent()->subscribe([vinculado](brls::View*) {
+            // El QR a la izquierda y los pasos al lado: todo en una pantalla.
+            std::string texto = vinculado.empty() ? "" : i18n::getStr("menus/openpak/step_account_linked", vinculado) + "\n\n";
+            texto += t("account_steps");
+            brls::List* l = new brls::List();
+            l->addView(new QrFilaView(WEB, texto));
+            brls::ListItem* volver = new brls::ListItem("menus/common/back"_i18n);
+            volver->getClickEvent()->subscribe([](brls::View*) { brls::Application::popView(); });
+            l->addView(volver);
+            brls::AppletFrame* frame = new brls::AppletFrame(true, true);
+            frame->setContentView(l);
+            brls::PopupFrame::open(t("step_account"), frame, "", "");
         });
         this->addView(item);
     }
