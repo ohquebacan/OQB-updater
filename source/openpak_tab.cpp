@@ -92,7 +92,8 @@ namespace {
     std::string firmaDe(const openpakOqb::Estado& e)
     {
         return e.variante + (e.atmosphereSd ? "1" : "0") + (e.atmosphereEnUso ? "1" : "0") + (e.respaldo ? "1" : "0") +
-               (e.activo ? "1" : "0") + (e.aioPendiente ? "1" : "0") + (e.reiniciarRed ? "1" : "0") + std::to_string(e.emummc);
+               (e.activo ? "1" : "0") + (e.aioPendiente ? "1" : "0") + (e.reiniciarRed ? "1" : "0") + std::to_string(e.emummc) +
+               openpakOqb::usuarioVinculado();
     }
 
     /* Un flujo de pasos: explicación, el trabajo y el final. `reiniciar`: el
@@ -489,16 +490,14 @@ void OpenPakTab::armar()
         this->addView(item);
     }
     {
-        PackListItem* item = new PackListItem(t("step_account"), "", t("step_account_sub"));
-        if (confirmado("cuenta")) item->setPositiveValue(t("ready"));
+        // Se ve sola: un usuario con cuenta en línea que responde.
+        const std::string vinculado = openpakOqb::usuarioVinculado();
+        PackListItem* item = new PackListItem(t("step_account"), "",
+                                              vinculado.empty() ? t("step_account_sub") : i18n::getStr("menus/openpak/step_account_linked", vinculado));
+        if (!vinculado.empty()) item->setPositiveValue(t("ready"));
         else item->setWarningValue(t("pending"));
-        item->getClickEvent()->subscribe([item](brls::View*) {
-            abrirDetalle(t("step_account"), t("account_text") + "\n\n" + t("link_user_text") + "\n\n" + t("games_text"), WEB,
-                         [item](bool hecho) {
-                             guardarConfirmado("cuenta", hecho);
-                             if (hecho) item->setPositiveValue(t("ready"));
-                             else item->setWarningValue(t("pending"));
-                         });
+        item->getClickEvent()->subscribe([](brls::View*) {
+            abrirDetalle(t("step_account"), t("account_text") + "\n\n" + t("link_user_text") + "\n\n" + t("games_text"), WEB);
         });
         this->addView(item);
     }

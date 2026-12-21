@@ -305,6 +305,11 @@ static bool ci_suffix(const char *s, const char *suf) {
 // default.txt. Any pre-existing file with one of those names is parked in <name>.bak while
 // OpenPak is active so dns_mitm loads our clean emummc.txt / default.txt instead.
 static bool is_extra_hosts_name(const char *name, bool backup) {
+#ifdef OQB_UPDATER
+    /* OQB: OpenPak solo en emuMMC. sysmmc.txt se deja donde está, así la
+       sysNAND sigue con su propia lista (la del interruptor de hekate). */
+    if (!backup && ci_eq(name, "sysmmc.txt")) return false;
+#endif
     const char *sys = backup ? "sysmmc.txt.bak" : "sysmmc.txt";
     const char *suf = backup ? ".txt.bak" : ".txt";
     if (ci_eq(name, sys)) return true;

@@ -1525,6 +1525,7 @@
         "reapply_sub": "Toma reglas nuevas o repara lo que falte",
         "remove": "Quitar OpenPak",
         "remove_sub": "Primero desactiva la red y después vuelve al Atmosphère de antes",
-        "credits_sub": "openpak.org · licencia AGPL-3.0"
+        "credits_sub": "openpak.org · licencia AGPL-3.0",
+        "step_account_linked": "Vinculado: {}"
     }
 }

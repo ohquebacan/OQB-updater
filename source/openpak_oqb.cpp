@@ -33,6 +33,7 @@ namespace openpakOqb {
 
     namespace {
         constexpr const char PACKAGE3[] = "/atmosphere/package3";
+        constexpr const char SYSMMC_HOSTS[] = "/atmosphere/hosts/sysmmc.txt";
         constexpr const char PACKAGE3_AIO[] = "/atmosphere/package3.aio";
         constexpr const char EXOSPHERE_SD[] = "/atmosphere/exosphere.bin";
         constexpr const char FUSEE[] = "/bootloader/payloads/fusee.bin";
@@ -157,12 +158,41 @@ namespace openpakOqb {
         }
         if (!e.firmware.empty() && openpak_firmware_is_deprecated(e.firmware.c_str()))
             v.push_back({"aviso_fw_viejo", e.firmware});
-        // Un kip que reemplaza al Loader (nexus-loader.kip) deja sin sus cambios
-        // al Loader: no abren los juegos de su tienda.
-        char kip[64] = "";
-        if ((e.activo || e.atmosphereSd) && openpak_loader_override(kip, sizeof(kip)))
-            v.push_back({"aviso_loader", kip});
+        /* Sin el aviso del Loader de su app: mira solo si un kip reemplaza al
+           Loader, y nuestro hoc.kip ya trae su parche para abrir los títulos de
+           su tienda (su Switch Patcher abrió en una Nexus OC). */
         return v;
+    }
+
+    std::string usuarioVinculado()
+    {
+        Service acc{};
+        if (R_FAILED(smGetService(&acc, "acc:su"))) return "";
+        std::string nombre;
+        AccountUid uids[ACC_USER_LIST_SIZE] = {};
+        // IAccountServiceForAdministrator 2: ListAllUsers
+        if (R_SUCCEEDED(serviceDispatch(&acc, 2, .buffer_attrs = {SfBufferAttr_HipcPointer | SfBufferAttr_Out}, .buffers = {{uids, sizeof(uids)}}))) {
+            for (const auto& u : uids) {
+                if (!u.uid[0] && !u.uid[1]) continue;
+                // 102: GetBaasAccountManagerForSystemService; su 0: CheckAvailability.
+                Service m{};
+                if (R_FAILED(serviceDispatchIn(&acc, 102, u, .out_num_objects = 1, .out_objects = &m))) continue;
+                const bool disponible = R_SUCCEEDED(serviceDispatch(&m, 0));
+                serviceClose(&m);
+                if (!disponible) continue;
+                // 5: GetProfile; IProfile 1: GetBase (el apodo).
+                AccountProfileBase base{};
+                Service p{};
+                if (R_SUCCEEDED(serviceDispatchIn(&acc, 5, u, .out_num_objects = 1, .out_objects = &p))) {
+                    serviceDispatchOut(&p, 1, base);
+                    serviceClose(&p);
+                }
+                nombre = base.nickname[0] ? std::string(base.nickname, strnlen(base.nickname, sizeof(base.nickname))) : "?";
+                break;
+            }
+        }
+        serviceClose(&acc);
+        return nombre;
     }
 
     diagnostics diagnosticar(const Estado& e)
@@ -303,6 +333,11 @@ namespace openpakOqb {
             return;
         }
         cambiado = true;
+        // Una versión anterior apartaba sysmmc.txt (y la sysNAND tomaba las reglas de OpenPak).
+        if (!existe(SYSMMC_HOSTS) && existe(std::string(SYSMMC_HOSTS) + ".bak")) {
+            std::error_code ec;
+            std::filesystem::rename(std::string(SYSMMC_HOSTS) + ".bak", SYSMMC_HOSTS, ec);
+        }
         nota[0] = '\0';
         if (!openpak_fetchd_install(nota, sizeof(nota)) && nota[0]) notas.push_back(nota);
         terminar();

@@ -1504,6 +1504,7 @@
         "reapply_sub": "Picks up new rules or repairs what's missing",
         "remove": "Remove OpenPak",
         "remove_sub": "Turn the network off first, then go back to your previous Atmosphère",
-        "credits_sub": "openpak.org · AGPL-3.0 license"
+        "credits_sub": "openpak.org · AGPL-3.0 license",
+        "step_account_linked": "Linked: {}"
     }
 }

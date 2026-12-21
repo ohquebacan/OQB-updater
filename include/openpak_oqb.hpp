@@ -45,6 +45,11 @@ namespace openpakOqb {
     };
     std::vector<Aviso> avisos(const Estado& e);
 
+    /* El primer usuario con una cuenta en línea que responde (la de OpenPak al
+       vincularlo con la red activa). Las vinculaciones falsas de «cuentas sin
+       conexión» no pasan la comprobación. "" si no hay ninguno. */
+    std::string usuarioVinculado();
+
     /* Su diagnóstico de red (certificado, DNS, perfil, inicio de sesión, UDP
        y mapeo). Hace pedidos a la red: correrlo fuera del hilo de la interfaz. */
     diagnostics diagnosticar(const Estado& e);
