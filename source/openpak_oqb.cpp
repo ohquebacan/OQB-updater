@@ -126,6 +126,8 @@ namespace openpakOqb {
         const uint32_t aio = hayAio ? estadoPack::revisionPackage3(PACKAGE3_AIO) : 0;
         const bool sdOk = sd != 0 && revs.count(sd);
         e.atmosphereSd = sdOk || (aio != 0 && revs.count(aio));
+        e.aioPendiente = hayAio && aio != 0 && revs.count(aio);
+        e.reiniciarRed = cambiado;
         e.atmosphereEnUso = sdOk && !hayAio && (existe(EXOSPHERE_SD) || revisionEnUso() == sd);
         e.respaldo = existe(RESPALDO_REG);
         e.activo = openpak_enabled();

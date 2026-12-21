@@ -29,6 +29,8 @@ namespace openpakOqb {
         int emummc = -1;            // 1 emuMMC, 0 sysMMC, -1 no se sabe
         std::string firmware;
         bool firmwareOk = false;
+        bool aioPendiente = false;   // package3.aio esperando el reinicio
+        bool reiniciarRed = false;   // se activó o desactivó en esta sesión
     };
 
     Estado leer(const nlohmann::ordered_json& nxlinks);
