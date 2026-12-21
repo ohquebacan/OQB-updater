@@ -241,7 +241,9 @@ void OpenPakTab::armar()
 
     // Avisos, como los que da su app al abrirse.
     for (const auto& a : openpakOqb::avisos(e)) {
-        PackListItem* item = new PackListItem(fmt::format(t(a.clave), a.dato), "", fmt::format(t(a.clave + "_sub"), a.dato));
+        // Con el dato como argumento: sin él, getStr formatea el texto y falla en las {}.
+        PackListItem* item = new PackListItem(i18n::getStr("menus/openpak/" + a.clave, a.dato), "",
+                                              i18n::getStr("menus/openpak/" + a.clave + "_sub", a.dato));
         item->setWarningValue("menus/openpak/check"_i18n);
         this->addView(item);
     }

@@ -33,6 +33,8 @@ namespace openpakOqb {
 
     namespace {
         constexpr const char PACKAGE3[] = "/atmosphere/package3";
+        constexpr const char PACKAGE3_AIO[] = "/atmosphere/package3.aio";
+        constexpr const char EXOSPHERE_SD[] = "/atmosphere/exosphere.bin";
         constexpr const char FUSEE[] = "/bootloader/payloads/fusee.bin";
         constexpr const char HOC_KIP[] = "/atmosphere/kips/hoc.kip";
         constexpr const char RESPALDO[] = "/config/aio-switch-updater/openpak/respaldo/";
@@ -116,9 +118,15 @@ namespace openpakOqb {
         const bool oc = existe(HOC_KIP);
         e.variante = nexus ? (oc ? "nexus-oc" : "nexus") : (oc ? "oc" : "normal");
         const std::set<uint32_t> revs = revisiones(nxlinks);
+        /* Al instalar, el package3 nuevo queda como package3.aio y pasa a
+           package3 al reiniciar. El hash que da exosphère no sirve para saber
+           cuál corre: un /atmosphere/exosphere.bin (Nexus) lo reemplaza. */
         const uint32_t sd = estadoPack::revisionPackage3(PACKAGE3);
-        e.atmosphereSd = sd != 0 && revs.count(sd);
-        e.atmosphereEnUso = e.atmosphereSd && revisionEnUso() == sd;
+        const bool hayAio = existe(PACKAGE3_AIO);
+        const uint32_t aio = hayAio ? estadoPack::revisionPackage3(PACKAGE3_AIO) : 0;
+        const bool sdOk = sd != 0 && revs.count(sd);
+        e.atmosphereSd = sdOk || (aio != 0 && revs.count(aio));
+        e.atmosphereEnUso = sdOk && !hayAio && (existe(EXOSPHERE_SD) || revisionEnUso() == sd);
         e.respaldo = existe(RESPALDO_REG);
         e.activo = openpak_enabled();
         e.emummc = openpak_oqb_on_emummc();
