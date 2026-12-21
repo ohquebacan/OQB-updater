@@ -1535,6 +1535,9 @@
         "sysmmc_need_ams": "OpenPak on sysMMC needs the latest Atmosphère with OpenPak. Install it from step 1 and reboot.",
         "sysmmc_warn": "You are about to turn on OpenPak on sysMMC, your original console.\n\nWhile it is on, sysMMC connects to OpenPak instead of Nintendo, with your real console and account. Only use it if you accept that risk. emuMMC is not touched.",
         "sysmmc_yes": "Turn on in sysMMC",
-        "needs_reapply": "Reapply needed"
+        "needs_reapply": "Reapply needed",
+        "hero_other": "Already on in {}. Here in {} it is off and you stay connected to Nintendo.",
+        "btn_activate_here": "Turn on in {}",
+        "on_other": "On in {}"
     }
 }

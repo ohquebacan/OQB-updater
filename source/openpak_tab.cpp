@@ -89,11 +89,14 @@ namespace {
         fs::writeJsonToFile(j, CONFIRMADOS_PATH);
     }
 
+    std::string otraNand(const openpakOqb::Estado& e) { return e.emummc == 0 ? "emuMMC" : "sysMMC"; }
+    std::string aquiNand(const openpakOqb::Estado& e) { return e.emummc == 0 ? "sysMMC" : "emuMMC"; }
+
     std::string firmaDe(const openpakOqb::Estado& e)
     {
         return e.variante + (e.atmosphereSd ? "1" : "0") + (e.atmosphereEnUso ? "1" : "0") + (e.respaldo ? "1" : "0") +
-               (e.activo ? "1" : "0") + (e.aioPendiente ? "1" : "0") + (e.reiniciarRed ? "1" : "0") + (e.porMover ? "1" : "0") + std::to_string(e.emummc) +
-               openpakOqb::usuarioVinculado();
+               (e.activo ? "1" : "0") + (e.aioPendiente ? "1" : "0") + (e.reiniciarRed ? "1" : "0") + (e.porMover ? "1" : "0") + (e.activoOtra ? "1" : "0") + std::to_string(e.emummc) +
+               (e.activo ? openpakOqb::usuarioVinculado() : std::string());
     }
 
     /* Un flujo de pasos: explicación, el trabajo y el final. `reiniciar`: el
@@ -537,6 +540,12 @@ void OpenPakTab::armar()
         accion = t("reapply");
         hacer = []() { reaplicar(); };
     }
+    else if (!e.activo && e.activoOtra) {
+        // Activo en la otra NAND: aquí sigue apagado (y conectado a Nintendo).
+        estado = i18n::getStr("menus/openpak/hero_other", otraNand(e), aquiNand(e));
+        accion = i18n::getStr("menus/openpak/btn_activate_here", aquiNand(e));
+        hacer = [e]() { activar(e); };
+    }
     else if (!e.activo) {
         estado = t("hero_activate");
         accion = t("btn_activate");
@@ -549,7 +558,7 @@ void OpenPakTab::armar()
     }
     std::vector<std::string> chips = {nombreVariante(variante), e.emummc == 1 ? "emuMMC" : e.emummc == 0 ? "sysMMC" : "?",
                                       "FW " + (e.firmware.empty() ? std::string("?") : e.firmware)};
-    this->addView(new Tarjeta(estado, conectado, chips));
+    this->addView(new Tarjeta(estado, conectado || (!e.activo && e.activoOtra), chips));
     if (hacer) {
         PackListItem* boton = new PackListItem(accion);
         boton->setPositiveValue(accion);  // relleno con el acento
@@ -580,6 +589,7 @@ void OpenPakTab::armar()
         PackListItem* item = new PackListItem(t("step_net"), "", t("step_net_sub"));
         if (e.activo && e.porMover) item->setWarningValue(t("needs_reapply"));
         else if (e.activo) item->setPositiveValue("menus/openpak/on"_i18n);
+        else if (e.activoOtra) item->setPositiveValue(i18n::getStr("menus/openpak/on_other", otraNand(e)));
         else item->setWarningValue(t("pending"));
         item->getClickEvent()->subscribe([e](brls::View*) {
             if (e.activo && e.porMover)
@@ -593,7 +603,9 @@ void OpenPakTab::armar()
     }
     {
         // Se ve sola: un usuario con cuenta en línea que responde.
-        const std::string vinculado = openpakOqb::usuarioVinculado();
+        /* Solo con OpenPak activo en esta NAND: si no, la cuenta que responde
+           es la de Nintendo y no dice nada de OpenPak. */
+        const std::string vinculado = e.activo ? openpakOqb::usuarioVinculado() : std::string();
         PackListItem* item = new PackListItem(t("step_account"), "",
                                               vinculado.empty() ? t("step_account_sub") : i18n::getStr("menus/openpak/step_account_linked", vinculado));
         if (!vinculado.empty()) item->setPositiveValue(t("ready"));

@@ -1556,6 +1556,9 @@
         "sysmmc_need_ams": "Para usar OpenPak en sysMMC hace falta el Atmosphère con OpenPak más reciente. Instálalo desde el paso 1 y reinicia.",
         "sysmmc_warn": "Vas a activar OpenPak en sysMMC, tu consola original.\n\nMientras esté activo, la sysMMC se conecta a OpenPak en vez de Nintendo, con tu consola y tu cuenta reales. Úsalo solo si aceptas ese riesgo. La emuMMC no se toca.",
         "sysmmc_yes": "Activar en sysMMC",
-        "needs_reapply": "Falta Reaplicar"
+        "needs_reapply": "Falta Reaplicar",
+        "hero_other": "Ya está activo en {}. Aquí, en {}, está apagado y sigues conectado a Nintendo.",
+        "btn_activate_here": "Activar en {}",
+        "on_other": "Activo en {}"
     }
 }

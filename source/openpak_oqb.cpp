@@ -256,6 +256,7 @@ namespace openpakOqb {
         e.atmosphereEnUso = sdOk && !hayAio && (existe(EXOSPHERE_SD) || revisionEnUso() == sd);
         e.respaldo = existe(RESPALDO_REG);
         e.activo = openpak_enabled();
+        e.activoOtra = existe(std::string("/atmosphere/config/openpak/") + (oqb_lado_emummc ? "activo_sysmmc" : "activo_emummc"));
         // Con el Atmosphère por NAND, sin la marca de esta NAND OpenPak no actúa: falta Reaplicar.
         if (e.activo && e.nivelLado >= 2 && openpak_oqb_on_emummc() >= 0 && !existe(marcaLado())) e.porMover = true;
         e.emummc = openpak_oqb_on_emummc();
