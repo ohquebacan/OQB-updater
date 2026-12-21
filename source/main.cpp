@@ -34,6 +34,7 @@ extern "C" u32 __nx_applet_exit_mode;
 #include "ntp.hpp"
 #include "oqb_theme.hpp"
 #include "warning_page.hpp"
+#include "utils.hpp"
 
 namespace i18n = brls::i18n;
 using namespace i18n::literals;
@@ -195,8 +196,41 @@ namespace {
     bool g_exitBloqueado = true;  // appletLockExit hasta que se pida cerrar
 }
 
+namespace {
+    /* Abierta desde el Álbum (modo applet) la app tiene poca memoria y puede
+       tumbar el HOME junto con el Álbum. No se carga nada: solo un aviso con
+       la forma correcta de abrirla, y se cierra. */
+    void avisoModoApplet()
+    {
+        consoleInit(nullptr);
+        padConfigureInput(1, HidNpadStyleSet_NpadStandard);
+        PadState pad;
+        padInitializeDefault(&pad);
+        printf("\n\n\x1b[33m  OQB Updater no se puede abrir desde el Album (modo applet).\x1b[0m\n\n");
+        printf("  En este modo tiene muy poca memoria y puede cerrar el menu HOME.\n\n");
+        printf("  Como abrirla bien:\n");
+        printf("    - Desde su icono en el menu HOME, o\n");
+        printf("    - manteniendo R mientras abres cualquier juego.\n\n\n");
+        printf("\x1b[33m  OQB Updater can't open from the Album (applet mode).\x1b[0m\n\n");
+        printf("  Open it from its HOME menu icon, or hold R while launching any game.\n\n\n");
+        printf("  Pulsa + o B para salir / Press + or B to exit.\n");
+        consoleUpdate(nullptr);
+        while (appletMainLoop()) {
+            padUpdate(&pad);
+            if (padGetButtonsDown(&pad) & (HidNpadButton_Plus | HidNpadButton_B)) break;
+            svcSleepThread(16'000'000ULL);
+        }
+        consoleExit(nullptr);
+    }
+}  // namespace
+
 int main(int argc, char* argv[])
 {
+    // Antes que nada: en modo applet no se carga la app.
+    if (util::isApplet()) {
+        avisoModoApplet();
+        return EXIT_SUCCESS;
+    }
     arranque::marca("inicio");
     // Init the app
     // El tema y las medidas propias. Sin el tema, borealis usa el suyo y toda
