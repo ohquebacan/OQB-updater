@@ -3,6 +3,7 @@
 #include <switch.h>
 
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <set>
 
@@ -55,6 +56,8 @@ namespace openpakOqb {
 
         std::string error;
         std::vector<std::string> notas;
+        // Se activó, reaplicó o desactivó en esta sesión: falta reiniciar.
+        bool cambiado = false;
 
         bool existe(const std::string& p)
         {
@@ -124,6 +127,43 @@ namespace openpakOqb {
         SetSysFirmwareVersion fw;
         if (R_SUCCEEDED(setsysGetFirmwareVersion(&fw))) e.firmware = fw.display_version;
         return e;
+    }
+
+    std::vector<Aviso> avisos(const Estado& e)
+    {
+        std::vector<Aviso> v;
+        if (e.activo && !e.firmwareOk)
+            v.push_back({"aviso_fw", e.firmware});
+        else if (e.activo && !e.atmosphereEnUso)
+            v.push_back({"aviso_ams", ""});
+        if (e.activo && !openpak_fetchd_active()) {
+            // Las reglas de red cambiaron desde que se activó (su app avisa igual).
+            char instalado[65] = "", pendiente[65] = "";
+            const std::string ip = servidor();
+            if (openpak_installed_digest(instalado)) {
+                openpak_pending_digest(ip.c_str(), pendiente);
+                if (pendiente[0] && std::strcmp(instalado, pendiente) != 0) v.push_back({"aviso_reglas", ""});
+            }
+        }
+        if (!e.firmware.empty() && openpak_firmware_is_deprecated(e.firmware.c_str()))
+            v.push_back({"aviso_fw_viejo", e.firmware});
+        // Un kip que reemplaza al Loader (nexus-loader.kip) deja sin sus cambios
+        // al Loader: no abren los juegos de su tienda.
+        char kip[64] = "";
+        if ((e.activo || e.atmosphereSd) && openpak_loader_override(kip, sizeof(kip)))
+            v.push_back({"aviso_loader", kip});
+        return v;
+    }
+
+    diagnostics diagnosticar(const Estado& e)
+    {
+        diagnostics d{};
+        d.enabled = e.activo;
+        const std::string ip = servidor();
+        d.hosts_ok = e.activo && openpak_hosts_match(ip.c_str());
+        d.reboot = cambiado;
+        diag_run(&d);
+        return d;
     }
 
     std::string urlAtmosphere(const nlohmann::ordered_json& nxlinks, const std::string& variante)
@@ -252,6 +292,7 @@ namespace openpakOqb {
             terminar();
             return;
         }
+        cambiado = true;
         nota[0] = '\0';
         if (!openpak_fetchd_install(nota, sizeof(nota)) && nota[0]) notas.push_back(nota);
         terminar();
@@ -276,6 +317,7 @@ namespace openpakOqb {
             terminar();
             return;
         }
+        cambiado = true;
         if (!openpak_fetchd_remove(nota, sizeof(nota)) && nota[0]) notas.push_back(nota);
         terminar();
     }

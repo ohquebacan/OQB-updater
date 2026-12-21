@@ -4,6 +4,10 @@
 #include <string>
 #include <vector>
 
+extern "C" {
+#include "diagnostics.h"
+}
+
 /* OpenPak (openpak.org, AGPL-3.0): red en línea alternativa. Su código va en
    source/openpak, sin cambios salvo lo marcado con OQB_UPDATER. Aquí se usa
    sin lo que su app hace en el arranque (package3-openpak, hekate_ipl.ini,
@@ -29,6 +33,20 @@ namespace openpakOqb {
 
     Estado leer(const nlohmann::ordered_json& nxlinks);
 
+    /* Avisos al abrir la sección, como los de su app. Cada uno es la clave
+       de su texto en menus/openpak/aviso_*; `kip` lleva el nombre del kip que
+       reemplaza a su Loader. */
+    struct Aviso
+    {
+        std::string clave;
+        std::string dato;
+    };
+    std::vector<Aviso> avisos(const Estado& e);
+
+    /* Su diagnóstico de red (certificado, DNS, perfil, inicio de sesión, UDP
+       y mapeo). Hace pedidos a la red: correrlo fuera del hilo de la interfaz. */
+    diagnostics diagnosticar(const Estado& e);
+
     // Enlace del Atmosphère con OpenPak para la variante, o "" si no hay.
     std::string urlAtmosphere(const nlohmann::ordered_json& nxlinks, const std::string& variante);
 
@@ -36,7 +54,7 @@ namespace openpakOqb {
        Dejan el resultado en ultimoError(): vacío si salió bien. */
     void instalarAtmosphere(const std::string& url);  // respalda, descarga y extrae
     void quitarAtmosphere();                          // vuelve al respaldo
-    void activar();
+    void activar();  // también reaplica o repara si ya estaba activo
     void desactivar();
     const std::string& ultimoError();
     const std::vector<std::string>& ultimasNotas();

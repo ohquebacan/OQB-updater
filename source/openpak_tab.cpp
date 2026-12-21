@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <memory>
 
 #include "confirm_page.hpp"
 #include "donar_page.hpp"
@@ -13,6 +14,7 @@
 #include "hora.hpp"
 #include "openpak_oqb.hpp"
 #include "pack_list_item.hpp"
+#include "progress_event.hpp"
 #include "utils.hpp"
 #include "worker_page.hpp"
 
@@ -113,6 +115,78 @@ namespace {
         brls::Application::pushView(frame);
     }
 
+    std::string t(const std::string& clave) { return i18n::getStr("menus/openpak/" + clave); }
+
+    /* El resultado de su diagnóstico, fila por fila, como lo muestra su app
+       (diag_value y diag_advice de diagnostics.c, con nuestros textos). */
+    std::string valorDiag(const diagnostics& d, int fila)
+    {
+        if (fila == 0) return !d.enabled ? t("diag_off") : d.hosts_ok ? t("diag_match") : t("diag_check_rules");
+        if (fila == 8) return d.reboot ? t("diag_reboot_needed") : t("diag_no_changes");
+        if (d.reboot || !d.enabled) return t("diag_skipped");
+        if (fila == 1) {
+            switch (d.cert) {
+                case CERT_ACTIVE: return t("diag_active");
+                case CERT_INACTIVE: return t("diag_not_active");
+                case CERT_SKIPPED: return t("diag_skipped");
+                default: return t("diag_probe_error");
+            }
+        }
+        if (!d.online) return t("diag_offline");
+        switch (fila) {
+            case 2: {
+                switch (d.dns) {
+                    case DNS_DISTINCT: return t("diag_dns_distinct");
+                    case DNS_SAME: return t("diag_dns_same");
+                    case DNS_BLOCKED: return t("diag_dns_blocked");
+                    case DNS_FAILED: return t("diag_dns_failed");
+                    default: return t("diag_skipped");
+                }
+            }
+            case 3: return d.profile ? t("diag_reached") : t("diag_unavailable");
+            case 4: return d.auth ? t("diag_reached") : t("diag_unavailable");
+            case 5:
+            case 6: {
+                if (d.udp_error) return t("diag_probe_error");
+                const unsigned r = (d.replies >> (2 * (fila - 5))) & 3;
+                return r == 3 ? "10025 + 10125" : r == 2 ? "10125" : r == 1 ? "10025" : t("diag_no_reply");
+            }
+            default: return d.changed ? t("diag_nat_varies") : d.replies == 15 ? t("diag_nat_stable") : t("diag_nat_unknown");
+        }
+    }
+
+    std::string consejoDiag(const diagnostics& d)
+    {
+        if (!d.enabled) return t("diag_tip_off");
+        if (d.reboot) return t("diag_tip_reboot");
+        if (!d.hosts_ok || d.cert != CERT_ACTIVE) return t("diag_tip_reapply");
+        if (!d.online) return t("diag_tip_offline");
+        if (d.dns != DNS_DISTINCT) return t("diag_tip_dns");
+        if (!d.profile || !d.auth) return t("diag_tip_server");
+        if (d.udp_error || d.replies != 15) return t("diag_tip_udp");
+        if (d.changed) return t("diag_tip_nat");
+        return t("diag_tip_ok");
+    }
+
+    void diagnostico(const nlohmann::ordered_json& nxlinks)
+    {
+        const openpakOqb::Estado e = openpakOqb::leer(nxlinks);
+        auto texto = std::make_shared<std::string>();
+        brls::StagedAppletFrame* frame = new brls::StagedAppletFrame();
+        frame->setTitle(t("diag"));
+        frame->addStage(new WorkerPage(frame, t("diag_working"), [e, texto]() {
+            const diagnostics d = openpakOqb::diagnosticar(e);
+            static const char* const filas[] = {"diag_hosts", "diag_cert", "diag_dns", "diag_profile", "diag_auth",
+                                                "diag_udp1", "diag_udp2", "diag_nat", "diag_reboot"};
+            std::string s;
+            for (int i = 0; i < 9; i++) s += t(filas[i]) + ": " + valorDiag(d, i) + "\n";
+            *texto = s + "\n" + consejoDiag(d);
+            ProgressEvent::instance().setStep(ProgressEvent::instance().getMax());
+        }));
+        frame->addStage(new ConfirmPage_Deferred(frame, texto));
+        brls::Application::pushView(frame);
+    }
+
 }  // namespace
 
 bool OpenPakTab::seen()
@@ -164,6 +238,13 @@ void OpenPakTab::armar()
     this->firma = firmaDe(e);
 
     this->addView(new brls::Label(brls::LabelStyle::DESCRIPTION, "menus/openpak/intro"_i18n, true));
+
+    // Avisos, como los que da su app al abrirse.
+    for (const auto& a : openpakOqb::avisos(e)) {
+        PackListItem* item = new PackListItem(fmt::format(t(a.clave), a.dato), "", fmt::format(t(a.clave + "_sub"), a.dato));
+        item->setWarningValue("menus/openpak/check"_i18n);
+        this->addView(item);
+    }
 
     this->addView(new HeaderOqb("menus/openpak/steps"_i18n));
 
@@ -218,8 +299,21 @@ void OpenPakTab::armar()
         const std::string fw = e.firmware;
         item->getClickEvent()->subscribe([activo, listo, emu, fwOk, fw](brls::View*) {
             if (activo) {
-                flujo("menus/openpak/turn_off"_i18n, "menus/openpak/turn_off_explain"_i18n,
-                      []() { openpakOqb::desactivar(); }, "menus/openpak/turned_off"_i18n, true);
+                // Reaplicar: toma una CA o reglas nuevas y repara lo que falte,
+                // como elegir OpenPak de nuevo en su app.
+                brls::Dialog* d = new brls::Dialog(t("active_ask"));
+                d->addButton(t("reapply"), [d](brls::View*) {
+                    d->close([]() {
+                        flujo(t("reapply"), t("reapply_explain"), []() { openpakOqb::activar(); }, t("reapplied"), true);
+                    });
+                });
+                d->addButton(t("turn_off"), [d](brls::View*) {
+                    d->close([]() {
+                        flujo(t("turn_off"), t("turn_off_explain"), []() { openpakOqb::desactivar(); }, t("turned_off"), true);
+                    });
+                });
+                d->setCancelable(true);
+                d->open();
                 return;
             }
             if (!emu) { util::showDialogBoxInfo("menus/openpak/only_emummc"_i18n); return; }
@@ -249,6 +343,13 @@ void OpenPakTab::armar()
             item->setPositiveValue("menus/openpak/ok"_i18n);
         else
             item->setWarningValue("menus/openpak/check"_i18n);
+        this->addView(item);
+    }
+
+    // Su diagnóstico de red.
+    {
+        PackListItem* item = new PackListItem(t("diag"), "", t("diag_sub"));
+        item->getClickEvent()->subscribe([this](brls::View*) { diagnostico(this->nxlinks); });
         this->addView(item);
     }
 
