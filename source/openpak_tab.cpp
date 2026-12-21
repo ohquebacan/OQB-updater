@@ -92,7 +92,7 @@ namespace {
     std::string firmaDe(const openpakOqb::Estado& e)
     {
         return e.variante + (e.atmosphereSd ? "1" : "0") + (e.atmosphereEnUso ? "1" : "0") + (e.respaldo ? "1" : "0") +
-               (e.activo ? "1" : "0") + (e.aioPendiente ? "1" : "0") + (e.reiniciarRed ? "1" : "0") + std::to_string(e.emummc) +
+               (e.activo ? "1" : "0") + (e.aioPendiente ? "1" : "0") + (e.reiniciarRed ? "1" : "0") + (e.porMover ? "1" : "0") + std::to_string(e.emummc) +
                openpakOqb::usuarioVinculado();
     }
 
@@ -518,6 +518,11 @@ void OpenPakTab::armar()
         estado = e.activo ? t("hero_ams_missing") : t("hero_install");
         accion = t("btn_install");
         hacer = [variante, url]() { instalar(variante, url); };
+    }
+    else if (e.activo && e.porMover) {
+        estado = t("hero_move");
+        accion = t("reapply");
+        hacer = []() { reaplicar(); };
     }
     else if (!e.activo) {
         estado = t("hero_activate");

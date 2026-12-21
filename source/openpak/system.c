@@ -245,7 +245,11 @@ bool openpak_boot_build(const uint8_t *source, size_t size, uint8_t **out, size_
     *out = result; *out_size = used; return true;
 }
 
+#ifdef OQB_UPDATER
+static void path(char out[512],const char *p) { snprintf(out,512,"%s%s",openpak_root,oqb_lado(p)); }
+#else
 static void path(char out[512],const char *p) { snprintf(out,512,"%s%s",openpak_root,p); }
+#endif
 static bool exists(const char *p) { char full[512]; path(full,p); struct stat st; return stat(full,&st)==0; }
 static bool erase(const char *p) { char full[512]; path(full,p); return remove(full)==0 || errno==ENOENT; }
 static bool move(const char *a,const char *b) { char x[512],y[512];path(x,a);path(y,b);return rename(x,y)==0; }

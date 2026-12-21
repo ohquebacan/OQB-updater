@@ -37,7 +37,11 @@ static const int bundle_count = (int)(sizeof(bundles) / sizeof(bundles[0]));
 #endif
 
 static void path_under_root(char *out, int outlen, const char *path) {
+#ifdef OQB_UPDATER
+    snprintf(out, outlen, "%s%s", openpak_root, oqb_lado(path));
+#else
     snprintf(out, outlen, "%s%s", openpak_root, path);
+#endif
 }
 
 // mkdir -p for the directories above a bundle file.

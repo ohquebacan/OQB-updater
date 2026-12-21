@@ -18,6 +18,15 @@
 // Path prefix in front of /atmosphere/... — "" on the console, a temp dir in the host test.
 extern const char *openpak_root;
 
+#ifdef OQB_UPDATER
+/* OQB: con 1, los titulos y parches de OpenPak van a contents_emummc/ y
+   exefs_patches_emummc/ (nuestro Atmosphere los usa solo en emuMMC). */
+extern int oqb_por_lado;
+/* La ruta del lado emuMMC si p es de OpenPak y oqb_por_lado esta puesto; si no, p.
+   Devuelve uno de 8 buffers rotativos. */
+const char *oqb_lado(const char *p);
+#endif
+
 // The rules in force, resolved on first use and cached. Never NULL: the compiled
 // fallback always answers.
 const openpak_policy *openpak_active_policy(void);

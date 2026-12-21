@@ -109,12 +109,48 @@ namespace openpakOqb {
         }
     }  // namespace
 
+    /* La marca de nuestro Atmosphère (en curso): OpenPak solo en emuMMC. Con
+       ella, sus títulos y parches van a contents_emummc/ y exefs_patches_emummc/
+       (ver oqb_lado en openpak/hosts.c). */
+    bool porLado()
+    {
+        u8 v = 0;
+        u64 tam = 0;
+        const bool si = R_SUCCEEDED(setsysGetSettingsItemValue("atmosphere", "oqb_openpak_por_lado", &v, sizeof(v), &tam)) && tam == sizeof(v) && v == 1;
+        oqb_por_lado = si ? 1 : 0;
+        return si;
+    }
+
+    namespace {
+        // Piezas de una instalación de antes, que sirven a emuMMC y a sysMMC.
+        bool instaladoParaAmbas()
+        {
+            return existe("/atmosphere/contents/01FE000000000F00") || existe("/atmosphere/exefs_patches/openpak_bcat_key") ||
+                   existe("/atmosphere/exefs_patches/openpak_news_no_dauth");
+        }
+
+        // Quita esas piezas con su propio código (las reglas de red no se tocan).
+        void quitarParaAmbas()
+        {
+            const int antes = oqb_por_lado;
+            oqb_por_lado = 0;
+            char err[192] = "", nota[192] = "";
+            openpak_oqb_remove(err, sizeof(err));
+            openpak_ca_remove(err, sizeof(err));
+            openpak_patches_remove();
+            openpak_fetchd_remove(nota, sizeof(nota));
+            oqb_por_lado = antes;
+        }
+    }  // namespace
+
     const std::string& ultimoError() { return error; }
     const std::vector<std::string>& ultimasNotas() { return notas; }
 
     Estado leer(const nlohmann::ordered_json& nxlinks)
     {
         Estado e;
+        e.porLado = porLado();
+        e.porMover = e.porLado && instaladoParaAmbas();
         const bool nexus = NexusTab::instalado();
         const bool oc = existe(HOC_KIP);
         e.variante = nexus ? (oc ? "nexus-oc" : "nexus") : (oc ? "oc" : "normal");
@@ -301,6 +337,8 @@ namespace openpakOqb {
             terminar();
             return;
         }
+        // Con nuestro Atmosphère nuevo, lo de antes (para las dos NAND) se quita y se pone solo en emuMMC.
+        if (porLado() && instaladoParaAmbas()) quitarParaAmbas();
         // Las reglas de red vigentes de openpak.org (si no hay internet, las guardadas).
         openpak_network_refresh(nota, sizeof(nota));
         if (nota[0]) notas.push_back(nota);
@@ -348,6 +386,7 @@ namespace openpakOqb {
         error.clear();
         notas.clear();
         char err[192] = "", nota[192] = "";
+        if (porLado() && instaladoParaAmbas()) quitarParaAmbas();
         if (!openpak_oqb_remove(err, sizeof(err))) {
             error = err;
             terminar();

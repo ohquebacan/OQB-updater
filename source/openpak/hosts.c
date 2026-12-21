@@ -5,6 +5,7 @@
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <strings.h>
 #include <string.h>
 #include <sys/stat.h>
 
@@ -156,6 +157,45 @@ void openpak_policy_reload(void) {
 }
 
 const char *openpak_root = "";
+
+#ifdef OQB_UPDATER
+int oqb_por_lado = 0;
+
+const char *oqb_lado(const char *p) {
+    static const char *const contents[] = {
+        "/atmosphere/contents/0100000000000800",  // certificados de confianza
+        "/atmosphere/contents/0100000000000803",  // los del navegador
+        "/atmosphere/contents/01FE000000000F00",  // openpak-fetchd
+    };
+    static char buf[8][512];
+    static int next = 0;
+    if (!oqb_por_lado || !p) return p;
+    const char *rest = NULL;
+    const char *side = NULL;
+    for (size_t i = 0; i < sizeof(contents) / sizeof(contents[0]); i++) {
+        size_t n = strlen(contents[i]);
+        if (strncasecmp(p, contents[i], n) == 0 && (p[n] == '\0' || p[n] == '/')) {
+            side = "/atmosphere/contents_emummc";
+            rest = p + strlen("/atmosphere/contents");
+            break;
+        }
+    }
+    if (!side) {
+        static const char patches[] = "/atmosphere/exefs_patches/";
+        const size_t n = sizeof(patches) - 1;
+        if (strncmp(p, patches, n) == 0 &&
+            (strncmp(p + n, "openpak", 7) == 0 || strncmp(p + n, "disable_ca_verification", 23) == 0)) {
+            side = "/atmosphere/exefs_patches_emummc";
+            rest = p + n - 1;
+        }
+    }
+    if (!side) return p;
+    char *out = buf[next];
+    next = (next + 1) % 8;
+    snprintf(out, sizeof(buf[0]), "%s%s", side, rest);
+    return out;
+}
+#endif
 
 static const char *const hosts_files[] = {
     "/atmosphere/hosts/default.txt",

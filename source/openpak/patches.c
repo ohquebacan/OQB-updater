@@ -132,14 +132,20 @@ static const char *const superseded_files_browser_bad[] = {
     "B9D56879C3C08E3E2FD79DF952715D38.ips",
 };
 
+#ifdef OQB_UPDATER
+#define LADO(p) oqb_lado(p)
+#else
+#define LADO(p) (p)
+#endif
+
 static int remove_superseded_one(const char *dir, const char *const *files, size_t n) {
     int removed = 0;
     char path[512];
     for (size_t i = 0; i < n; i++) {
-        snprintf(path, sizeof(path), "%s%s/%s", openpak_root, dir, files[i]);
+        snprintf(path, sizeof(path), "%s%s/%s", openpak_root, LADO(dir), files[i]);
         if (remove(path) == 0) removed++;
     }
-    snprintf(path, sizeof(path), "%s%s", openpak_root, dir);
+    snprintf(path, sizeof(path), "%s%s", openpak_root, LADO(dir));
     rmdir(path); // only succeeds when nothing else is in it
     return removed;
 }
@@ -189,7 +195,7 @@ int openpak_patches_install(void) {
     int written = 0;
     for (int i = 0; i < patch_set_count; i++) {
         char dest_dir[320];
-        snprintf(dest_dir, sizeof(dest_dir), "%s%s", openpak_root, patch_sets[i][1]);
+        snprintf(dest_dir, sizeof(dest_dir), "%s%s", openpak_root, LADO(patch_sets[i][1]));
         make_dirs(dest_dir);
 
         DIR *d = opendir(patch_sets[i][0]);
@@ -218,7 +224,7 @@ int openpak_patches_remove(void) {
             const char *dot = strrchr(e->d_name, '.');
             if (!dot || strcmp(dot, ".ips") != 0) continue;
             char to[512];
-            snprintf(to, sizeof(to), "%s%s/%s", openpak_root, patch_sets[i][1], e->d_name);
+            snprintf(to, sizeof(to), "%s%s/%s", openpak_root, LADO(patch_sets[i][1]), e->d_name);
             if (remove(to) == 0) removed++;
         }
         closedir(d);
