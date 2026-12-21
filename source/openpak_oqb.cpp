@@ -183,7 +183,7 @@ namespace openpakOqb {
         std::vector<Aviso> v;
         if (e.activo && !e.firmwareOk)
             v.push_back({"aviso_fw", e.firmware});
-        else if (e.activo && !e.atmosphereEnUso)
+        else if (e.activo && !e.atmosphereEnUso && !e.aioPendiente)  // con .aio pendiente, la tarjeta ya pide reiniciar
             v.push_back({"aviso_ams", ""});
         if (e.activo && !openpak_fetchd_active()) {
             // Las reglas de red cambiaron desde que se activó (su app avisa igual).
