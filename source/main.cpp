@@ -36,6 +36,10 @@ extern "C" u32 __nx_applet_exit_mode;
 #include "warning_page.hpp"
 #include "utils.hpp"
 
+#include <cstring>
+#include <vector>
+#include <nanovg/stb_image.h>
+
 namespace i18n = brls::i18n;
 using namespace i18n::literals;
 
@@ -200,18 +204,19 @@ namespace {
     /* Abierta desde el Álbum (modo applet) la app tiene poca memoria y puede
        tumbar el HOME junto con el Álbum. No se carga nada: solo un aviso con
        la forma correcta de abrirla, y se cierra. */
-    void avisoModoApplet()
+    // El aviso en texto, por si no se puede mostrar la imagen.
+    void avisoModoAppletTexto()
     {
         consoleInit(nullptr);
         padConfigureInput(1, HidNpadStyleSet_NpadStandard);
         PadState pad;
         padInitializeDefault(&pad);
-        printf("\n\n\x1b[33m  OQB Updater no se puede abrir desde el Album (modo applet).\x1b[0m\n\n");
+        printf("\n\n\x1b[31m  OQB Updater no se puede abrir desde el Album (modo applet).\x1b[0m\n\n");
         printf("  En este modo tiene muy poca memoria y puede cerrar el menu HOME.\n\n");
         printf("  Como abrirla bien:\n");
         printf("    - Desde su icono en el menu HOME, o\n");
         printf("    - manteniendo R mientras abres cualquier juego.\n\n\n");
-        printf("\x1b[33m  OQB Updater can't open from the Album (applet mode).\x1b[0m\n\n");
+        printf("\x1b[31m  OQB Updater can't open from the Album (applet mode).\x1b[0m\n\n");
         printf("  Open it from its HOME menu icon, or hold R while launching any game.\n\n\n");
         printf("  Pulsa + o B para salir / Press + or B to exit.\n");
         consoleUpdate(nullptr);
@@ -221,6 +226,61 @@ namespace {
             svcSleepThread(16'000'000ULL);
         }
         consoleExit(nullptr);
+    }
+
+    /* Abierta desde el Álbum (modo applet) la app tiene poca memoria y puede
+       tumbar el HOME junto con el Álbum. No se carga la interfaz: solo una
+       imagen fija (romfs:/applet/, en el idioma del sistema) pintada en el
+       framebuffer, y se cierra con B o +. */
+    void avisoModoApplet()
+    {
+        bool es = true;
+        if (R_SUCCEEDED(setInitialize())) {
+            u64 codigo = 0;
+            if (R_SUCCEEDED(setGetSystemLanguage(&codigo))) {
+                char l[9] = {};
+                std::memcpy(l, &codigo, 8);
+                es = std::strncmp(l, "es", 2) == 0;
+            }
+            setExit();
+        }
+        int w = 0, h = 0, n = 0;
+        unsigned char* img = nullptr;
+        if (R_SUCCEEDED(romfsInit())) {
+            if (FILE* f = std::fopen(es ? "romfs:/applet/applet_es.jpg" : "romfs:/applet/applet_en.jpg", "rb")) {
+                std::vector<unsigned char> datos;
+                unsigned char buf[16384];
+                for (size_t r; (r = std::fread(buf, 1, sizeof(buf), f)) > 0;) datos.insert(datos.end(), buf, buf + r);
+                std::fclose(f);
+                img = stbi_load_from_memory(datos.data(), (int)datos.size(), &w, &h, &n, 4);
+            }
+            romfsExit();
+        }
+        if (!img || w != 1280 || h != 720) {
+            if (img) stbi_image_free(img);
+            avisoModoAppletTexto();
+            return;
+        }
+        Framebuffer fb;
+        if (R_FAILED(framebufferCreate(&fb, nwindowGetDefault(), 1280, 720, PIXEL_FORMAT_RGBA_8888, 2))) {
+            stbi_image_free(img);
+            avisoModoAppletTexto();
+            return;
+        }
+        framebufferMakeLinear(&fb);
+        padConfigureInput(1, HidNpadStyleSet_NpadStandard);
+        PadState pad;
+        padInitializeDefault(&pad);
+        while (appletMainLoop()) {
+            padUpdate(&pad);
+            if (padGetButtonsDown(&pad) & (HidNpadButton_Plus | HidNpadButton_B)) break;
+            u32 stride = 0;
+            auto* destino = static_cast<unsigned char*>(framebufferBegin(&fb, &stride));
+            for (int y = 0; y < 720; y++) std::memcpy(destino + y * stride, img + y * 1280 * 4, 1280 * 4);
+            framebufferEnd(&fb);
+        }
+        framebufferClose(&fb);
+        stbi_image_free(img);
     }
 }  // namespace
 
