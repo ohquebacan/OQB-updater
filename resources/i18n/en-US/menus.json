@@ -460,7 +460,8 @@
         "summary_fail": "Some protections are down. The console may reach Nintendo.",
         "nextendo": "Nextendo",
         "nextendo_detail": "Normal while you use Nextendo. {}",
-        "summary_nextendo": "These protections are off because you are using Nextendo, which needs to reach its servers. This is normal while you use it. If you are not using Nextendo, check it: the console may reach Nintendo."
+        "summary_nextendo": "These protections are off because you are using Nextendo, which needs to reach its servers. This is normal while you use it. If you are not using Nextendo, check it: the console may reach Nintendo.",
+        "summary_openpak": "All protections are active. OpenPak sends Nintendo traffic to its own servers, so the console does not connect to Nintendo."
     },
     "app_update": {
         "entry": "Update app ({} → {})",
@@ -884,7 +885,9 @@
         "prot_otra_nand": "Protected on this NAND",
         "prot_otra_nand_sub": "Nextendo is active on the {}. This one still blocks Nintendo.",
         "prot_sysnand_online": "Online on sysNAND",
-        "prot_sysnand_online_sub": "Turned on in hekate. Use it with care: it connects to Nintendo. A for more."
+        "prot_sysnand_online_sub": "Turned on in hekate. Use it with care: it connects to Nintendo. A for more.",
+        "prot_openpak": "Protected with OpenPak",
+        "prot_openpak_sub": "Nintendo traffic goes to OpenPak's servers: the console does not connect to Nintendo."
     },
     "nexus": {
         "subtitulo": "Your games on a USB drive or flash drive",

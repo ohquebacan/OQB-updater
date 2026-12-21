@@ -481,7 +481,8 @@
         "summary_fail": "Hay protecciones caidas. La consola puede conectarse a Nintendo.",
         "nextendo": "Por Nextendo",
         "nextendo_detail": "Normal mientras uses Nextendo. {}",
-        "summary_nextendo": "Estas protecciones están apagadas porque estás usando Nextendo, que necesita conectarse a sus servidores. Es normal mientras lo uses. Si no estás usando Nextendo, revísalo: la consola puede conectarse a Nintendo."
+        "summary_nextendo": "Estas protecciones están apagadas porque estás usando Nextendo, que necesita conectarse a sus servidores. Es normal mientras lo uses. Si no estás usando Nextendo, revísalo: la consola puede conectarse a Nintendo.",
+        "summary_openpak": "Todas las protecciones están activas. OpenPak manda lo de Nintendo a sus propios servidores, así que la consola no se conecta a Nintendo."
     },
     "app_update": {
         "entry": "Actualizar app ({} → {})",
@@ -905,7 +906,9 @@
         "prot_otra_nand": "Protegida en esta NAND",
         "prot_otra_nand_sub": "Nextendo está activo en la {}. Esta sigue bloqueando a Nintendo.",
         "prot_sysnand_online": "En línea en sysNAND",
-        "prot_sysnand_online_sub": "Activado en hekate. Úsala con precaución: se conecta a Nintendo. A para ver más."
+        "prot_sysnand_online_sub": "Activado en hekate. Úsala con precaución: se conecta a Nintendo. A para ver más.",
+        "prot_openpak": "Protegida con OpenPak",
+        "prot_openpak_sub": "Lo de Nintendo va a los servidores de OpenPak: la consola no se conecta a Nintendo."
     },
     "nexus": {
         "subtitulo": "Tus juegos en un disco o memoria USB",

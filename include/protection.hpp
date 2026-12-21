@@ -40,6 +40,9 @@ namespace protection {
            ella: no bloquea porque se eligio asi. Es aviso, no falla, pero el
            bloqueo DNS sigue sin estar puesto (dnsBlockingOk lo sabe). */
         bool sysnandOnline = false;
+        /* Bien porque OpenPak manda lo de Nintendo a sus servidores: la consola
+           no llega a Nintendo. Se marca para explicarlo como OpenPak. */
+        bool byOpenPak = false;
     };
 
     /* Lo que solo se sabe con la consola encendida: como resuelve el DNS de
@@ -120,6 +123,8 @@ namespace protection {
 
     // true si hay fallas y todas son por Nextendo.
     bool failedOnlyByNextendo(const std::vector<Check>& checks);
+    // true si alguna comprobacion sale bien gracias a OpenPak (activo en esta NAND).
+    bool openPakActive(const std::vector<Check>& checks);
 
     /* true si el bloqueo DNS esta activo: el MITM encendido y un fichero de
        hosts que mande lo de Nintendo a ninguna parte.

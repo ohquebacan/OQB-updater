@@ -45,6 +45,17 @@ namespace protection {
                    std::end(NEXTENDO_SERVERS);
         }
 
+        /* Los servidores de OpenPak (la red de openpak_oqb y la prueba de NAT de
+           su bloque de hosts). Lo de Nintendo mandado ahi no llega a Nintendo.
+           Si cambian, se da como falla, que es el lado seguro. */
+        constexpr const char* OPENPAK_SERVERS[] = {"145.241.199.19", "145.241.228.207"};
+
+        bool isOpenPakServer(const std::string& ip)
+        {
+            return std::find(std::begin(OPENPAK_SERVERS), std::end(OPENPAK_SERVERS), ip) !=
+                   std::end(OPENPAK_SERVERS);
+        }
+
         std::string readFile(const std::string& path)
         {
             std::ifstream f(path, std::ios::binary);
@@ -99,6 +110,8 @@ namespace protection {
             // Manda lo de Nintendo a otro servidor publico, que no sabemos cual
             // es: puede ser el de Nintendo.
             RedirectsOther,
+            // Manda lo de Nintendo a OpenPak: protege igual que bloquear.
+            RedirectsOpenPak,
         };
 
         HostsResult inspectHostsFile(const std::string& path, std::string& out_detail)
@@ -118,6 +131,7 @@ namespace protection {
             int rules = 0;
             bool blocks_nintendo = false;
             std::string nextendo_ip;
+            std::string openpak_ip;
             std::string other_ip;
             std::istringstream ss(contents);
             std::string line;
@@ -139,7 +153,7 @@ namespace protection {
                 std::istringstream fields(line);
                 std::string ip;
                 fields >> ip;
-                std::string& slot = isNextendoServer(ip) ? nextendo_ip : other_ip;
+                std::string& slot = isNextendoServer(ip) ? nextendo_ip : isOpenPakServer(ip) ? openpak_ip : other_ip;
                 if (slot.empty()) slot = ip;
             }
 
@@ -154,6 +168,10 @@ namespace protection {
             if (!nextendo_ip.empty()) {
                 out_detail = "manda lo de nintendo a Nextendo (" + nextendo_ip + ")";
                 return HostsResult::RedirectsNextendo;
+            }
+            if (!openpak_ip.empty()) {
+                out_detail = std::to_string(rules) + " reglas de OpenPak: lo de Nintendo va a sus servidores (" + openpak_ip + ")";
+                return HostsResult::RedirectsOpenPak;
             }
             if (!blocks_nintendo) {
                 out_detail = std::to_string(rules) + " reglas, pero ninguna bloquea nintendo";
@@ -201,6 +219,11 @@ namespace protection {
               Preguntarle al DNS por un host de Nintendo si lo dice. */
         if (rt.dns == Runtime::Dns::Blocked) {
             checks.push_back({"DNS MITM activado", Status::Ok, "probado: " + rt.dnsDetail, true});
+        }
+        else if (rt.dns == Runtime::Dns::Redirected && isOpenPakServer(rt.dnsAddress)) {
+            Check c{"DNS MITM activado", Status::Ok, "probado: " + rt.dnsDetail + ", va a OpenPak", true};
+            c.byOpenPak = true;
+            checks.push_back(c);
         }
         else if (rt.dns == Runtime::Dns::Redirected && sysnand_online_here && !isNextendoServer(rt.dnsAddress)) {
             Check c{"DNS MITM activado", Status::Warning,
@@ -282,9 +305,13 @@ namespace protection {
 
         std::string default_detail;
         const HostsResult default_result = inspectHostsFile(root + HOSTS_DIR + "default.txt", default_detail);
-        const bool default_blocks = default_result == HostsResult::Blocks;
+        const bool default_blocks = default_result == HostsResult::Blocks || default_result == HostsResult::RedirectsOpenPak;
         note("hosts/default.txt", default_result);
-        checks.push_back({"hosts/default.txt", default_blocks ? Status::Ok : Status::Fail, default_detail, true});
+        {
+            Check c{"hosts/default.txt", default_blocks ? Status::Ok : Status::Fail, default_detail, true};
+            c.byOpenPak = default_result == HostsResult::RedirectsOpenPak;
+            checks.push_back(c);
+        }
 
         for (const char* name : {"emummc.txt", "sysmmc.txt"}) {
             std::string detail;
@@ -294,6 +321,13 @@ namespace protection {
                 case HostsResult::Blocks:
                     checks.push_back({std::string("hosts/") + name, Status::Ok, detail, true});
                     break;
+
+                case HostsResult::RedirectsOpenPak: {
+                    Check c{std::string("hosts/") + name, Status::Ok, detail, true};
+                    c.byOpenPak = true;
+                    checks.push_back(c);
+                    break;
+                }
 
                 case HostsResult::Absent:
                     // Faltar es lo normal y no rompe nada: manda default.txt.
@@ -634,6 +668,11 @@ namespace protection {
         return anyFailed(checks) && std::all_of(checks.begin(), checks.end(), [](const Check& c) {
                    return c.status != Status::Fail || c.byNextendo;
                });
+    }
+
+    bool openPakActive(const std::vector<Check>& checks)
+    {
+        return std::any_of(checks.begin(), checks.end(), [](const Check& c) { return c.byOpenPak; });
     }
 
     bool anyFailed(const std::vector<Check>& checks)

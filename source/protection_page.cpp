@@ -38,6 +38,7 @@ ProtectionPage::ProtectionPage() : brls::AppletFrame(true, true)
         brls::LabelStyle::DESCRIPTION,
         protection::failedOnlyByNextendo(checks) ? "menus/protection/summary_nextendo"_i18n
         : protection::anyFailed(checks)          ? "menus/protection/summary_fail"_i18n
+        : protection::openPakActive(checks)      ? "menus/protection/summary_openpak"_i18n
                                                  : "menus/protection/summary_ok"_i18n,
         true));
 
