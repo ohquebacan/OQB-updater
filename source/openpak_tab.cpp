@@ -29,6 +29,13 @@ namespace {
     constexpr const char CONFIRMADOS_PATH[] = "/config/aio-switch-updater/openpak_checklist.json";
     constexpr const char WEB[] = "https://openpak.org";
     constexpr const char DISCORD[] = "https://discord.gg/dmztkueT5u";  // el de openpak.org y su documentación
+
+    // Una entrada con icono en su tarjeta (PaginaOqb lo dibuja a la izquierda).
+    class ItemConIcono : public PackListItem, public ConIcono
+    {
+    public:
+        using PackListItem::PackListItem;
+    };
     // Para probar sin publicar: un zip en la SD gana a la descarga.
     constexpr const char ZIP_LOCAL[] = "/config/aio-switch-updater/openpak/";
     int visto = -1;
@@ -653,7 +660,8 @@ void OpenPakTab::armar()
     }
     // Su comunidad en Discord: el QR para abrirla en el teléfono.
     {
-        PackListItem* item = new PackListItem(t("discord"), "", t("discord_sub"));
+        ItemConIcono* item = new ItemConIcono(t("discord"), "", t("discord_sub"));
+        item->iconoRuta = "romfs:/openpak/discord.png";
         item->getClickEvent()->subscribe([](brls::View*) {
             brls::List* l = new brls::List();
             l->addView(new QrFilaView(DISCORD, t("discord_steps")));
