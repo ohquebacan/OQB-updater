@@ -349,7 +349,7 @@ namespace {
         Tarjeta(std::string estado, bool bien, std::vector<std::string> chips)
             : estado(std::move(estado)), bien(bien), chips(std::move(chips))
         {
-            this->setHeight(150);
+            this->setHeight(172);
         }
         void layout(NVGcontext*, brls::Style*, brls::FontStash*) override {}
         void draw(NVGcontext* vg, int x, int y, unsigned width, unsigned height, brls::Style*, brls::FrameContext* ctx) override
@@ -368,24 +368,28 @@ namespace {
             nvgFontSize(vg, 30.0f);
             nvgFillColor(vg, this->a(ctx->theme->textColor));
             nvgBeginPath(vg);
-            nvgText(vg, tx, y + 24, "OpenPak", nullptr);
-            nvgFontSize(vg, 20.0f);
+            nvgText(vg, tx, y + 20, "OpenPak", nullptr);
+            /* Hasta dos líneas; las píldoras van abajo, siempre debajo del texto. */
+            nvgFontSize(vg, 18.0f);
+            nvgTextLineHeight(vg, 1.2f);
             nvgFillColor(vg, this->a(this->bien ? oqb::verdeTexto() : oqb::doradoTexto()));
             nvgBeginPath(vg);
-            nvgTextBox(vg, tx, y + 62, width - (tx - x) - 24 - this->reservaDerecha, this->estado.c_str(), nullptr);
+            nvgTextBox(vg, tx, y + 58, width - (tx - x) - 24 - this->reservaDerecha, this->estado.c_str(), nullptr);
+            nvgTextLineHeight(vg, 1.0f);
+            const float py = y + height - 44;
             // Las pildoras: variante, dónde corre y firmware.
             float cx = tx;
             nvgFontSize(vg, 15.0f);
             for (const auto& c : this->chips) {
                 const float w = nvgTextBounds(vg, 0, 0, c.c_str(), nullptr, nullptr) + 20.0f;
                 nvgBeginPath(vg);
-                nvgRoundedRect(vg, cx, y + 102, w, 26, 8.0f);
+                nvgRoundedRect(vg, cx, py, w, 26, 8.0f);
                 nvgFillColor(vg, this->a(oqb::tarjetaFila()));
                 nvgFill(vg);
                 nvgFillColor(vg, this->a(ctx->theme->descriptionColor));
                 nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
                 nvgBeginPath(vg);
-                nvgText(vg, cx + w / 2, y + 115, c.c_str(), nullptr);
+                nvgText(vg, cx + w / 2, py + 13, c.c_str(), nullptr);
                 nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
                 cx += w + 8;
             }

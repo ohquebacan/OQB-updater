@@ -1531,6 +1531,6 @@
         "credits_sub": "openpak.org · licencia AGPL-3.0",
         "step_account_linked": "Vinculado: {}",
         "account_steps": "1. Escanea el QR y crea tu cuenta gratis en openpak.org.\n2. En Ajustes › Usuarios, vincula tu usuario con esa cuenta.\n3. Actualiza tus juegos antes de jugar en línea.",
-        "hero_move": "Tu Atmosphère ya deja OpenPak solo en emuMMC. Toca Reaplicar para mover sus piezas y dejar sysMMC limpia."
+        "hero_move": "OpenPak ya puede ir solo en emuMMC. Toca Reaplicar y sysMMC queda limpia."
     }
 }
