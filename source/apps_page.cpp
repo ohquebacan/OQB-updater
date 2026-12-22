@@ -1031,14 +1031,22 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
                 nvgStroke(vg);
                 if (estilo == 2) fg = rojo;
             }
-            // Sin el dibujo del botón: la misma tecla hace otra cosa en la lista (6.5.2).
-            (void)tecla;
-            const float cy = byy + bh / 2;
-            nvgFontSize(vg, 17.0f);
+            // El botón dibujado a la izquierda; el texto ya viene sin su glifo (textoAccion).
+            const float cx = bx + 30.0f, cy = byy + bh / 2;
+            nvgBeginPath(vg);
+            nvgCircle(vg, cx, cy, 12.0f);
             nvgFillColor(vg, fg);
+            nvgFill(vg);
+            nvgFontSize(vg, 14.0f);
+            nvgFillColor(vg, estilo == 0 ? this->a(oqb::esmeralda()) : this->a(ctx->theme->backgroundColorRGB));
             nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
             nvgBeginPath(vg);
-            nvgText(vg, bx + bw / 2, cy + 1, cortar(vg, t, bw - 24.0f).c_str(), nullptr);
+            nvgText(vg, cx, cy + 1, tecla, nullptr);
+            nvgFontSize(vg, 17.0f);
+            nvgFillColor(vg, fg);
+            nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+            nvgBeginPath(vg);
+            nvgText(vg, bx + 52.0f, cy + 1, cortar(vg, t, bw - 62.0f).c_str(), nullptr);
         };
         // Tocar un botón de la ficha hace lo mismo que su tecla con el foco en la ficha.
         auto enFicha = [this, pulsar](int b) {
