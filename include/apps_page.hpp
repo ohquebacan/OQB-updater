@@ -74,6 +74,11 @@ private:
     void abrirCategorias();
     void actualizarTodas();
     void abrirElegida();
+    void saltarGrupo(int dir);
+    void ponerHints();
+    std::string textoAccion(const App& a);
+    bool enPanel = false;  // el foco en la ficha de la derecha (como la ficha de Ports)
+    std::string firmaHints;
     // Aviso de la ficha (se activa al reiniciar, reemplaza a otra): se arma al cambiar la elegida.
     std::string avisoUrl, aviso;
     int avisoGen = -1;

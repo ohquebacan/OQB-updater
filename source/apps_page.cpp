@@ -124,23 +124,61 @@ AppsPage::AppsPage(const nlohmann::ordered_json& nxlinks, const nlohmann::ordere
     desinstalar::ponerManifiesto(this->manifiestoPack);
     this->releer(false);
 
-    // Eliminar la app elegida si está instalada (6.5.1), como en Ports.
-    this->registerAction("menus/apps/eliminar_hint"_i18n, brls::Key::MINUS, [this] {
-        const App* a = this->elegidaEliminable();
-        if (a) desinstalar::eliminar(this->nxlinks, a->nombre, a->url);
+    /* Botones como en Ports (6.5.2): en la lista, A «Ver» pasa a la ficha de la
+       derecha; en la ficha, A instala/actualiza/abre, X elimina, Y acceso
+       directo y B vuelve a la lista. L/R filtros, − categoría, X buscar y
+       ZL/ZR saltan entre grupos, como en la lista de Ports. */
+    padInitializeDefault(&this->pad);
+    this->registerAction("menus/ports/hint_ver"_i18n, brls::Key::A, [this] {
+        if (this->visibles().empty()) return true;
+        if (!this->enPanel) {
+            this->enPanel = true;
+            return true;
+        }
+        const auto v = this->visibles();
+        const App& a = this->apps[v[this->elegida]];
+        if (a.pack < 0 && a.estado == 1 && !this->rutaAcceso().empty())
+            this->abrirElegida();
+        else
+            this->instalar();
         return true;
     });
-
-    this->registerAction("menus/apps_pack/todas_accion"_i18n, brls::Key::Y, [this] {
-        if (!this->chips.empty() && this->chips[this->chip].clave == "_pack") {
+    this->registerAction("", brls::Key::B, [this] {
+        if (!this->enPanel) return false;
+        this->enPanel = false;
+        return true;
+    }, true);
+    this->registerAction("menus/ports/hint_buscar"_i18n, brls::Key::X, [this] {
+        if (this->enPanel) {
+            const App* a = this->elegidaEliminable();
+            if (a) desinstalar::eliminar(this->nxlinks, a->nombre, a->url);
+        }
+        else
+            ListDownloadTab::openSearch(contentType::apps, this->nxlinks);
+        return true;
+    });
+    this->registerAction("menus/ports/acceso_directo"_i18n, brls::Key::Y, [this] {
+        const std::string clave = this->chips.empty() ? "" : this->chips[this->chip].clave;
+        if (!this->enPanel) {
+            if (clave == "_nuevas") this->actualizarTodas();
+            else if (clave == "_pack") {
+                const auto lista = this->packPendientes();
+                if (!lista.empty()) this->instalarDelPack(lista);
+            }
+            return true;
+        }
+        if (clave == "_pack") {
             const auto lista = this->packPendientes();
             if (!lista.empty()) this->instalarDelPack(lista);
         }
         else if (!this->rutaAcceso().empty())
             this->crearAcceso();  // ya está en la SD: el acceso directo sin volver a bajarla
         return true;
-    }, true);
-
+    });
+    this->registerAction("menus/ports/hint_categoria"_i18n, brls::Key::MINUS, [this] {
+        if (!this->enPanel) this->abrirCategorias();
+        return true;
+    });
     this->registerAction("", brls::Key::DUP, [this] {
         this->elegida = std::max(0, this->elegida - 1);
         return true;
@@ -150,27 +188,27 @@ AppsPage::AppsPage(const nlohmann::ordered_json& nxlinks, const nlohmann::ordere
         if (this->elegida < 0) this->elegida = 0;
         return true;
     }, true);
-    this->registerAction("", brls::Key::DLEFT, [] { return false; }, true);  // vuelve al menu
-    this->registerAction("", brls::Key::DRIGHT, [] { return true; }, true);
-    // L: el filtro siguiente (Todas, Instaladas, Del pack). R: la categoría, en una lista (6.5.2).
+    this->registerAction("", brls::Key::DLEFT, [this] {
+        if (!this->enPanel) return false;  // vuelve al menu
+        this->enPanel = false;
+        return true;
+    }, true);
+    this->registerAction("", brls::Key::DRIGHT, [this] {
+        if (!this->visibles().empty()) this->enPanel = true;
+        return true;
+    }, true);
     this->registerAction("", brls::Key::L, [this] {
-        this->chip = (this->chip + 1) % std::max<size_t>(1, this->chips.size());
+        if (this->enPanel) return true;
+        this->chip = (this->chip + this->chips.size() - 1) % std::max<size_t>(1, this->chips.size());
         this->elegida = 0;
         this->desliz.arriba();
         return true;
     }, true);
-    this->registerAction("menus/inicio/apps_categoria"_i18n, brls::Key::R, [this] {
-        this->abrirCategorias();
-        return true;
-    });
-    // ZL y ZR no son teclas de borealis: se leen del control en draw (como en Ports).
-    padInitializeDefault(&this->pad);
-    this->registerAction("menus/inicio/apps_buscar"_i18n, brls::Key::X, [this] {
-        ListDownloadTab::openSearch(contentType::apps, this->nxlinks);
-        return true;
-    });
-    this->registerAction("menus/inicio/apps_instalar"_i18n, brls::Key::A, [this] {
-        this->instalar();
+    this->registerAction("menus/ports/hint_filtro"_i18n, brls::Key::R, [this] {
+        if (this->enPanel) return true;
+        this->chip = (this->chip + 1) % std::max<size_t>(1, this->chips.size());
+        this->elegida = 0;
+        this->desliz.arriba();
         return true;
     });
 }
@@ -216,6 +254,7 @@ void AppsPage::releer(bool conPack)
     this->chips.clear();
     this->chips.push_back({"menus/inicio/apps_chip_todas"_i18n, ""});
     this->chips.push_back({fmt::format("menus/inicio/apps_chip_instaladas"_i18n, cuantasInstaladas), "_instaladas"});
+    if (nuevas) this->chips.push_back({fmt::format("menus/inicio/apps_chip_nuevas"_i18n, nuevas), "_nuevas"});
     if (!this->delPack.empty())
         this->chips.push_back({pendientes ? fmt::format("menus/apps_pack/chip"_i18n, pendientes) : "menus/apps_pack/chip_sin"_i18n, "_pack"});
     this->chip = 0;
@@ -244,6 +283,72 @@ void AppsPage::abrirCategorias()
         this->elegida = 0;
         this->desliz.arriba();
     }, actual);
+}
+
+void AppsPage::saltarGrupo(int dir)
+{
+    const auto v = this->visibles();
+    if (v.empty()) return;
+    int i = std::clamp(this->elegida, 0, (int)v.size() - 1);
+    const int e = this->apps[v[i]].estado;
+    if (dir > 0) {
+        while (i < (int)v.size() && this->apps[v[i]].estado == e) ++i;
+        if (i >= (int)v.size()) return;
+    }
+    else {
+        // Al principio del grupo actual; si ya estaba ahi, al principio del anterior.
+        while (i > 0 && this->apps[v[i - 1]].estado == e) --i;
+        if (i == this->elegida && i > 0) {
+            const int e2 = this->apps[v[i - 1]].estado;
+            --i;
+            while (i > 0 && this->apps[v[i - 1]].estado == e2) --i;
+        }
+    }
+    this->elegida = i;
+}
+
+// Las pistas de abajo segun donde esta el foco (la lista o la ficha), como en Ports.
+void AppsPage::ponerHints()
+{
+    const std::string clave = this->chips.empty() ? "" : this->chips[this->chip].clave;
+    const auto v = this->visibles();
+    const App* a = (this->elegida >= 0 && this->elegida < (int)v.size()) ? &this->apps[v[this->elegida]] : nullptr;
+    std::string hA = "menus/ports/hint_ver"_i18n, hX = "menus/ports/hint_buscar"_i18n, hY, hM = "menus/ports/hint_categoria"_i18n;
+    if (!this->enPanel) {
+        if (clave == "_nuevas") hY = "menus/inicio/apps_actualizar_todas"_i18n;
+        else if (clave == "_pack" && !this->packPendientes().empty()) hY = "menus/apps_pack/todas_accion"_i18n;
+    }
+    else {
+        hM.clear();
+        hX = (a && this->elegidaEliminable()) ? "menus/ports/eliminar"_i18n : "";
+        hA = a ? this->textoAccion(*a) : "";
+        if (clave == "_pack") hY = this->packPendientes().empty() ? "" : "menus/apps_pack/todas_accion"_i18n;
+        else if (!this->rutaAcceso().empty()) hY = "menus/ports/acceso_directo"_i18n;
+    }
+    const std::string firma = hA + "|" + hX + "|" + hY + "|" + hM;
+    if (firma == this->firmaHints) return;
+    this->firmaHints = firma;
+    auto poner = [this](brls::Key k, const std::string& t) {
+        this->setActionAvailable(k, !t.empty());
+        if (!t.empty()) this->updateActionHint(k, t);
+    };
+    poner(brls::Key::A, hA);
+    poner(brls::Key::X, hX);
+    poner(brls::Key::Y, hY);
+    poner(brls::Key::MINUS, hM);
+}
+
+std::string AppsPage::textoAccion(const App& a)
+{
+    if (a.pack >= 0) {
+        const appsPack::App& p = this->delPack[a.pack];
+        if (p.estado == appsPack::Incompleta) return "menus/apps_pack/boton_completar"_i18n;
+    }
+    std::string t = a.estado == 2 ? "menus/inicio/apps_boton_actualizar"_i18n
+                    : a.estado == 1 ? (a.pack < 0 && !this->rutaAcceso().empty() ? "menus/apps/boton_abrir"_i18n : "menus/inicio/apps_boton_reinstalar"_i18n)
+                                    : "menus/inicio/apps_boton_instalar"_i18n;
+    while (!t.empty() && t[0] == ' ') t.erase(0, 1);
+    return t;
 }
 
 void AppsPage::abrirElegida()
@@ -280,6 +385,7 @@ std::vector<int> AppsPage::visibles() const
         }
         if (a.pack >= 0) continue;
         if (clave == "_instaladas" && a.estado < 1) continue;
+        if (clave == "_nuevas" && a.estado != 2) continue;
         const bool enCategoria = this->categoria.empty() ? a.soloEn.empty() : (a.soloEn.empty() || a.soloEn == this->categoria) && en(this->categoria, a.nombre);
         if (enCategoria) out.push_back(i);
     }
@@ -434,13 +540,14 @@ int AppsPage::icono(NVGcontext* vg, App& app)
 void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned height, brls::Style* style, brls::FrameContext* ctx)
 {
     if (appUpdates::generacionInstalaciones() != this->genInstalaciones) this->releer();
-    // ZL: actualizar todas las del catálogo con versión nueva. ZR: abrir la elegida (6.5.2).
+    // ZL/ZR: saltar al grupo anterior/siguiente, como en Ports (6.5.2).
     padUpdate(&this->pad);
     if (this->isFocused()) {
         const u64 down = padGetButtonsDown(&this->pad);
-        if (down & HidNpadButton_ZL) this->actualizarTodas();
-        if (down & HidNpadButton_ZR) this->abrirElegida();
+        if (down & HidNpadButton_ZR) this->saltarGrupo(1);
+        if (down & HidNpadButton_ZL) this->saltarGrupo(-1);
     }
+    this->ponerHints();
     if (!this->fuenteIntentada) {
         this->fuenteIntentada = true;
         this->fuente = nvgFindFont(vg, "upheaval");
@@ -541,7 +648,7 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
             }, nullptr);
             cx += w + 8.0f;
         }
-        chipDe(cxCat, cw, catTexto, !this->categoria.empty(), [pulsar] { pulsar(GLFW_GAMEPAD_BUTTON_RIGHT_BUMPER); }, "R");
+        chipDe(cxCat, cw, catTexto, !this->categoria.empty(), [this] { this->abrirCategorias(); }, "-");
         nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
         ly += 46.0f;
     }
@@ -602,39 +709,22 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
             nvgBeginPath(vg);
             nvgText(vg, lx + 12.0f, fy - cab / 2 + 4.0f, t.c_str(), nullptr);
             nvgTextLetterSpacing(vg, 0.0f);
-            if (e == 2) {
-                const std::string acc = "menus/inicio/apps_actualizar_todas"_i18n;
-                const float aw = nvgTextBounds(vg, 0, 0, acc.c_str(), nullptr, nullptr);
-                const float ax = lx + lw - 14.0f - aw;
-                this->touchZone(ax - 30.0f, fy - cab, aw + 44.0f, cab, [this] { this->actualizarTodas(); });
-                nvgBeginPath(vg);
-                nvgRoundedRect(vg, ax - 30.0f, fy - cab / 2 + 4.0f - 10.0f, 24.0f, 20.0f, 6.0f);
-                nvgFillColor(vg, texto);
-                nvgFill(vg);
-                nvgFontSize(vg, 11.0f);
-                nvgFillColor(vg, this->a(ctx->theme->backgroundColorRGB));
-                nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
-                nvgBeginPath(vg);
-                nvgText(vg, ax - 18.0f, fy - cab / 2 + 5.0f, "ZL", nullptr);
-                nvgFontSize(vg, 13.0f);
-                nvgFillColor(vg, texto);
-                nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
-                nvgBeginPath(vg);
-                nvgText(vg, ax, fy - cab / 2 + 4.0f, acc.c_str(), nullptr);
-            }
         }
         const bool sel = idx == this->elegida;
         // Tocar una app la elige; tocarla otra vez (o el botón de la ficha) la instala.
         Desliz::zona(this, lx, fy, lw, fila, ly, ly + alto + 10.0f, [this, idx, pulsar] {
-            if (this->elegida == idx) pulsar(GLFW_GAMEPAD_BUTTON_A);
-            else this->elegida = idx;
+            if (this->elegida == idx) this->enPanel = true;
+            else {
+                this->elegida = idx;
+                this->enPanel = false;
+            }
         });
         if (sel) {
             nvgBeginPath(vg);
             nvgRoundedRect(vg, lx, fy + 2, lw, fila - 4, 12.0f);
             nvgFillColor(vg, fondo);
             nvgFill(vg);
-            if (conFoco) {
+            if (conFoco && !this->enPanel) {
                 nvgStrokeColor(vg, foco);
                 nvgStrokeWidth(vg, 2.5f);
                 nvgStroke(vg);
@@ -716,6 +806,15 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
     nvgRect(vg, fx, y, 1, height);
     nvgFillColor(vg, borde);
     nvgFill(vg);
+    // Con el foco en la ficha, el panel se marca como la fila elegida en la lista.
+    if (this->enPanel && conFoco) {
+        nvgBeginPath(vg);
+        nvgRoundedRect(vg, fx + 8.0f, y + 8.0f, fw - 16.0f, height - 16.0f, 16.0f);
+        nvgStrokeColor(vg, foco);
+        nvgStrokeWidth(vg, 2.5f);
+        nvgStroke(vg);
+    }
+    if (v.empty()) this->enPanel = false;
     if (this->elegida < (int)v.size()) {
         App& a = this->apps[v[this->elegida]];
         const float px = fx + 28.0f, pw = fw - 56.0f;
@@ -857,17 +956,21 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
             nvgBeginPath(vg);
             nvgText(vg, bx + 52.0f, cy + 1, cortar(vg, t, bw - 62.0f).c_str(), nullptr);
         };
+        // Tocar un botón de la ficha hace lo mismo que su tecla con el foco en la ficha.
+        auto enFicha = [this, pulsar](int b) {
+            return [this, pulsar, b] {
+                this->enPanel = true;
+                pulsar(b);
+            };
+        };
         const bool eliminable = !p && this->elegidaEliminable() != nullptr;
-        this->setActionAvailable(brls::Key::MINUS, eliminable);
         const bool conAcceso = !p && !this->rutaAcceso().empty();
         if (eliminable) {
-            boton(px, by, pw, "-", "menus/ports/eliminar"_i18n, 2, [pulsar] { pulsar(GLFW_GAMEPAD_BUTTON_BACK); });
+            boton(px, by, pw, "X", "menus/ports/eliminar"_i18n, 2, enFicha(GLFW_GAMEPAD_BUTTON_X));
             by -= bh + gap;
         }
         if (conAcceso) {
-            const float w2 = (pw - gap) / 2;
-            boton(px, by, w2, "Y", "menus/apps/boton_acceso"_i18n, 1, [pulsar] { pulsar(GLFW_GAMEPAD_BUTTON_Y); });
-            boton(px + w2 + gap, by, w2, "ZR", "menus/apps/boton_abrir"_i18n, 1, [this] { this->abrirElegida(); });
+            boton(px, by, pw, "Y", "menus/ports/acceso_directo"_i18n, 1, enFicha(GLFW_GAMEPAD_BUTTON_Y));
             by -= bh + gap;
         }
         if (p) {
@@ -875,16 +978,11 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
             if (!pend.empty()) {
                 std::uint64_t total = 0;
                 for (const auto& x : pend) total += x.bytes;
-                boton(px, by, pw, "Y", fmt::format("menus/apps_pack/todas"_i18n, pend.size(), fmt::format("{:.0f} MB", std::max(1.0, total / 1e6))), 1,
-                      [pulsar] { pulsar(GLFW_GAMEPAD_BUTTON_Y); });
+                boton(px, by, pw, "Y", fmt::format("menus/apps_pack/todas"_i18n, pend.size(), fmt::format("{:.0f} MB", std::max(1.0, total / 1e6))), 1, enFicha(GLFW_GAMEPAD_BUTTON_Y));
                 by -= bh + gap;
             }
         }
-        const bool falta = p && p->estado == appsPack::Incompleta;
-        const std::string accion = falta ? "menus/apps_pack/boton_completar"_i18n : a.estado == 2 ? "menus/inicio/apps_boton_actualizar"_i18n : (a.estado == 1 ? "menus/inicio/apps_boton_reinstalar"_i18n : "menus/inicio/apps_boton_instalar"_i18n);
-        std::string limpio = accion;
-        while (!limpio.empty() && limpio[0] == ' ') limpio.erase(0, 1);
-        boton(px, by, pw, "A", limpio, 0, [pulsar] { pulsar(GLFW_GAMEPAD_BUTTON_A); });
+        boton(px, by, pw, "A", this->textoAccion(a), 0, enFicha(GLFW_GAMEPAD_BUTTON_A));
         nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
     }
 }
