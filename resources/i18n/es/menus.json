@@ -1589,6 +1589,16 @@
         "sysmmc_confirm": "Última confirmación: ¿activar OpenPak en sysMMC?\n\nPara deshacerlo, vuelve aquí y toca «Desactivar».",
         "discord": "Discord de OpenPak",
         "discord_sub": "Únete a su comunidad y haz tus preguntas.",
-        "discord_steps": "1. Escanea el código con tu teléfono.\n2. Únete al servidor de OpenPak en Discord.\n3. Pregunta en el canal de ayuda: di tu juego, su versión, tu firmware y el código de error.\n\ndiscord.gg/dmztkueT5u"
+        "discord_steps": "1. Escanea el código con tu teléfono.\n2. Únete al servidor de OpenPak en Discord.\n3. Pregunta en el canal de ayuda: di tu juego, su versión, tu firmware y el código de error.\n\ndiscord.gg/dmztkueT5u",
+        "hero_fw_old": "Tu firmware ({}) es anterior a los que soporta OpenPak. Actualiza el pack y el sistema a 23.x para usarlo.",
+        "hero_fw_new": "Tu firmware ({}) es más nuevo que los que soporta OpenPak. Hay que esperar una actualización de OpenPak.",
+        "btn_update_fw": "Cómo actualizar",
+        "btn_fw_why": "Qué hacer",
+        "fw_not_supported": "Firmware no compatible",
+        "fw_old_how": "OpenPak funciona con los firmwares 22.5.0, 23.0.0, 23.0.1, 23.5.0 y 23.6.0, y tu consola tiene {}.\n\nPrimero actualiza el pack (Atmosphère, hekate y lo demás) y luego el sistema a 23.x, desde «Packs y firmwares». Después vuelve aquí: el siguiente paso será instalar el Atmosphère con OpenPak.",
+        "fw_new_how": "OpenPak todavía no soporta el firmware {}: funciona con 22.5.0, 23.0.0, 23.0.1, 23.5.0 y 23.6.0.\n\nNo bajes de firmware. Cuando OpenPak lo soporte, llegará con una actualización de OQB Updater. Mientras, puedes preguntar en su Discord (Más opciones).",
+        "hero_pack_old": "Tu pack es anterior al que necesita OpenPak (Atmosphère {}). Actualiza el pack completo antes de instalarlo.",
+        "pack_old": "Pack viejo",
+        "pack_old_how": "El Atmosphère con OpenPak es la versión 1.12.3 y tu consola corre la {}. Instalar solo esas piezas sobre un pack viejo puede dejar la consola sin arrancar.\n\nActualiza el pack completo (Atmosphère, hekate y lo demás) desde «Packs y firmwares», reinicia y vuelve aquí."
     }
 }

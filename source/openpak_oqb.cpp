@@ -88,6 +88,16 @@ namespace openpakOqb {
             return r;
         }
 
+        // Versión del Atmosphère que corre (ExosphereApiVersion): 0xMMmmuu, 0 si no se sabe.
+        uint32_t versionEnUso()
+        {
+            u64 v = 0;
+            if (R_FAILED(splInitialize())) return 0;
+            const Result rc = splGetConfig(static_cast<SplConfigItem>(65000), &v);
+            splExit();
+            return R_SUCCEEDED(rc) ? static_cast<uint32_t>(v >> 40) & 0xFFFFFF : 0;
+        }
+
         uint32_t revisionEnUso()
         {
             u64 hash = 0;
@@ -289,9 +299,26 @@ namespace openpakOqb {
         e.emummc = openpak_oqb_on_emummc();
         char ver[0x40] = "";
         e.firmwareOk = openpak_firmware_supported(ver, sizeof(ver));
+        // Los zips de OpenPak son Atmosphère 1.12.3: uno anterior es de un pack viejo.
+        if (const uint32_t ams = versionEnUso()) {
+            e.amsEnUso = std::to_string(ams >> 16) + "." + std::to_string((ams >> 8) & 0xFF) + "." + std::to_string(ams & 0xFF);
+            e.packViejo = !e.atmosphereEnUso && ams < 0x010C03;
+        }
         SetSysFirmwareVersion fw;
         if (R_SUCCEEDED(setsysGetFirmwareVersion(&fw))) e.firmware = fw.display_version;
         return e;
+    }
+
+    int firmwareFuera(const Estado& e)
+    {
+        // El más nuevo de la lista de source/openpak/installtrust.c.
+        constexpr int MAS_NUEVO[3] = {23, 6, 0};
+        if (e.firmwareOk || e.firmware.empty()) return 0;
+        int v[3] = {0, 0, 0};
+        if (std::sscanf(e.firmware.c_str(), "%d.%d.%d", &v[0], &v[1], &v[2]) < 1) return 0;
+        for (int i = 0; i < 3; i++)
+            if (v[i] != MAS_NUEVO[i]) return v[i] > MAS_NUEVO[i] ? 1 : -1;
+        return 0;
     }
 
     std::vector<Aviso> avisos(const Estado& e)

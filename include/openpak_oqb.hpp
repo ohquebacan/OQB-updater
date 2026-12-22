@@ -29,6 +29,10 @@ namespace openpakOqb {
         int emummc = -1;            // 1 emuMMC, 0 sysMMC, -1 no se sabe
         std::string firmware;
         bool firmwareOk = false;
+        /* El Atmosphère que corre es anterior al de los zips de OpenPak (1.12.3):
+           el pack es viejo y cambiar solo package3 y kips no basta. */
+        bool packViejo = false;
+        std::string amsEnUso;       // versión del Atmosphère que corre, "" si no se sabe
         bool aioPendiente = false;   // package3.aio esperando el reinicio
         bool reiniciarRed = false;   // se activó o desactivó en esta sesión
         bool porLado = false;        // nuestro Atmosphère usa sus piezas por NAND
@@ -58,6 +62,10 @@ namespace openpakOqb {
     /* Su diagnóstico de red (certificado, DNS, perfil, inicio de sesión, UDP
        y mapeo). Hace pedidos a la red: correrlo fuera del hilo de la interfaz. */
     diagnostics diagnosticar(const Estado& e);
+
+    /* Firmware fuera de lo que soporta OpenPak: -1 más viejo (hay que actualizar
+       el sistema), 1 más nuevo (hay que esperar a OpenPak), 0 soportado o desconocido. */
+    int firmwareFuera(const Estado& e);
 
     // Enlace del Atmosphère con OpenPak para la variante, o "" si no hay.
     std::string urlAtmosphere(const nlohmann::ordered_json& nxlinks, const std::string& variante);

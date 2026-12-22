@@ -1568,6 +1568,16 @@
         "sysmmc_confirm": "Last confirmation: turn on OpenPak on sysMMC?\n\nTo undo it, come back here and tap «Turn off».",
         "discord": "OpenPak Discord",
         "discord_sub": "Join their community and ask your questions.",
-        "discord_steps": "1. Scan the code with your phone.\n2. Join the OpenPak server on Discord.\n3. Ask in the help channel: say your game, its version, your firmware and the error code.\n\ndiscord.gg/dmztkueT5u"
+        "discord_steps": "1. Scan the code with your phone.\n2. Join the OpenPak server on Discord.\n3. Ask in the help channel: say your game, its version, your firmware and the error code.\n\ndiscord.gg/dmztkueT5u",
+        "hero_fw_old": "Your firmware ({}) is older than the ones OpenPak supports. Update the pack and the system to 23.x to use it.",
+        "hero_fw_new": "Your firmware ({}) is newer than the ones OpenPak supports. You need to wait for an OpenPak update.",
+        "btn_update_fw": "How to update",
+        "btn_fw_why": "What to do",
+        "fw_not_supported": "Firmware not supported",
+        "fw_old_how": "OpenPak works with firmware 22.5.0, 23.0.0, 23.0.1, 23.5.0 and 23.6.0, and your console has {}.\n\nFirst update the pack (Atmosphère, hekate and the rest), then the system to 23.x, from «Packs and firmware». Then come back here: the next step will be installing the Atmosphère with OpenPak.",
+        "fw_new_how": "OpenPak does not support firmware {} yet: it works with 22.5.0, 23.0.0, 23.0.1, 23.5.0 and 23.6.0.\n\nDo not downgrade. When OpenPak supports it, it will come with an OQB Updater update. Meanwhile, you can ask on their Discord (More options).",
+        "hero_pack_old": "Your pack is older than the one OpenPak needs (Atmosphère {}). Update the whole pack before installing it.",
+        "pack_old": "Old pack",
+        "pack_old_how": "The Atmosphère with OpenPak is version 1.12.3 and your console runs {}. Installing only those pieces over an old pack may leave the console unable to boot.\n\nUpdate the whole pack (Atmosphère, hekate and the rest) from «Packs and firmware», reboot and come back here."
     }
 }

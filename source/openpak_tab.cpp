@@ -451,8 +451,21 @@ namespace {
         brls::Application::pushView(frame);
     }
 
-    void instalar(const std::string& variante, const std::string& url)
+    // Qué hacer con un firmware que OpenPak no soporta (-1 viejo, 1 nuevo).
+    void avisoFirmware(int fuera, const std::string& firmware)
     {
+        if (fuera < 0) util::showDialogBoxInfo(i18n::getStr("menus/openpak/fw_old_how", firmware));
+        else if (fuera > 0) util::showDialogBoxInfo(i18n::getStr("menus/openpak/fw_new_how", firmware));
+        else util::showDialogBoxInfo(fmt::format("menus/openpak/bad_firmware"_i18n, firmware));
+    }
+
+    void instalar(const std::string& variante, const std::string& url, int fwFuera = 0, const std::string& firmware = "",
+                  const std::string& packViejo = "")
+    {
+        // Sin firmware compatible, el Atmosphère con OpenPak no sirve: no se instala.
+        if (fwFuera != 0) { avisoFirmware(fwFuera, firmware); return; }
+        // Con un pack viejo, poner solo package3 y kips puede dejar la consola sin arrancar.
+        if (!packViejo.empty()) { util::showDialogBoxInfo(i18n::getStr("menus/openpak/pack_old_how", packViejo)); return; }
         const std::string local = std::string(ZIP_LOCAL) + "OpenPak-OQB-" + variante + ".zip";
         std::error_code ec;
         const bool hayLocal = std::filesystem::exists(local, ec);
@@ -478,7 +491,7 @@ namespace {
     void activar(const openpakOqb::Estado& e)
     {
         if (e.emummc < 0) { util::showDialogBoxInfo(t("nand_unknown")); return; }
-        if (!e.firmwareOk) { util::showDialogBoxInfo(fmt::format("menus/openpak/bad_firmware"_i18n, e.firmware)); return; }
+        if (!e.firmwareOk) { avisoFirmware(openpakOqb::firmwareFuera(e), e.firmware); return; }
         if (!e.atmosphereSd) { util::showDialogBoxInfo("menus/openpak/need_ams"_i18n); return; }
         // En sysMMC hace falta el Atmosphère por NAND (el de antes lo dejaba solo en emuMMC).
         if (e.emummc == 0 && e.nivelLado < 2) { util::showDialogBoxInfo(t("sysmmc_need_ams")); return; }
@@ -532,12 +545,28 @@ void OpenPakTab::armar()
     const std::string variante = e.variante;
     const std::string url = openpakOqb::urlAtmosphere(this->nxlinks, variante);
     const bool conectado = e.activo && e.atmosphereEnUso && !e.reiniciarRed;
+    const int fwFuera = openpakOqb::firmwareFuera(e);
+    const std::string firmware = e.firmware;
+    const std::string packViejo = e.packViejo ? e.amsEnUso : std::string();
 
     /* La tarjeta: cómo está y la acción que toca ahora. */
     std::string estado, accion;
     std::function<void()> hacer;
     if (e.emummc < 0) {
         estado = t("nand_unknown");
+    }
+    else if (!e.activo && fwFuera != 0) {
+        /* Firmware que OpenPak no soporta: se dice primero, antes de ofrecer
+           el Atmosphère. Más viejo: actualizar pack y sistema. Más nuevo: esperar. */
+        estado = i18n::getStr(fwFuera < 0 ? "menus/openpak/hero_fw_old" : "menus/openpak/hero_fw_new", firmware);
+        accion = fwFuera < 0 ? t("btn_update_fw") : t("btn_fw_why");
+        hacer = [fwFuera, firmware]() { avisoFirmware(fwFuera, firmware); };
+    }
+    else if (!e.activo && !packViejo.empty()) {
+        // Pack anterior al Atmosphère de OpenPak: primero el pack completo.
+        estado = i18n::getStr("menus/openpak/hero_pack_old", packViejo);
+        accion = t("btn_update_fw");
+        hacer = [packViejo]() { util::showDialogBoxInfo(i18n::getStr("menus/openpak/pack_old_how", packViejo)); };
     }
     else if (e.aioPendiente || (e.activo && e.reiniciarRed) || (!e.activo && e.reiniciarRed)) {
         estado = e.aioPendiente ? t("hero_reboot_ams") : t("hero_reboot_net");
@@ -547,7 +576,7 @@ void OpenPakTab::armar()
     else if (!e.atmosphereSd || (e.activo && !e.atmosphereEnUso)) {
         estado = e.activo ? t("hero_ams_missing") : t("hero_install");
         accion = t("btn_install");
-        hacer = [variante, url]() { instalar(variante, url); };
+        hacer = [variante, url, fwFuera, firmware, packViejo]() { instalar(variante, url, fwFuera, firmware, packViejo); };
     }
     else if (e.activo && e.porMover) {
         estado = t("hero_move");
@@ -596,12 +625,14 @@ void OpenPakTab::armar()
         PackListItem* item = new PackListItem(t("step_ams"), "", t("step_ams_sub"));
         if (e.atmosphereEnUso) item->setPositiveValue(t("ready"));
         else if (e.aioPendiente) item->setWarningValue("menus/openpak/ams_reboot"_i18n);
+        else if (fwFuera != 0) item->setWarningValue(t("fw_not_supported"));
+        else if (!packViejo.empty()) item->setWarningValue(t("pack_old"));
         else item->setWarningValue(t("pending"));
         const bool enUso = e.atmosphereEnUso, pendiente = e.aioPendiente;
-        item->getClickEvent()->subscribe([variante, url, enUso, pendiente](brls::View*) {
+        item->getClickEvent()->subscribe([variante, url, enUso, pendiente, fwFuera, firmware, packViejo](brls::View*) {
             if (pendiente) reiniciar();
             else if (enUso) util::showDialogBoxInfo(t("step_ams_ok"));
-            else instalar(variante, url);
+            else instalar(variante, url, fwFuera, firmware, packViejo);
         });
         this->addView(item);
     }
