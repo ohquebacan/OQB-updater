@@ -54,6 +54,63 @@ void abrirOInstalar(const nlohmann::ordered_json& nxlinks, const std::string& no
         instalarAppDelCatalogo(nxlinks, nombre, url);
 }
 
+namespace {
+    // Bajar e instalar una app (sin preguntas): lo comun a instalar una y a «Actualizar todas».
+    std::vector<cola::Paso> pasosDeApp(const nlohmann::ordered_json& nxlinks, const std::string& url, const std::string& fecha, std::shared_ptr<std::string> nroPath)
+    {
+        std::vector<cola::Paso> pasos;
+        if (url.size() > 4 && url.substr(url.size() - 4) == ".nro") {
+            const std::string destino = util::resolveNroDestination(url.substr(url.rfind('/') + 1));
+            *nroPath = destino;
+            pasos.push_back({"menus/common/downloading"_i18n, [url, destino, fecha]() {
+                fs::createTree(destino.substr(0, destino.rfind('/') + 1));
+                // Solo si bajo de verdad: un error deja el archivo viejo en su lugar.
+                if (download::downloadFile(url, destino, OFF) == 200)
+                    appUpdates::recordInstalled(url, fecha);
+            }});
+        }
+        else if (nspInstaller::isNspUrl(url)) {
+            // Se instala mientras baja, sin guardar el NSP en la SD.
+            pasos.push_back({"menus/common/downloading"_i18n, [url, fecha]() {
+                Result r = 0;
+                if (nspInstaller::bajarEInstalar(url, &r) == 200 && R_SUCCEEDED(r))
+                    appUpdates::recordInstalled(url, fecha);
+                else
+                    ProgressEvent::instance().setStatusCode(R_FAILED(r) ? STATUS_EXTRACT_FAILED : STATUS_DOWNLOAD_FAILED);
+            }});
+        }
+        else {
+            // Un zip puede traer homebrew, sysmodules y tambien uno o varios NSP.
+            pasos.push_back({"menus/common/downloading"_i18n, [url]() { util::downloadArchive(url, contentType::apps); }});
+            pasos.push_back({"menus/common/extracting"_i18n, [nroPath, url, fecha]() {
+                const std::string wrapper = extract::detectWrapperDir(CUSTOM_FILENAME);
+                *nroPath = extract::findNroInArchive(CUSTOM_FILENAME, ROOT_PATH, wrapper);
+                const auto nsps = nspInstaller::findInArchive(CUSTOM_FILENAME, wrapper);
+                util::extractArchive(contentType::apps);
+                Result rc = 0;
+                for (const auto& nsp : nsps) {
+                    rc = nspInstaller::installAndDelete(nsp);
+                    if (R_FAILED(rc)) break;
+                }
+                if (R_SUCCEEDED(rc)) appUpdates::recordInstalled(url, fecha);
+            }});
+        }
+        // Despues de terminar: las versiones se releen en la cola, no en la pantalla.
+        pasos.push_back({"", [nxlinks]() { appUpdates::precalentar(nxlinks); }});
+        return pasos;
+    }
+}  // namespace
+
+void encolarActualizaciones(const nlohmann::ordered_json& nxlinks, const std::vector<std::pair<std::string, std::string>>& apps)
+{
+    for (const auto& [nombre, url] : apps) {
+        if (cola::idDe(nombre)) continue;
+        if (url.find("/sys-icon") != std::string::npos && CurrentCfw::nexusCorriendo()) continue;
+        auto nroPath = std::make_shared<std::string>();
+        cola::agregar(nombre, pasosDeApp(nxlinks, url, appUpdates::published(nxlinks, url), nroPath));
+    }
+}
+
 void agregarEtapasApp(brls::StagedAppletFrame* frame, const nlohmann::ordered_json& nxlinks, const std::string& nombre, const std::string& url, const std::string& fecha)
 {
     // Donde queda el .nro, para ofrecer el acceso directo. En un zip lo descubre el paso de extraer.
@@ -72,44 +129,7 @@ void agregarEtapasApp(brls::StagedAppletFrame* frame, const nlohmann::ordered_js
                 if (*quitar) desinstalar::borrar(nxlinks, otro, otraUrl);
             }});
     }
-    if (url.size() > 4 && url.substr(url.size() - 4) == ".nro") {
-        const std::string destino = util::resolveNroDestination(url.substr(url.rfind('/') + 1));
-        *nroPath = destino;
-        pasos.push_back({"menus/common/downloading"_i18n, [url, destino, fecha]() {
-            fs::createTree(destino.substr(0, destino.rfind('/') + 1));
-            // Solo si bajo de verdad: un error deja el archivo viejo en su lugar.
-            if (download::downloadFile(url, destino, OFF) == 200)
-                appUpdates::recordInstalled(url, fecha);
-        }});
-    }
-    else if (nspInstaller::isNspUrl(url)) {
-        // Se instala mientras baja, sin guardar el NSP en la SD.
-        pasos.push_back({"menus/common/downloading"_i18n, [url, fecha]() {
-            Result r = 0;
-            if (nspInstaller::bajarEInstalar(url, &r) == 200 && R_SUCCEEDED(r))
-                appUpdates::recordInstalled(url, fecha);
-            else
-                ProgressEvent::instance().setStatusCode(R_FAILED(r) ? STATUS_EXTRACT_FAILED : STATUS_DOWNLOAD_FAILED);
-        }});
-    }
-    else {
-        // Un zip puede traer homebrew, sysmodules y tambien uno o varios NSP.
-        pasos.push_back({"menus/common/downloading"_i18n, [url]() { util::downloadArchive(url, contentType::apps); }});
-        pasos.push_back({"menus/common/extracting"_i18n, [nroPath, url, fecha]() {
-            const std::string wrapper = extract::detectWrapperDir(CUSTOM_FILENAME);
-            *nroPath = extract::findNroInArchive(CUSTOM_FILENAME, ROOT_PATH, wrapper);
-            const auto nsps = nspInstaller::findInArchive(CUSTOM_FILENAME, wrapper);
-            util::extractArchive(contentType::apps);
-            Result rc = 0;
-            for (const auto& nsp : nsps) {
-                rc = nspInstaller::installAndDelete(nsp);
-                if (R_FAILED(rc)) break;
-            }
-            if (R_SUCCEEDED(rc)) appUpdates::recordInstalled(url, fecha);
-        }});
-    }
-    // Despues de terminar: las versiones se releen en la cola, no en la pantalla.
-    pasos.push_back({"", [nxlinks]() { appUpdates::precalentar(nxlinks); }});
+    for (auto& p : pasosDeApp(nxlinks, url, fecha, nroPath)) pasos.push_back(std::move(p));
     frame->addStage(WorkerPage::deCola(frame, [nombre, pasos, nroPath]() {
         // Ya en la cola: se muestra esa, no se baja otra vez.
         if (const int ya = cola::idDe(nombre)) return ya;

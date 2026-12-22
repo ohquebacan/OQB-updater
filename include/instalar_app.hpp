@@ -21,3 +21,9 @@ bool bloqueadoPorNexus(const std::string& url);
 // ofrece al terminar (main.cpp).
 namespace brls { class StagedAppletFrame; }
 void agregarEtapasApp(brls::StagedAppletFrame* frame, const nlohmann::ordered_json& nxlinks, const std::string& nombre, const std::string& url, const std::string& fecha);
+
+/* «Actualizar todas» (6.5.2): cada una a la cola, sin preguntas ni acceso
+   directo (ya lo tenian). Las que ya estan en la cola se saltan. */
+#include <utility>
+#include <vector>
+void encolarActualizaciones(const nlohmann::ordered_json& nxlinks, const std::vector<std::pair<std::string, std::string>>& apps);

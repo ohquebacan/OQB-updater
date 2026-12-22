@@ -2,6 +2,7 @@
 
 #include "desliz.hpp"
 #include <borealis.hpp>
+#include <switch.h>
 #include <json.hpp>
 #include <map>
 #include <memory>
@@ -64,6 +65,18 @@ private:
     void instalar();
     const std::string& rutaAcceso();
     const App* elegidaEliminable();
+    // 6.5.2: filtros + categoría (R), grupos por estado, ZL actualizar todas, ZR abrir.
+    std::vector<Chip> categorias;
+    std::string categoria;  // "" todas
+    int nuevasCatalogo = 0;
+    float altoLista = 0;
+    PadState pad;
+    void abrirCategorias();
+    void actualizarTodas();
+    void abrirElegida();
+    // Aviso de la ficha (se activa al reiniciar, reemplaza a otra): se arma al cambiar la elegida.
+    std::string avisoUrl, aviso;
+    int avisoGen = -1;
     std::string eliminableUrl;
     int eliminableGen = -1;
     bool eliminableSi = false;

@@ -366,6 +366,10 @@
     "zh-Hans": "Simplified Chinese (zh-Hans)"
   },
   "apps": {
+    "aviso_reinicio": "Ativa ao reiniciar o console.",
+    "aviso_reemplaza": "Substitui {}.",
+    "boton_acceso": "Atalho",
+    "boton_abrir": "Abrir",
     "forwarder_ask": "Do you want to create a shortcut on the HOME menu for this app?",
     "forwarder_ask_varios": "Quer criar os {} atalhos deste app no menu HOME?",
     "forwarder_creating": "Creating shortcut...",
@@ -793,6 +797,13 @@
     "d_desconocida_sub_sin_lista": "A base ainda não conhece a sua versão, e as trapaças dela são de outra versão do jogo. Provavelmente não vão funcionar com a sua."
   },
   "inicio": {
+    "apps_chip_instaladas": "Instalados · {}",
+    "apps_cat_todas": "Todas",
+    "apps_cat_pill": "Categoria: {}",
+    "apps_grupo_nuevas": "VERSÃO NOVA · {}",
+    "apps_grupo_instaladas": "INSTALADOS · {}",
+    "apps_grupo_resto": "NÃO INSTALADOS · {}",
+    "apps_actualizar_todas": "Atualizar todos",
     "menu": "Início",
     "menu_packs": "Packs e firmwares",
     "titulo": "INÍCIO",
