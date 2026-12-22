@@ -107,6 +107,13 @@ namespace ports {
        directos y lo olvida en el registro. */
     void eliminar(const nlohmann::ordered_json& nxlinks, const Port& port);
 
+    /* Para eliminar apps (6.5.1): los archivos de un zip del catalogo (lista
+       guardada en la SD o su indice por internet; ok=false si no se pudo), lo
+       que nunca se borra y las carpetas que se dejan aunque queden vacias. */
+    std::vector<std::string> archivosDeZip(const nlohmann::ordered_json& nxlinks, const std::string& url, bool& ok);
+    bool rutaIntocable(const std::string& rel);
+    bool carpetaQueSeQueda(const std::string& rel);
+
 }  // namespace ports
 
 class PortsPage : public brls::View

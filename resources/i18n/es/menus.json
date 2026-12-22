@@ -387,7 +387,14 @@
         "group_more": "Más",
         "sec_oqb": "Apps OQB",
         "sysicon_nexus": "sys-icon no funciona junto con Nexus Bacán: con los dos instalados, la consola se queda en el logo de Nintendo Switch al encender.\n\nMientras no esté arreglado, no se instala. Si quieres cambiar íconos, usa el pack sin Nexus.",
-        "crear_acceso": " Crear acceso directo en el HOME"
+        "crear_acceso": " Crear acceso directo en el HOME",
+        "eliminar_pregunta": "¿Eliminar {} de la consola? Se borran sus archivos y sus accesos directos. Sus ajustes y tus partidas se quedan.",
+        "eliminada": "{} se eliminó de la consola.",
+        "eliminar_sin_red": "No se pudo leer la lista de archivos de la app: probablemente no hay internet. No se borró nada; conéctate y vuelve a intentarlo.",
+        "eliminar_hint": "Eliminar",
+        "conflicto_pregunta": "{} y {} no pueden estar juntas en la consola: lo más probable es que las dos cambien lo mismo (por ejemplo, el menú HOME). ¿Quitar {} antes de instalar? Si dices que no, se instala igual encima.",
+        "conflicto_y": "y",
+        "conflicto_quitando": "Quitando {}"
     },
     "donar": {
         "title": "Invítanos un café",

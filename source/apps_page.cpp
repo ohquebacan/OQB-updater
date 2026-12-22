@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "app_updates.hpp"
+#include "desinstalar_app.hpp"
 #include "confirm_page.hpp"
 #include "led.hpp"
 #include "list_download_tab.hpp"
@@ -115,7 +116,15 @@ AppsPage::AppsPage(const nlohmann::ordered_json& nxlinks, const nlohmann::ordere
         a.pack = i;
         this->apps.push_back(a);
     }
+    desinstalar::ponerManifiesto(this->manifiestoPack);
     this->releer(false);
+
+    // Eliminar la app elegida si está instalada (6.5.1), como en Ports.
+    this->registerAction("menus/apps/eliminar_hint"_i18n, brls::Key::MINUS, [this] {
+        const App* a = this->elegidaEliminable();
+        if (a) desinstalar::eliminar(this->nxlinks, a->nombre, a->url);
+        return true;
+    });
 
     this->registerAction("menus/apps_pack/todas_accion"_i18n, brls::Key::Y, [this] {
         if (!this->chips.empty() && this->chips[this->chip].clave == "_pack") {
@@ -291,6 +300,21 @@ void AppsPage::instalarDelPack(const std::vector<appsPack::App>& lista)
     }));
     frame->addStage((new ConfirmPage_Deferred(frame, mensaje))->returnToList());
     brls::Application::pushView(frame);
+}
+
+// La elegida, si está instalada y se puede eliminar (las del pack no: ahí son del pack).
+const AppsPage::App* AppsPage::elegidaEliminable()
+{
+    const auto v = this->visibles();
+    if (this->elegida < 0 || this->elegida >= (int)v.size()) return nullptr;
+    const App& a = this->apps[v[this->elegida]];
+    if (a.pack >= 0 || a.estado < 1) return nullptr;
+    if (a.url != this->eliminableUrl || this->eliminableGen != this->genInstalaciones) {
+        this->eliminableUrl = a.url;
+        this->eliminableGen = this->genInstalaciones;
+        this->eliminableSi = desinstalar::sePuede(this->nxlinks, a.url);
+    }
+    return this->eliminableSi ? &a : nullptr;
 }
 
 /* El .nro que se abre de la app elegida, si ya está en la SD. Se busca solo
@@ -615,7 +639,25 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
             }
         }
         // Ya instalada: «Crear acceso directo» con Y, encima del botón de esta app.
-        if (!p && !this->rutaAcceso().empty()) {
+        const bool conAcceso = !p && !this->rutaAcceso().empty();
+        // Y encima de todo, el botón rojo de − para eliminarla (6.5.1).
+        const bool eliminable = this->elegidaEliminable() != nullptr;
+        this->setActionAvailable(brls::Key::MINUS, eliminable);
+        if (eliminable) {
+            const float yb = by - (bh + 10.0f) * (conAcceso ? 2 : 1);
+            const NVGcolor rojo = this->a(nvgRGB(214, 48, 49)), blanco = this->a(nvgRGB(255, 255, 255));
+            this->touchZone(px, yb, pw, bh, [pulsar] { pulsar(GLFW_GAMEPAD_BUTTON_BACK); });
+            nvgBeginPath(vg);
+            nvgRoundedRect(vg, px, yb, pw, bh, 12.0f);
+            nvgFillColor(vg, rojo);
+            nvgFill(vg);
+            nvgFontSize(vg, 17.0f);
+            nvgFillColor(vg, blanco);
+            nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+            nvgBeginPath(vg);
+            nvgText(vg, px + pw / 2, yb + bh / 2 + 1, "menus/ports/eliminar"_i18n.c_str(), nullptr);
+        }
+        if (conAcceso) {
             const float yb = by - bh - 10.0f;
             this->touchZone(px, yb, pw, bh, [pulsar] { pulsar(GLFW_GAMEPAD_BUTTON_Y); });
             nvgBeginPath(vg);

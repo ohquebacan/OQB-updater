@@ -386,7 +386,14 @@
     "new_version_text": "Há uma versão nova deste app.",
     "group_more": "Mais",
     "sec_oqb": "Apps OQB",
-    "sysicon_nexus": "O sys-icon não funciona junto com o Nexus Bacán: com os dois instalados, o console fica travado no logo do Nintendo Switch ao ligar.\n\nEnquanto não estiver corrigido, ele não é instalado. Para trocar ícones, use o pack sem Nexus."
+    "sysicon_nexus": "O sys-icon não funciona junto com o Nexus Bacán: com os dois instalados, o console fica travado no logo do Nintendo Switch ao ligar.\n\nEnquanto não estiver corrigido, ele não é instalado. Para trocar ícones, use o pack sem Nexus.",
+    "eliminar_pregunta": "Remover {} do console? Seus arquivos e atalhos do HOME são apagados. Os ajustes e seus saves ficam.",
+    "eliminada": "{} foi removido do console.",
+    "eliminar_sin_red": "Não foi possível ler a lista de arquivos do app: provavelmente não há internet. Nada foi apagado; conecte-se e tente de novo.",
+    "eliminar_hint": "Remover",
+    "conflicto_pregunta": "{} e {} não podem ficar juntos no console: o mais provável é que os dois mudem a mesma coisa (por exemplo, o menu HOME). Remover {} antes de instalar? Se disser que não, instala por cima mesmo assim.",
+    "conflicto_y": "e",
+    "conflicto_quitando": "Removendo {}"
   },
   "donar": {
     "title": "Nos pague um café",

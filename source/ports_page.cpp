@@ -1382,6 +1382,10 @@ namespace ports {
         }
     }  // namespace
 
+    std::vector<std::string> archivosDeZip(const nlohmann::ordered_json& nxlinks, const std::string& url, bool& ok) { return archivosDe(nxlinks, url, ok); }
+    bool rutaIntocable(const std::string& rel) { return intocable(rel); }
+    bool carpetaQueSeQueda(const std::string& rel) { return carpetaFija(rel); }
+
     void eliminar(const nlohmann::ordered_json& nxlinks, const Port& port)
     {
         brls::StagedAppletFrame* frame = new brls::StagedAppletFrame();

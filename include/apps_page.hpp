@@ -63,6 +63,10 @@ private:
     void releer(bool conPack = true);
     void instalar();
     const std::string& rutaAcceso();
+    const App* elegidaEliminable();
+    std::string eliminableUrl;
+    int eliminableGen = -1;
+    bool eliminableSi = false;
     void crearAcceso();
     void instalarDelPack(const std::vector<appsPack::App>& lista);
     std::vector<appsPack::App> packPendientes() const;

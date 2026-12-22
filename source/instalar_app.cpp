@@ -7,6 +7,8 @@
 #include "cola.hpp"
 #include "confirm_page.hpp"
 #include "current_cfw.hpp"
+#include "desinstalar_app.hpp"
+#include "dialogue_page.hpp"
 #include "dialogo_centrado.hpp"
 #include "download.hpp"
 #include "extract.hpp"
@@ -57,6 +59,19 @@ void agregarEtapasApp(brls::StagedAppletFrame* frame, const nlohmann::ordered_js
     // Donde queda el .nro, para ofrecer el acceso directo. En un zip lo descubre el paso de extraer.
     auto nroPath = std::make_shared<std::string>();
     std::vector<cola::Paso> pasos;
+    /* Apps que no pueden estar juntas (6.5.1, "apps_conflictos": por ejemplo
+       dos menus HOME): si hay otra instalada, se ofrece quitarla antes. */
+    const auto choques = desinstalar::enConflicto(nxlinks, url);
+    if (!choques.empty()) {
+        std::string nombres;
+        for (size_t i = 0; i < choques.size(); ++i) nombres += (i ? (i + 1 == choques.size() ? " " + "menus/apps/conflicto_y"_i18n + " " : ", ") : "") + choques[i].first;
+        auto quitar = std::make_shared<bool>(false);
+        frame->addStage(new DialoguePage_optional(frame, fmt::format("menus/apps/conflicto_pregunta"_i18n, nombre, nombres, nombres), quitar));
+        for (const auto& [otro, otraUrl] : choques)
+            pasos.push_back({fmt::format("menus/apps/conflicto_quitando"_i18n, otro), [nxlinks, otro, otraUrl, quitar]() {
+                if (*quitar) desinstalar::borrar(nxlinks, otro, otraUrl);
+            }});
+    }
     if (url.size() > 4 && url.substr(url.size() - 4) == ".nro") {
         const std::string destino = util::resolveNroDestination(url.substr(url.rfind('/') + 1));
         *nroPath = destino;
