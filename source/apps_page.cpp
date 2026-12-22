@@ -307,7 +307,7 @@ void AppsPage::releer(bool conPack)
     this->chips.clear();
     this->chips.push_back({"menus/inicio/apps_chip_todas"_i18n, ""});
     if (this->porSeccion.count("_recomendadas")) this->chips.push_back({"menus/inicio/apps_chip_recomendadas"_i18n, "_recomendadas"});
-    this->chips.push_back({fmt::format("menus/inicio/apps_chip_instaladas"_i18n, cuantasInstaladas), "_instaladas"});
+    (void)cuantasInstaladas;  // «Instaladas» ya no es filtro: en Todas van agrupadas (6.5.2)
     if (nuevas) this->chips.push_back({fmt::format("menus/inicio/apps_chip_nuevas"_i18n, nuevas), "_nuevas"});
     if (!this->delPack.empty())
         this->chips.push_back({pendientes ? fmt::format("menus/apps_pack/chip"_i18n, pendientes) : "menus/apps_pack/chip_sin"_i18n, "_pack"});
