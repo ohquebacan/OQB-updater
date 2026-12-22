@@ -1479,6 +1479,8 @@ namespace ports {
             }
             else
                 *resultado = "menus/ports/eliminar_sin_red"_i18n;
+            // Que la lista de Ports se vuelva a leer al volver (si no, seguía saliendo como instalado).
+            appUpdates::avisarInstalacion();
             (void)borrados;
             progress.setStep(progress.getMax());
         }));
