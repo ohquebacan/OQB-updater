@@ -336,6 +336,7 @@ void AppsPage::ponerHints()
     poner(brls::Key::X, hX);
     poner(brls::Key::Y, hY);
     poner(brls::Key::MINUS, hM);
+    brls::Application::getGlobalHintsUpdateEvent()->fire();  // que la barra de abajo tome lo que se apago
 }
 
 std::string AppsPage::textoAccion(const App& a)
@@ -917,7 +918,6 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
            Acceso (Y) y Abrir (ZR) lado a lado; y al final Eliminar (−) con borde rojo. */
         const float bh = 46.0f, gap = 10.0f;
         float by = y + height - 24.0f - bh;
-        const NVGcolor fondoClaro = this->a(ctx->theme->backgroundColorRGB);
         // estilo: 0 principal, 1 con borde, 2 borde rojo
         auto boton = [&](float bx, float byy, float bw, const char* tecla, const std::string& t, int estilo, std::function<void()> tocar) {
             this->touchZone(bx, byy, bw, bh, tocar);
@@ -936,25 +936,14 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
                 nvgStroke(vg);
                 if (estilo == 2) fg = rojo;
             }
-            const float cx = bx + 30.0f, cy = byy + bh / 2;
-            const bool ancha = std::strlen(tecla) > 1;
-            nvgBeginPath(vg);
-            if (ancha)
-                nvgRoundedRect(vg, cx - 15.0f, cy - 11.0f, 30.0f, 22.0f, 7.0f);
-            else
-                nvgCircle(vg, cx, cy, 12.0f);
-            nvgFillColor(vg, fg);
-            nvgFill(vg);
-            nvgFontSize(vg, ancha ? 12.0f : 14.0f);
-            nvgFillColor(vg, estilo == 0 ? this->a(oqb::esmeralda()) : fondoClaro);
-            nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
-            nvgBeginPath(vg);
-            nvgText(vg, cx, cy + 1, tecla, nullptr);
+            // Sin el dibujo del botón: la misma tecla hace otra cosa en la lista (6.5.2).
+            (void)tecla;
+            const float cy = byy + bh / 2;
             nvgFontSize(vg, 17.0f);
             nvgFillColor(vg, fg);
-            nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+            nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
             nvgBeginPath(vg);
-            nvgText(vg, bx + 52.0f, cy + 1, cortar(vg, t, bw - 62.0f).c_str(), nullptr);
+            nvgText(vg, bx + bw / 2, cy + 1, cortar(vg, t, bw - 24.0f).c_str(), nullptr);
         };
         // Tocar un botón de la ficha hace lo mismo que su tecla con el foco en la ficha.
         auto enFicha = [this, pulsar](int b) {

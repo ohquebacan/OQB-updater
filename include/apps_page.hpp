@@ -30,6 +30,8 @@ public:
     void onFocusGained() override { this->focused = true; }
     void onFocusLost() override { this->focused = false; }
     bool onTouchDrag(float dx, float dy, bool fin) override;
+    // Sin el destello de borealis al apretar A: la pantalla entera se ponía del color del tema.
+    void playClickAnimation() override {}
 
 private:
     struct App {
