@@ -341,14 +341,11 @@ void AppsPage::ponerHints()
 
 std::string AppsPage::textoAccion(const App& a)
 {
-    if (a.pack >= 0) {
-        const appsPack::App& p = this->delPack[a.pack];
-        if (p.estado == appsPack::Incompleta) return "menus/apps_pack/boton_completar"_i18n;
-    }
-    std::string t = a.estado == 2 ? "menus/inicio/apps_boton_actualizar"_i18n
+    std::string t = a.pack >= 0 && this->delPack[a.pack].estado == appsPack::Incompleta ? "menus/apps_pack/boton_completar"_i18n : a.estado == 2 ? "menus/inicio/apps_boton_actualizar"_i18n
                     : a.estado == 1 ? (a.pack < 0 && !this->rutaAcceso().empty() ? "menus/apps/boton_abrir"_i18n : "menus/inicio/apps_boton_reinstalar"_i18n)
                                     : "menus/inicio/apps_boton_instalar"_i18n;
-    while (!t.empty() && t[0] == ' ') t.erase(0, 1);
+    // Sin el glifo del botón al principio («\uE0E0 Instalar»): el texto va solo en la ficha.
+    while (!t.empty() && ((unsigned char)t[0] == 0xEE || t[0] == ' ')) t.erase(0, (unsigned char)t[0] == 0xEE ? 3 : 1);
     return t;
 }
 
@@ -967,7 +964,7 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
             if (!pend.empty()) {
                 std::uint64_t total = 0;
                 for (const auto& x : pend) total += x.bytes;
-                boton(px, by, pw, "Y", fmt::format("menus/apps_pack/todas"_i18n, pend.size(), fmt::format("{:.0f} MB", std::max(1.0, total / 1e6))), 1, enFicha(GLFW_GAMEPAD_BUTTON_Y));
+                boton(px, by, pw, "Y", fmt::format("menus/apps_pack/todas"_i18n, pend.size(), fmt::format("{:.0f} MB", std::max(1.0, total / 1e6))).substr(4), 1, enFicha(GLFW_GAMEPAD_BUTTON_Y));
                 by -= bh + gap;
             }
         }
