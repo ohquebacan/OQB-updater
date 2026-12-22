@@ -366,6 +366,7 @@
         "zh-Hans": "Simplified Chinese (zh-Hans)"
     },
     "apps": {
+        "cat_elegir": "Elegir",
         "aviso_reinicio": "Se activa al reiniciar la consola.",
         "aviso_reemplaza": "Reemplaza a {}.",
         "boton_acceso": "Acceso",

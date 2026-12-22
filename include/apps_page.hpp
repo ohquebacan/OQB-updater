@@ -79,7 +79,13 @@ private:
     void saltarGrupo(int dir);
     void ponerHints();
     std::string textoAccion(const App& a);
-    bool enPanel = false;  // el foco en la ficha de la derecha (como la ficha de Ports)
+    bool enPanel = false;
+    bool enCats = false;  // el panel derecho muestra el selector de categorías
+    int catSel = 0;
+    std::string catAntes;
+    void elegirCategoria(int i);
+    void cerrarCategorias(bool quedarse);
+    bool pasa(const App& a, const std::string& clave, const std::string& cat) const;  // el foco en la ficha de la derecha (como la ficha de Ports)
     std::string firmaHints;
     // Aviso de la ficha (se activa al reiniciar, reemplaza a otra): se arma al cambiar la elegida.
     std::string avisoUrl, aviso;

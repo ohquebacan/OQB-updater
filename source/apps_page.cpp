@@ -130,6 +130,10 @@ AppsPage::AppsPage(const nlohmann::ordered_json& nxlinks, const nlohmann::ordere
        ZL/ZR saltan entre grupos, como en la lista de Ports. */
     padInitializeDefault(&this->pad);
     this->registerAction("menus/ports/hint_ver"_i18n, brls::Key::A, [this] {
+        if (this->enCats) {
+            this->cerrarCategorias(true);
+            return true;
+        }
         if (this->visibles().empty()) return true;
         if (!this->enPanel) {
             this->enPanel = true;
@@ -144,11 +148,16 @@ AppsPage::AppsPage(const nlohmann::ordered_json& nxlinks, const nlohmann::ordere
         return true;
     });
     this->registerAction("", brls::Key::B, [this] {
+        if (this->enCats) {
+            this->cerrarCategorias(false);
+            return true;
+        }
         if (!this->enPanel) return false;
         this->enPanel = false;
         return true;
     }, true);
     this->registerAction("menus/ports/hint_buscar"_i18n, brls::Key::X, [this] {
+        if (this->enCats) return true;
         if (this->enPanel) {
             const App* a = this->elegidaEliminable();
             if (a) desinstalar::eliminar(this->nxlinks, a->nombre, a->url);
@@ -158,6 +167,7 @@ AppsPage::AppsPage(const nlohmann::ordered_json& nxlinks, const nlohmann::ordere
         return true;
     });
     this->registerAction("menus/ports/acceso_directo"_i18n, brls::Key::Y, [this] {
+        if (this->enCats) return true;
         const std::string clave = this->chips.empty() ? "" : this->chips[this->chip].clave;
         if (!this->enPanel) {
             if (clave == "_nuevas") this->actualizarTodas();
@@ -176,36 +186,49 @@ AppsPage::AppsPage(const nlohmann::ordered_json& nxlinks, const nlohmann::ordere
         return true;
     });
     this->registerAction("menus/ports/hint_categoria"_i18n, brls::Key::MINUS, [this] {
-        if (!this->enPanel) this->abrirCategorias();
+        if (this->enCats) this->cerrarCategorias(true);
+        else if (!this->enPanel) this->abrirCategorias();
         return true;
     });
     this->registerAction("", brls::Key::DUP, [this] {
+        if (this->enCats) {
+            this->elegirCategoria(this->catSel - 1);
+            return true;
+        }
         this->elegida = std::max(0, this->elegida - 1);
         return true;
     }, true);
     this->registerAction("", brls::Key::DDOWN, [this] {
+        if (this->enCats) {
+            this->elegirCategoria(this->catSel + 1);
+            return true;
+        }
         this->elegida = std::min((int)this->visibles().size() - 1, this->elegida + 1);
         if (this->elegida < 0) this->elegida = 0;
         return true;
     }, true);
     this->registerAction("", brls::Key::DLEFT, [this] {
+        if (this->enCats) {
+            this->cerrarCategorias(true);
+            return true;
+        }
         if (!this->enPanel) return false;  // vuelve al menu
         this->enPanel = false;
         return true;
     }, true);
     this->registerAction("", brls::Key::DRIGHT, [this] {
-        if (!this->visibles().empty()) this->enPanel = true;
+        if (!this->enCats && !this->visibles().empty()) this->enPanel = true;
         return true;
     }, true);
     this->registerAction("", brls::Key::L, [this] {
-        if (this->enPanel) return true;
+        if (this->enPanel || this->enCats) return true;
         this->chip = (this->chip + this->chips.size() - 1) % std::max<size_t>(1, this->chips.size());
         this->elegida = 0;
         this->desliz.arriba();
         return true;
     }, true);
     this->registerAction("menus/ports/hint_filtro"_i18n, brls::Key::R, [this] {
-        if (this->enPanel) return true;
+        if (this->enPanel || this->enCats) return true;
         this->chip = (this->chip + 1) % std::max<size_t>(1, this->chips.size());
         this->elegida = 0;
         this->desliz.arriba();
@@ -268,21 +291,54 @@ void AppsPage::releer(bool conPack)
         if (this->porSeccion.count(s.clave) && std::string(s.clave) != "apps_oqb") this->categorias.push_back({i18n::getStr(s.etiqueta), s.clave});
 }
 
+/* Categorías en el panel derecho (6.5.2): al moverse, la lista de la izquierda
+   ya muestra esa categoría; A la deja, B vuelve a la que estaba. */
 void AppsPage::abrirCategorias()
 {
-    std::vector<std::string> nombres;
-    int actual = 0;
-    for (int i = 0; i < (int)this->categorias.size(); ++i) {
-        nombres.push_back(this->categorias[i].texto);
-        if (this->categorias[i].clave == this->categoria) actual = i;
-    }
-    brls::Dropdown::open("menus/inicio/apps_categoria"_i18n, nombres, [this](int i) {
-        if (i < 0 || i >= (int)this->categorias.size()) return;
-        this->categoria = this->categorias[i].clave;
-        if (!this->chips.empty() && this->chips[this->chip].clave == "_pack") this->chip = 0;  // el pack no tiene categorías
+    this->catAntes = this->categoria;
+    this->catSel = 0;
+    for (int i = 0; i < (int)this->categorias.size(); ++i)
+        if (this->categorias[i].clave == this->categoria) this->catSel = i;
+    if (!this->chips.empty() && this->chips[this->chip].clave == "_pack") {
+        this->chip = 0;  // el pack no tiene categorías
         this->elegida = 0;
         this->desliz.arriba();
-    }, actual);
+    }
+    this->enPanel = false;
+    this->enCats = true;
+}
+
+void AppsPage::elegirCategoria(int i)
+{
+    if (this->categorias.empty()) return;
+    i = std::clamp(i, 0, (int)this->categorias.size() - 1);
+    if (i == this->catSel && this->categorias[i].clave == this->categoria) return;
+    this->catSel = i;
+    this->categoria = this->categorias[i].clave;
+    this->elegida = 0;
+    this->desliz.arriba();
+}
+
+void AppsPage::cerrarCategorias(bool quedarse)
+{
+    if (!quedarse && this->categoria != this->catAntes) {
+        this->categoria = this->catAntes;
+        this->elegida = 0;
+        this->desliz.arriba();
+    }
+    this->enCats = false;
+}
+
+bool AppsPage::pasa(const App& a, const std::string& clave, const std::string& cat) const
+{
+    if (clave == "_pack") return a.pack >= 0;
+    if (a.pack >= 0) return false;
+    if (clave == "_instaladas" && a.estado < 1) return false;
+    if (clave == "_nuevas" && a.estado != 2) return false;
+    if (cat.empty()) return a.soloEn.empty();
+    if (!a.soloEn.empty() && a.soloEn != cat) return false;
+    const auto it = this->porSeccion.find(cat);
+    return it != this->porSeccion.end() && std::find(it->second.begin(), it->second.end(), a.nombre) != it->second.end();
 }
 
 void AppsPage::saltarGrupo(int dir)
@@ -314,7 +370,12 @@ void AppsPage::ponerHints()
     const auto v = this->visibles();
     const App* a = (this->elegida >= 0 && this->elegida < (int)v.size()) ? &this->apps[v[this->elegida]] : nullptr;
     std::string hA = "menus/ports/hint_ver"_i18n, hX = "menus/ports/hint_buscar"_i18n, hY, hM = "menus/ports/hint_categoria"_i18n;
-    if (!this->enPanel) {
+    if (this->enCats) {
+        hA = "menus/apps/cat_elegir"_i18n;
+        hX.clear();
+        hM.clear();
+    }
+    else if (!this->enPanel) {
         if (clave == "_nuevas") hY = "menus/inicio/apps_actualizar_todas"_i18n;
         else if (clave == "_pack" && !this->packPendientes().empty()) hY = "menus/apps_pack/todas_accion"_i18n;
     }
@@ -371,22 +432,8 @@ std::vector<int> AppsPage::visibles() const
     std::vector<int> out;
     if (this->chips.empty()) return out;
     const std::string& clave = this->chips[this->chip].clave;
-    const auto en = [this](const std::string& sec, const std::string& nombre) {
-        const auto it = this->porSeccion.find(sec);
-        return it != this->porSeccion.end() && std::find(it->second.begin(), it->second.end(), nombre) != it->second.end();
-    };
-    for (int i = 0; i < (int)this->apps.size(); ++i) {
-        const App& a = this->apps[i];
-        if (clave == "_pack") {
-            if (a.pack >= 0) out.push_back(i);
-            continue;
-        }
-        if (a.pack >= 0) continue;
-        if (clave == "_instaladas" && a.estado < 1) continue;
-        if (clave == "_nuevas" && a.estado != 2) continue;
-        const bool enCategoria = this->categoria.empty() ? a.soloEn.empty() : (a.soloEn.empty() || a.soloEn == this->categoria) && en(this->categoria, a.nombre);
-        if (enCategoria) out.push_back(i);
-    }
+    for (int i = 0; i < (int)this->apps.size(); ++i)
+        if (this->pasa(this->apps[i], clave, this->categoria)) out.push_back(i);
     // Primero lo que tiene version nueva, despues lo instalado (cada grupo con su titulo).
     std::stable_sort(out.begin(), out.end(), [this](int x, int y) { return this->apps[x].estado > this->apps[y].estado; });
     return out;
@@ -646,7 +693,10 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
             }, nullptr);
             cx += w + 8.0f;
         }
-        chipDe(cxCat, cw, catTexto, !this->categoria.empty(), [this] { this->abrirCategorias(); }, "-");
+        chipDe(cxCat, cw, catTexto, !this->categoria.empty(), [this] {
+            if (this->enCats) this->cerrarCategorias(true);
+            else this->abrirCategorias();
+        }, "-");
         nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
         ly += 46.0f;
     }
@@ -711,6 +761,7 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
         const bool sel = idx == this->elegida;
         // Tocar una app la elige; tocarla otra vez (o el botón de la ficha) la instala.
         Desliz::zona(this, lx, fy, lw, fila, ly, ly + alto + 10.0f, [this, idx, pulsar] {
+            if (this->enCats) this->cerrarCategorias(true);
             if (this->elegida == idx) this->enPanel = true;
             else {
                 this->elegida = idx;
@@ -722,7 +773,7 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
             nvgRoundedRect(vg, lx, fy + 2, lw, fila - 4, 12.0f);
             nvgFillColor(vg, fondo);
             nvgFill(vg);
-            if (conFoco && !this->enPanel) {
+            if (conFoco && !this->enPanel && !this->enCats) {
                 nvgStrokeColor(vg, foco);
                 nvgStrokeWidth(vg, 2.5f);
                 nvgStroke(vg);
@@ -805,7 +856,7 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
     nvgFillColor(vg, borde);
     nvgFill(vg);
     // Con el foco en la ficha, el panel se marca como la fila elegida en la lista.
-    if (this->enPanel && conFoco) {
+    if ((this->enPanel || this->enCats) && conFoco) {
         nvgBeginPath(vg);
         nvgRoundedRect(vg, fx + 8.0f, y + 8.0f, fw - 16.0f, height - 16.0f, 16.0f);
         nvgStrokeColor(vg, foco);
@@ -813,7 +864,54 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
         nvgStroke(vg);
     }
     if (v.empty()) this->enPanel = false;
-    if (this->elegida < (int)v.size()) {
+    if (this->enCats) {
+        // El selector de categorías ocupa la ficha; cada una con cuántas apps tiene con el filtro de arriba.
+        const float px = fx + 28.0f, pw = fw - 56.0f;
+        nvgFontSize(vg, 24.0f);
+        nvgFillColor(vg, texto);
+        nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
+        nvgBeginPath(vg);
+        nvgText(vg, px, y + 30.0f, "menus/inicio/apps_categoria"_i18n.c_str(), nullptr);
+        const std::string clave = this->chips.empty() ? "" : this->chips[this->chip].clave;
+        const float top = y + 76.0f, fh = 50.0f, altoCats = y + height - 24.0f - top;
+        const int caben = std::max(1, (int)(altoCats / fh));
+        const int desde = std::clamp(this->catSel - caben / 2, 0, std::max(0, (int)this->categorias.size() - caben));
+        for (int i = desde; i < (int)this->categorias.size() && i < desde + caben; ++i) {
+            const float ry = top + (i - desde) * fh;
+            const bool sel = i == this->catSel;
+            this->touchZone(fx + 16.0f, ry, fw - 32.0f, fh - 4.0f, [this, i] {
+                if (this->enCats && i == this->catSel) this->cerrarCategorias(true);
+                else {
+                    if (!this->enCats) this->abrirCategorias();
+                    this->elegirCategoria(i);
+                }
+            });
+            if (sel) {
+                nvgBeginPath(vg);
+                nvgRoundedRect(vg, fx + 16.0f, ry, fw - 32.0f, fh - 4.0f, 12.0f);
+                nvgFillColor(vg, this->a(oqb::velo(oqb::oscuro() ? 16 : 12)));
+                nvgFill(vg);
+                nvgStrokeColor(vg, foco);
+                nvgStrokeWidth(vg, 2.0f);
+                nvgStroke(vg);
+            }
+            int n = 0;
+            for (const auto& a : this->apps)
+                if (this->pasa(a, clave, this->categorias[i].clave)) ++n;
+            nvgFontSize(vg, 17.0f);
+            nvgFillColor(vg, sel ? texto : this->a(ctx->theme->textColor));
+            nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+            nvgBeginPath(vg);
+            nvgText(vg, px, ry + (fh - 4.0f) / 2, cortar(vg, this->categorias[i].texto, pw - 50.0f).c_str(), nullptr);
+            nvgFontSize(vg, 15.0f);
+            nvgFillColor(vg, tenue);
+            nvgTextAlign(vg, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
+            nvgBeginPath(vg);
+            nvgText(vg, px + pw, ry + (fh - 4.0f) / 2, std::to_string(n).c_str(), nullptr);
+        }
+        nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
+    }
+    else if (this->elegida < (int)v.size()) {
         App& a = this->apps[v[this->elegida]];
         const float px = fx + 28.0f, pw = fw - 56.0f;
         float py = y + 30.0f;

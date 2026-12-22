@@ -345,6 +345,7 @@
         "time_left": "({} left)"
     },
     "apps": {
+        "cat_elegir": "Choose",
         "aviso_reinicio": "Turns on after restarting the console.",
         "aviso_reemplaza": "Replaces {}.",
         "boton_acceso": "Shortcut",
