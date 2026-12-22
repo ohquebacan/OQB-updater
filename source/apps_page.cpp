@@ -679,7 +679,7 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
             nvgStrokeWidth(vg, 1.0f);
             nvgStroke(vg);
         }
-        float tx = px + 13.0f;
+        float tx = px + 11.0f;
         if (boton) {
             nvgBeginPath(vg);
             nvgCircle(vg, px + 24.0f, py + h / 2, 11.0f);
@@ -699,9 +699,9 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
         nvgText(vg, tx, py + h / 2 + 1, cortar(vg, t, px + w - 12.0f - tx).c_str(), nullptr);
     };
     {
-        std::string catNombre = "menus/inicio/apps_cat_todas"_i18n;
+        std::string catNombre = "menus/inicio/apps_categorias"_i18n;  // sin elegir: «Categorías»
         for (const auto& c : this->categorias)
-            if (c.clave == this->categoria) catNombre = c.texto;
+            if (!this->categoria.empty() && c.clave == this->categoria) catNombre = c.texto;
         const float cw = 220.0f;
         const float bx = lx + tituloW + 20.0f, bw = lx + lw - bx - cw - 10.0f;
         nvgBeginPath(vg);
@@ -729,8 +729,8 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
         std::vector<float> anchos;
         float total = 0, finElegido = 0;
         for (int i = 0; i < (int)this->chips.size(); ++i) {
-            anchos.push_back(nvgTextBounds(vg, 0, 0, this->chips[i].texto.c_str(), nullptr, nullptr) + 26.0f);
-            total += anchos.back() + (i ? 8.0f : 0);
+            anchos.push_back(nvgTextBounds(vg, 0, 0, this->chips[i].texto.c_str(), nullptr, nullptr) + 22.0f);
+            total += anchos.back() + (i ? 6.0f : 0);
             if (i == this->chip) finElegido = total;
         }
         const float corrido = std::max(0.0f, std::min(total - lw, finElegido - lw + 20.0f));
@@ -743,7 +743,7 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
                 this->elegida = 0;
                 this->desliz.arriba();
             }, nullptr);
-            cx += anchos[i] + 8.0f;
+            cx += anchos[i] + 6.0f;
         }
         nvgRestore(vg);
         nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);

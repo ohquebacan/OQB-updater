@@ -800,6 +800,7 @@
     },
     "inicio": {
         "apps_chip_recomendadas": "Recommended",
+        "apps_categorias": "Categories",
         "apps_chip_instaladas": "Installed · {}",
         "apps_cat_todas": "All",
         "apps_cat_pill": "Category: {}",

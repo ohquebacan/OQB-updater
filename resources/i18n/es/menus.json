@@ -821,6 +821,7 @@
     },
     "inicio": {
         "apps_chip_recomendadas": "Recomendadas",
+        "apps_categorias": "Categorías",
         "apps_chip_instaladas": "Instaladas · {}",
         "apps_cat_todas": "Todas",
         "apps_cat_pill": "Categoría: {}",
