@@ -696,7 +696,7 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
         nvgFillColor(vg, sel ? this->a(ctx->theme->backgroundColorRGB) : (boton ? texto : tenue));
         nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
         nvgBeginPath(vg);
-        nvgText(vg, tx, py + h / 2 + 1, cortar(vg, t, px + w - 12.0f - tx).c_str(), nullptr);
+        nvgText(vg, tx, py + h / 2 + 1, cortar(vg, t, px + w - 8.0f - tx).c_str(), nullptr);
     };
     {
         std::string catNombre = "menus/inicio/apps_categorias"_i18n;  // sin elegir: «Categorías»
@@ -724,30 +724,77 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
     }
     ly += 60.0f;
 
+    /* Filtros como pestañas (6.5.2): el nombre completo y, si tiene, su número
+       en una cápsula chica; la elegida en el color del texto con una raya del
+       acento debajo. Nunca se corta el texto: si no caben, la fila se corre. */
     {
-        nvgFontSize(vg, 14.0f);
-        std::vector<float> anchos;
-        float total = 0, finElegido = 0;
+        struct Pestana { std::string nombre, numero; float wn, wb, w; };
+        std::vector<Pestana> ps;
+        float total = 0, finElegida = 0;
         for (int i = 0; i < (int)this->chips.size(); ++i) {
-            anchos.push_back(nvgTextBounds(vg, 0, 0, this->chips[i].texto.c_str(), nullptr, nullptr) + 22.0f);
-            total += anchos.back() + (i ? 6.0f : 0);
-            if (i == this->chip) finElegido = total;
+            Pestana p;
+            const std::string& t = this->chips[i].texto;
+            const size_t sep = t.find(" \u00b7 ");
+            p.nombre = sep == std::string::npos ? t : t.substr(0, sep);
+            p.numero = sep == std::string::npos ? "" : t.substr(sep + std::string(" \u00b7 ").size());
+            nvgFontSize(vg, 16.0f);
+            p.wn = nvgTextBounds(vg, 0, 0, p.nombre.c_str(), nullptr, nullptr);
+            nvgFontSize(vg, 12.0f);
+            p.wb = p.numero.empty() ? 0 : std::max(20.0f, nvgTextBounds(vg, 0, 0, p.numero.c_str(), nullptr, nullptr) + 12.0f);
+            p.w = p.wn + (p.wb > 0 ? p.wb + 6.0f : 0);
+            total += p.w + (i ? 22.0f : 0);
+            if (i == this->chip) finElegida = total;
+            ps.push_back(p);
         }
-        const float corrido = std::max(0.0f, std::min(total - lw, finElegido - lw + 20.0f));
+        const float corrido = std::max(0.0f, std::min(total - lw + 4.0f, finElegida - lw + 24.0f));
         nvgSave(vg);
         nvgIntersectScissor(vg, lx, ly - 2.0f, lw, 40.0f);
-        float cx = lx - corrido;
-        for (int i = 0; i < (int)this->chips.size(); ++i) {
-            chipDe(cx, ly, anchos[i], 32.0f, this->chips[i].texto, i == this->chip, [this, i] {
+        float cx = lx + 2.0f - corrido;
+        for (int i = 0; i < (int)ps.size(); ++i) {
+            const Pestana& p = ps[i];
+            const bool sel = i == this->chip;
+            this->touchZone(cx - 8.0f, ly - 2.0f, p.w + 16.0f, 40.0f, [this, i] {
                 this->chip = i;
                 this->elegida = 0;
                 this->desliz.arriba();
-            }, nullptr);
-            cx += anchos[i] + 6.0f;
+            });
+            nvgFontSize(vg, 16.0f);
+            nvgFillColor(vg, sel ? texto : tenue);
+            nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+            nvgBeginPath(vg);
+            nvgText(vg, cx, ly + 14.0f, p.nombre.c_str(), nullptr);
+            if (p.wb > 0) {
+                const float bx = cx + p.wn + 6.0f;
+                nvgBeginPath(vg);
+                nvgRoundedRect(vg, bx, ly + 4.0f, p.wb, 20.0f, 10.0f);
+                if (sel) {
+                    nvgFillColor(vg, this->a(oqb::esmeralda()));
+                }
+                else
+                    nvgFillColor(vg, this->a(oqb::velo(oqb::oscuro() ? 14 : 10)));
+                nvgFill(vg);
+                nvgFontSize(vg, 12.0f);
+                nvgFillColor(vg, sel ? this->a(oqb::oscuro() ? oqb::sobreAcento() : nvgRGB(255, 255, 255)) : tenue);
+                nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+                nvgBeginPath(vg);
+                nvgText(vg, bx + p.wb / 2, ly + 14.5f, p.numero.c_str(), nullptr);
+            }
+            if (sel) {
+                nvgBeginPath(vg);
+                nvgRoundedRect(vg, cx, ly + 31.0f, p.w, 3.0f, 1.5f);
+                nvgFillColor(vg, this->a(oqb::esmeralda()));
+                nvgFill(vg);
+            }
+            cx += p.w + 22.0f;
         }
         nvgRestore(vg);
+        // Línea fina de base bajo las pestañas.
+        nvgBeginPath(vg);
+        nvgRect(vg, lx, ly + 34.0f, lw, 1.0f);
+        nvgFillColor(vg, borde);
+        nvgFill(vg);
         nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
-        ly += 46.0f;
+        ly += 48.0f;
     }
 
     // La lista.
