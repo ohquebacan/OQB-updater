@@ -394,7 +394,8 @@
         "eliminar_hint": "Eliminar",
         "conflicto_pregunta": "Instalar {} reemplaza el menú HOME de {}. {} se queda en la SD y puedes volver a activarlo desde su app. ¿Quitarlo del todo?",
         "conflicto_y": "y",
-        "conflicto_quitando": "Quitando {}"
+        "conflicto_quitando": "Quitando {}",
+        "reiniciar_home": "Reinicia la consola: {} se activa como menú HOME en el siguiente arranque."
     },
     "donar": {
         "title": "Invítanos un café",

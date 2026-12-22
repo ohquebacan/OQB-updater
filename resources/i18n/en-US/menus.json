@@ -373,7 +373,8 @@
         "eliminar_hint": "Remove",
         "conflicto_pregunta": "Installing {} replaces the HOME menu of {}. {} stays on the SD card and you can turn it back on from its app. Remove it completely?",
         "conflicto_y": "and",
-        "conflicto_quitando": "Removing {}"
+        "conflicto_quitando": "Removing {}",
+        "reiniciar_home": "Restart the console: {} becomes the HOME menu on the next boot."
     },
     "donar": {
         "title": "Buy us a coffee",

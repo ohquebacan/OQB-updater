@@ -393,7 +393,8 @@
     "eliminar_hint": "Remover",
     "conflicto_pregunta": "Instalar {} substitui o menu HOME de {}. {} fica no SD e você pode ativá-lo de novo pelo app dele. Removê-lo de vez?",
     "conflicto_y": "e",
-    "conflicto_quitando": "Removendo {}"
+    "conflicto_quitando": "Removendo {}",
+    "reiniciar_home": "Reinicie o console: {} vira o menu HOME na próxima inicialização."
   },
   "donar": {
     "title": "Nos pague um café",

@@ -117,5 +117,12 @@ void agregarEtapasApp(brls::StagedAppletFrame* frame, const nlohmann::ordered_js
             return nroPath->empty() ? std::vector<std::string>{} : std::vector<std::string>{*nroPath};
         });
     }));
-    frame->addStage((new ConfirmPage_Done(frame, "menus/common/all_done"_i18n))->returnToList());
+    /* Un menu HOME nuevo (6.5.1, catalogo "apps_menu_home") no se ve hasta
+       reiniciar: se dice al terminar, para que no parezca que no se instalo. */
+    std::string listo = "menus/common/all_done"_i18n;
+    const auto home = nxlinks.find("apps_menu_home");
+    if (home != nxlinks.end() && home->is_array())
+        for (const auto& n : *home)
+            if (n.is_string() && n.get<std::string>() == nombre) listo += "\n\n" + fmt::format("menus/apps/reiniciar_home"_i18n, nombre);
+    frame->addStage((new ConfirmPage_Done(frame, listo))->returnToList());
 }
