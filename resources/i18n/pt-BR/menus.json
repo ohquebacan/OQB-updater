@@ -798,6 +798,7 @@
     "d_desconocida_sub_sin_lista": "A base ainda não conhece a sua versão, e as trapaças dela são de outra versão do jogo. Provavelmente não vão funcionar com a sua."
   },
   "inicio": {
+    "apps_chip_recomendadas": "Recomendados",
     "apps_chip_instaladas": "Instalados · {}",
     "apps_cat_todas": "Todas",
     "apps_cat_pill": "Categoria: {}",

@@ -69,6 +69,7 @@ private:
     const App* elegidaEliminable();
     // 6.5.2: filtros + categoría (R), grupos por estado, ZL actualizar todas, ZR abrir.
     std::vector<Chip> categorias;
+    std::vector<Chip> catCatalogo;  // las de "apps_categorias" del catálogo
     std::string categoria;  // "" todas
     int nuevasCatalogo = 0;
     float altoLista = 0;

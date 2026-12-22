@@ -81,6 +81,36 @@ AppsPage::AppsPage(const nlohmann::ordered_json& nxlinks, const nlohmann::ordere
             if (!categoriaDe.count(nombre)) categoriaDe[nombre] = i18n::getStr(s.etiqueta);
         }
     }
+    /* Categorías del catálogo (6.5.2): "apps_categorias" = [{nombre, en, pt, apps:[...]}].
+       Si están, reemplazan a las secciones viejas (que siguen ahí para las
+       versiones anteriores). "apps_recomendadas" arma el chip Recomendadas. */
+    {
+        const std::string loc = i18n::getCurrentLocale();
+        const char* campo = loc.rfind("en", 0) == 0 ? "en" : loc.rfind("pt", 0) == 0 ? "pt" : "nombre";
+        const auto cats = nxlinks.find("apps_categorias");
+        if (cats != nxlinks.end() && cats->is_array() && !cats->empty()) {
+            categoriaDe.clear();
+            for (const auto& s : SECCIONES)
+                if (std::string(s.clave) != "apps_ports") this->porSeccion.erase(s.clave);
+            int k = 0;
+            for (const auto& c : *cats) {
+                if (!c.is_object() || !c.contains("apps") || !c["apps"].is_array()) continue;
+                std::string nombre = c.value(campo, c.value("nombre", std::string()));
+                if (nombre.empty()) continue;
+                const std::string clave = "cat:" + std::to_string(k++);
+                this->catCatalogo.push_back({nombre, clave});
+                for (const auto& n : c["apps"]) {
+                    if (!n.is_string()) continue;
+                    this->porSeccion[clave].push_back(n.get<std::string>());
+                    if (!categoriaDe.count(n.get<std::string>())) categoriaDe[n.get<std::string>()] = nombre;
+                }
+            }
+        }
+        const auto rec = nxlinks.find("apps_recomendadas");
+        if (rec != nxlinks.end() && rec->is_array())
+            for (const auto& n : *rec)
+                if (n.is_string()) this->porSeccion["_recomendadas"].push_back(n.get<std::string>());
+    }
     const auto descs = nxlinks.find("apps_descripciones");
     const auto todas = nxlinks.find("apps");
     if (todas != nxlinks.end() && todas->is_object()) {
@@ -276,6 +306,7 @@ void AppsPage::releer(bool conPack)
     const std::string antes = this->chips.empty() ? "" : this->chips[this->chip].clave;
     this->chips.clear();
     this->chips.push_back({"menus/inicio/apps_chip_todas"_i18n, ""});
+    if (this->porSeccion.count("_recomendadas")) this->chips.push_back({"menus/inicio/apps_chip_recomendadas"_i18n, "_recomendadas"});
     this->chips.push_back({fmt::format("menus/inicio/apps_chip_instaladas"_i18n, cuantasInstaladas), "_instaladas"});
     if (nuevas) this->chips.push_back({fmt::format("menus/inicio/apps_chip_nuevas"_i18n, nuevas), "_nuevas"});
     if (!this->delPack.empty())
@@ -286,7 +317,9 @@ void AppsPage::releer(bool conPack)
     // Las categorías, para la lista de R: las nuestras primero.
     this->categorias.clear();
     this->categorias.push_back({"menus/inicio/apps_cat_todas"_i18n, ""});
-    if (this->porSeccion.count("apps_oqb")) this->categorias.push_back({"menus/apps/sec_oqb"_i18n, "apps_oqb"});
+    for (const auto& c : this->catCatalogo) this->categorias.push_back(c);
+    if (this->catCatalogo.empty() && this->porSeccion.count("apps_oqb")) this->categorias.push_back({"menus/apps/sec_oqb"_i18n, "apps_oqb"});
+    if (this->catCatalogo.empty())
     for (const auto& s : SECCIONES)
         if (this->porSeccion.count(s.clave) && std::string(s.clave) != "apps_oqb") this->categorias.push_back({i18n::getStr(s.etiqueta), s.clave});
 }
@@ -335,6 +368,10 @@ bool AppsPage::pasa(const App& a, const std::string& clave, const std::string& c
     if (a.pack >= 0) return false;
     if (clave == "_instaladas" && a.estado < 1) return false;
     if (clave == "_nuevas" && a.estado != 2) return false;
+    if (clave == "_recomendadas") {
+        const auto r = this->porSeccion.find("_recomendadas");
+        if (!a.soloEn.empty() || r == this->porSeccion.end() || std::find(r->second.begin(), r->second.end(), a.nombre) == r->second.end()) return false;
+    }
     if (cat.empty()) return a.soloEn.empty();
     if (!a.soloEn.empty() && a.soloEn != cat) return false;
     const auto it = this->porSeccion.find(cat);

@@ -820,6 +820,7 @@
         "d_desconocida_sub_sin_lista": "La base todavía no conoce tu versión, y los trucos que trae son de otra versión del juego. Probablemente no funcionen con la tuya."
     },
     "inicio": {
+        "apps_chip_recomendadas": "Recomendadas",
         "apps_chip_instaladas": "Instaladas · {}",
         "apps_cat_todas": "Todas",
         "apps_cat_pill": "Categoría: {}",

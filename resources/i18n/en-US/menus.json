@@ -799,6 +799,7 @@
         "d_desconocida_sub_sin_lista": "The database doesn't know your version yet, and its cheats are for another version of the game. They probably won't work with yours."
     },
     "inicio": {
+        "apps_chip_recomendadas": "Recommended",
         "apps_chip_instaladas": "Installed · {}",
         "apps_cat_todas": "All",
         "apps_cat_pill": "Category: {}",
