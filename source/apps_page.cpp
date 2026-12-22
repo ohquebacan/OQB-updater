@@ -982,20 +982,20 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
                     this->elegirCategoria(i);
                 }
             });
+            // La elegida como las pestañas de arriba: texto pleno y una raya del acento debajo.
             if (sel) {
+                nvgFontSize(vg, 17.0f);
+                const float tw = std::min(pw - 50.0f, nvgTextBounds(vg, 0, 0, this->categorias[i].texto.c_str(), nullptr, nullptr));
                 nvgBeginPath(vg);
-                nvgRoundedRect(vg, fx + 16.0f, ry, fw - 32.0f, fh - 4.0f, 12.0f);
-                nvgFillColor(vg, this->a(oqb::velo(oqb::oscuro() ? 16 : 12)));
+                nvgRoundedRect(vg, px, ry + (fh - 4.0f) / 2 + 14.0f, tw, 3.0f, 1.5f);
+                nvgFillColor(vg, this->a(oqb::esmeralda()));
                 nvgFill(vg);
-                nvgStrokeColor(vg, foco);
-                nvgStrokeWidth(vg, 2.0f);
-                nvgStroke(vg);
             }
             int n = 0;
             for (const auto& a : this->apps)
                 if (this->pasa(a, clave, this->categorias[i].clave)) ++n;
             nvgFontSize(vg, 17.0f);
-            nvgFillColor(vg, sel ? texto : this->a(ctx->theme->textColor));
+            nvgFillColor(vg, sel ? texto : tenue);
             nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
             nvgBeginPath(vg);
             nvgText(vg, px, ry + (fh - 4.0f) / 2, cortar(vg, this->categorias[i].texto, pw - 50.0f).c_str(), nullptr);
