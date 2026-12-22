@@ -88,6 +88,7 @@ private:
     void cerrarCategorias(bool quedarse);
     bool pasa(const App& a, const std::string& clave, const std::string& cat) const;  // el foco en la ficha de la derecha (como la ficha de Ports)
     std::string firmaHints;
+    std::map<brls::Key, brls::ActionListener> oyentes;
     // Aviso de la ficha (se activa al reiniciar, reemplaza a otra): se arma al cambiar la elegida.
     std::string avisoUrl, aviso;
     int avisoGen = -1;

@@ -426,9 +426,11 @@ void AppsPage::ponerHints()
     const std::string firma = hA + "|" + hX + "|" + hY + "|" + hM;
     if (firma == this->firmaHints) return;
     this->firmaHints = firma;
+    // Una tecla que no hace nada aquí se esconde de la barra de abajo.
+    if (this->oyentes.empty())
+        for (const auto& ac : this->getActions()) this->oyentes[ac.key] = ac.actionListener;
     auto poner = [this](brls::Key k, const std::string& t) {
-        this->setActionAvailable(k, !t.empty());
-        if (!t.empty()) this->updateActionHint(k, t);
+        this->registerAction(t, k, this->oyentes[k], t.empty());
     };
     poner(brls::Key::A, hA);
     poner(brls::Key::X, hX);
@@ -660,8 +662,48 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
     const float tituloW = nvgTextBounds(vg, 0, 0, "menus/inicio/titulo_apps"_i18n.c_str(), nullptr, nullptr);
     nvgTextLetterSpacing(vg, 0.0f);
     nvgFontFaceId(vg, regular);
+    /* Fila de arriba: el buscador y, a su derecha, la categoría (−). Abajo, los
+       filtros con todo el ancho; si no caben, se corren para que el elegido se vea. */
+    auto chipDe = [&](float px, float py, float w, float h, const std::string& t, bool sel, std::function<void()> tocar, const char* boton) {
+        this->touchZone(px, py, w, h + 4.0f, tocar);
+        nvgBeginPath(vg);
+        nvgRoundedRect(vg, px, py, w, h, h > 40.0f ? 12.0f : h / 2);
+        if (sel) {
+            nvgFillColor(vg, texto);
+            nvgFill(vg);
+        }
+        else {
+            nvgFillColor(vg, fondo);
+            nvgFill(vg);
+            nvgStrokeColor(vg, borde);
+            nvgStrokeWidth(vg, 1.0f);
+            nvgStroke(vg);
+        }
+        float tx = px + 13.0f;
+        if (boton) {
+            nvgBeginPath(vg);
+            nvgCircle(vg, px + 24.0f, py + h / 2, 11.0f);
+            nvgFillColor(vg, sel ? this->a(ctx->theme->backgroundColorRGB) : texto);
+            nvgFill(vg);
+            nvgFontSize(vg, 16.0f);
+            nvgFillColor(vg, sel ? texto : this->a(ctx->theme->backgroundColorRGB));
+            nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+            nvgBeginPath(vg);
+            nvgText(vg, px + 24.0f, py + h / 2, boton, nullptr);
+            tx = px + 44.0f;
+        }
+        nvgFontSize(vg, boton ? 15.0f : 14.0f);
+        nvgFillColor(vg, sel ? this->a(ctx->theme->backgroundColorRGB) : (boton ? texto : tenue));
+        nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+        nvgBeginPath(vg);
+        nvgText(vg, tx, py + h / 2 + 1, cortar(vg, t, px + w - 12.0f - tx).c_str(), nullptr);
+    };
     {
-        const float bx = lx + tituloW + 20.0f, bw = lx + lw - bx;
+        std::string catNombre = "menus/inicio/apps_cat_todas"_i18n;
+        for (const auto& c : this->categorias)
+            if (c.clave == this->categoria) catNombre = c.texto;
+        const float cw = 220.0f;
+        const float bx = lx + tituloW + 20.0f, bw = lx + lw - bx - cw - 10.0f;
         nvgBeginPath(vg);
         nvgRoundedRect(vg, bx, ly, bw, 44.0f, 12.0f);
         this->touchZone(bx, ly, bw, 44.0f, [pulsar] { pulsar(GLFW_GAMEPAD_BUTTON_X); });
@@ -672,68 +714,38 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
         nvgStroke(vg);
         nvgFontSize(vg, 16.0f);
         nvgFillColor(vg, tenue);
+        nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
         nvgBeginPath(vg);
-        nvgText(vg, bx + 16.0f, ly + 22.0f, fmt::format("menus/inicio/apps_buscar_en"_i18n, this->apps.size() - this->delPack.size()).c_str(), nullptr);
+        nvgText(vg, bx + 16.0f, ly + 22.0f, cortar(vg, fmt::format("menus/inicio/apps_buscar_en"_i18n, this->apps.size() - this->delPack.size()), bw - 24.0f).c_str(), nullptr);
+        chipDe(lx + lw - cw, ly, cw, 44.0f, catNombre, this->enCats || !this->categoria.empty(), [this] {
+            if (this->enCats) this->cerrarCategorias(true);
+            else this->abrirCategorias();
+        }, "-");
     }
     ly += 60.0f;
 
-    // Filtros en una fila (6.5.2); a la derecha, la categoría (R abre la lista).
     {
         nvgFontSize(vg, 14.0f);
-        std::string catNombre = "menus/inicio/apps_cat_todas"_i18n;
-        for (const auto& c : this->categorias)
-            if (c.clave == this->categoria) catNombre = c.texto;
-        const std::string catTexto = fmt::format("menus/inicio/apps_cat_pill"_i18n, catNombre);
-        const float cw = nvgTextBounds(vg, 0, 0, catTexto.c_str(), nullptr, nullptr) + 26.0f + 28.0f;
-        const float cxCat = lx + lw - cw;
-        float cx = lx;
-        auto chipDe = [&](float px, float w, const std::string& t, bool sel, std::function<void()> tocar, const char* boton) {
-            this->touchZone(px, ly, w, 36.0f, tocar);
-            nvgBeginPath(vg);
-            nvgRoundedRect(vg, px, ly, w, 32.0f, 16.0f);
-            if (sel) {
-                nvgFillColor(vg, texto);
-                nvgFill(vg);
-            }
-            else {
-                nvgStrokeColor(vg, borde);
-                nvgStrokeWidth(vg, 1.0f);
-                nvgStroke(vg);
-            }
-            float tx = px + 13.0f;
-            if (boton) {
-                nvgBeginPath(vg);
-                nvgCircle(vg, px + 23.0f, ly + 16.0f, 10.0f);
-                nvgFillColor(vg, texto);
-                nvgFill(vg);
-                nvgFontSize(vg, 12.0f);
-                nvgFillColor(vg, this->a(ctx->theme->backgroundColorRGB));
-                nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
-                nvgBeginPath(vg);
-                nvgText(vg, px + 23.0f, ly + 17.0f, boton, nullptr);
-                nvgFontSize(vg, 14.0f);
-                tx = px + 41.0f;
-            }
-            nvgFillColor(vg, sel ? this->a(ctx->theme->backgroundColorRGB) : tenue);
-            nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
-            nvgBeginPath(vg);
-            nvgText(vg, tx, ly + 17.0f, t.c_str(), nullptr);
-        };
+        std::vector<float> anchos;
+        float total = 0, finElegido = 0;
         for (int i = 0; i < (int)this->chips.size(); ++i) {
-            const std::string& t = this->chips[i].texto;
-            const float w = nvgTextBounds(vg, 0, 0, t.c_str(), nullptr, nullptr) + 26.0f;
-            if (cx + w > cxCat - 8.0f) break;
-            chipDe(cx, w, t, i == this->chip, [this, i] {
+            anchos.push_back(nvgTextBounds(vg, 0, 0, this->chips[i].texto.c_str(), nullptr, nullptr) + 26.0f);
+            total += anchos.back() + (i ? 8.0f : 0);
+            if (i == this->chip) finElegido = total;
+        }
+        const float corrido = std::max(0.0f, std::min(total - lw, finElegido - lw + 20.0f));
+        nvgSave(vg);
+        nvgIntersectScissor(vg, lx, ly - 2.0f, lw, 40.0f);
+        float cx = lx - corrido;
+        for (int i = 0; i < (int)this->chips.size(); ++i) {
+            chipDe(cx, ly, anchos[i], 32.0f, this->chips[i].texto, i == this->chip, [this, i] {
                 this->chip = i;
                 this->elegida = 0;
                 this->desliz.arriba();
             }, nullptr);
-            cx += w + 8.0f;
+            cx += anchos[i] + 8.0f;
         }
-        chipDe(cxCat, cw, catTexto, !this->categoria.empty(), [this] {
-            if (this->enCats) this->cerrarCategorias(true);
-            else this->abrirCategorias();
-        }, "-");
+        nvgRestore(vg);
         nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
         ly += 46.0f;
     }
