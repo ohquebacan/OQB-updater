@@ -387,7 +387,7 @@
     "group_more": "Mais",
     "sec_oqb": "Apps OQB",
     "sysicon_nexus": "O sys-icon não funciona junto com o Nexus Bacán: com os dois instalados, o console fica travado no logo do Nintendo Switch ao ligar.\n\nEnquanto não estiver corrigido, ele não é instalado. Para trocar ícones, use o pack sem Nexus.",
-    "eliminar_pregunta": "Remover {} do console? Seus arquivos e atalhos do HOME são apagados. Os ajustes e seus saves ficam.",
+    "eliminar_pregunta": "Remover {} do console? Tudo dele é apagado: seus arquivos, sua pasta com ajustes e dados, e seus atalhos do HOME.",
     "eliminada": "{} foi removido do console.",
     "eliminar_sin_red": "Não foi possível ler a lista de arquivos do app: provavelmente não há internet. Nada foi apagado; conecte-se e tente de novo.",
     "eliminar_hint": "Remover",

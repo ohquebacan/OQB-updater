@@ -135,6 +135,29 @@ namespace desinstalar {
             }
             for (size_t p = rel.rfind('/'); p != std::string::npos && p > 0; p = rel.rfind('/', p - 1)) carpetas.insert(rel.substr(0, p));
         }
+        /* Su carpeta propia entera (switch/<app>, config/<app>): lo que la app
+           creo al usarse (ajustes, cache, descargas) tambien se va. Solo si
+           ninguna otra app ni el pack tiene algo adentro. */
+        std::set<std::string> propias;
+        for (const auto& rel : archivos) {
+            const size_t a = rel.find('/');
+            if (a == std::string::npos) continue;
+            const size_t b = rel.find('/', a + 1);
+            if (b == std::string::npos) continue;  // un archivo suelto en switch/: no tiene carpeta propia
+            const std::string raiz = minusculas(rel.substr(0, a));
+            if (raiz == "switch" || raiz == "config") propias.insert(rel.substr(0, b));
+        }
+        for (const auto& c : propias) {
+            const std::string bajo = minusculas(c);
+            bool ajena = false;
+            for (const char* p : {"switch/.overlays", "switch/.packages", "switch/oqb-updater", "switch/aio-switch-updater", "switch/retroarch", "config/ultrahand", "config/tesla"})
+                ajena = ajena || bajo == p;
+            const std::string prefijo = bajo + "/";
+            for (auto it = deOtras.lower_bound(prefijo); !ajena && it != deOtras.end() && it->rfind(prefijo, 0) == 0; ++it) ajena = true;
+            if (ajena) continue;
+            std::error_code ec;
+            if (std::filesystem::remove_all(std::string(ROOT_PATH) + c, ec) > 0) actividad::paso(fmt::format("menus/ports/borrando"_i18n, "/" + c));
+        }
         // Las carpetas que quedaron vacias, de la mas honda a la de arriba.
         std::vector<std::string> orden(carpetas.begin(), carpetas.end());
         std::sort(orden.begin(), orden.end(), [](const std::string& a, const std::string& b) { return std::count(a.begin(), a.end(), '/') > std::count(b.begin(), b.end(), '/'); });

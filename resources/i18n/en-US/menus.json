@@ -367,7 +367,7 @@
         "sec_oqb": "OQB apps",
         "sysicon_nexus": "sys-icon doesn't work together with Nexus Bacán: with both installed, the console gets stuck on the Nintendo Switch logo at boot.\n\nUntil it's fixed, it won't be installed. To change icons, use the pack without Nexus.",
         "crear_acceso": " Create HOME menu shortcut",
-        "eliminar_pregunta": "Remove {} from the console? Its files and HOME shortcuts are deleted. Its settings and your saves stay.",
+        "eliminar_pregunta": "Remove {} from the console? Everything of it is deleted: its files, its folder with its settings and data, and its HOME shortcuts.",
         "eliminada": "{} was removed from the console.",
         "eliminar_sin_red": "The app's file list could not be read: probably there is no internet. Nothing was deleted; connect and try again.",
         "eliminar_hint": "Remove",
