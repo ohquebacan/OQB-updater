@@ -152,7 +152,7 @@ namespace appsPack {
 
     void releerEstado(App& a)
     {
-        bool alguno = false, distinto = false;
+        bool alguno = false, distinto = false, principalMasNueva = false;
         int faltan = 0;
         a.tengo.clear();
         for (const auto& f : a.archivos) {
@@ -170,6 +170,7 @@ namespace appsPack {
                 /* Con versión, manda la versión: una más nueva instalada aparte
                    (desde Apps) no se ofrece «actualizar» a la del pack. */
                 if (!v.empty()) {
+                    if (f.ruta == a.principal && appUpdates::esMasNueva(v, f.version)) principalMasNueva = true;
                     if (appUpdates::esMasNueva(f.version, v)) distinto = true;
                     continue;
                 }
@@ -179,6 +180,10 @@ namespace appsPack {
             else if (f.bytes <= CRC_HASTA && crcDe(path) != f.crc)
                 distinto = true;
         }
+        /* Si la principal instalada es más nueva que la del pack (p. ej. Horizon-OC
+           2.6.2 desde Apps y 2.6.1 en el pack), el resto de sus archivos también
+           es de esa versión: no se ofrece «actualizar» a una más vieja. */
+        if (principalMasNueva) distinto = false;
         a.estado = !alguno ? SinInstalar : faltan ? Incompleta : distinto ? Nueva : AlDia;
     }
 
