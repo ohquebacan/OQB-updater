@@ -1023,7 +1023,23 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
         {
             const float tx = px + lado + 16.0f, tw = px + pw - tx;
             nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
-            nvgFontSize(vg, 22.0f);
+            // Una palabra que no entra en la línea se achica en vez de partirse a la mitad.
+            float tam = 22.0f;
+            {
+                std::string palabra, larga;
+                for (char c : a.nombre + " ") {
+                    if (c == ' ') {
+                        if (palabra.size() > larga.size()) larga = palabra;
+                        palabra.clear();
+                    }
+                    else palabra += c;
+                }
+                for (; tam > 15.0f; tam -= 1.0f) {
+                    nvgFontSize(vg, tam);
+                    if (nvgTextBounds(vg, 0, 0, larga.c_str(), nullptr, nullptr) <= tw) break;
+                }
+            }
+            nvgFontSize(vg, tam);
             nvgFillColor(vg, texto);
             float caja[4];
             nvgTextLineHeight(vg, 1.15f);
