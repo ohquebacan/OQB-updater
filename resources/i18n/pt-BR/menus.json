@@ -391,7 +391,7 @@
     "eliminada": "{} foi removido do console.",
     "eliminar_sin_red": "Não foi possível ler a lista de arquivos do app: provavelmente não há internet. Nada foi apagado; conecte-se e tente de novo.",
     "eliminar_hint": "Remover",
-    "conflicto_pregunta": "{} e {} não podem ficar juntos no console: o mais provável é que os dois mudem a mesma coisa (por exemplo, o menu HOME). Remover {} antes de instalar? Se disser que não, instala por cima mesmo assim.",
+    "conflicto_pregunta": "Instalar {} substitui o menu HOME de {}. {} fica no SD e você pode ativá-lo de novo pelo app dele. Removê-lo de vez?",
     "conflicto_y": "e",
     "conflicto_quitando": "Removendo {}"
   },

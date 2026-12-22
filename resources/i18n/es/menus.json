@@ -392,7 +392,7 @@
         "eliminada": "{} se eliminó de la consola.",
         "eliminar_sin_red": "No se pudo leer la lista de archivos de la app: probablemente no hay internet. No se borró nada; conéctate y vuelve a intentarlo.",
         "eliminar_hint": "Eliminar",
-        "conflicto_pregunta": "{} y {} no pueden estar juntas en la consola: lo más probable es que las dos cambien lo mismo (por ejemplo, el menú HOME). ¿Quitar {} antes de instalar? Si dices que no, se instala igual encima.",
+        "conflicto_pregunta": "Instalar {} reemplaza el menú HOME de {}. {} se queda en la SD y puedes volver a activarlo desde su app. ¿Quitarlo del todo?",
         "conflicto_y": "y",
         "conflicto_quitando": "Quitando {}"
     },

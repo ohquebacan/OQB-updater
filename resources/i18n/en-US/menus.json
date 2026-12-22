@@ -371,7 +371,7 @@
         "eliminada": "{} was removed from the console.",
         "eliminar_sin_red": "The app's file list could not be read: probably there is no internet. Nothing was deleted; connect and try again.",
         "eliminar_hint": "Remove",
-        "conflicto_pregunta": "{} and {} cannot be on the console together: most likely both change the same thing (for example, the HOME menu). Remove {} before installing? If you say no, it installs on top anyway.",
+        "conflicto_pregunta": "Installing {} replaces the HOME menu of {}. {} stays on the SD card and you can turn it back on from its app. Remove it completely?",
         "conflicto_y": "and",
         "conflicto_quitando": "Removing {}"
     },
