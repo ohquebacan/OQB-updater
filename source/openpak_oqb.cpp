@@ -337,8 +337,6 @@ namespace openpakOqb {
                 if (pendiente[0] && std::strcmp(instalado, pendiente) != 0) v.push_back({"aviso_reglas", ""});
             }
         }
-        if (!e.firmware.empty() && openpak_firmware_is_deprecated(e.firmware.c_str()))
-            v.push_back({"aviso_fw_viejo", e.firmware});
         /* Sin el aviso del Loader de su app: mira solo si un kip reemplaza al
            Loader, y nuestro hoc.kip ya trae su parche para abrir los títulos de
            su tienda (su Switch Patcher abrió en una Nexus OC). */
