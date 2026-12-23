@@ -10,6 +10,7 @@
 #include <sstream>
 
 #include "actividad.hpp"
+#include "utils.hpp"
 
 namespace i18n = brls::i18n;
 using namespace i18n::literals;
@@ -138,7 +139,7 @@ namespace homeRotos {
             }
             std::string nombre;
             NacpLanguageEntry* entrada = nullptr;
-            if ((cache || juego) && R_SUCCEEDED(nacpGetLanguageEntry(&control->nacp, &entrada)) && entrada)
+            if ((cache || juego) && util::descomprimirNombres(&control->nacp) && R_SUCCEEDED(nacpGetLanguageEntry(&control->nacp, &entrada)) && entrada)
                 nombre = entrada->name;
             const bool enUsb = usb.count(id & MASCARA) > 0;
             const std::string metas = contenido(id);

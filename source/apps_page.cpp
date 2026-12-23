@@ -522,7 +522,7 @@ void AppsPage::instalarDelPack(const std::vector<appsPack::App>& lista)
         if (!a.tengo.empty() && !a.version.empty() && a.tengo != a.version) v = a.tengo + " → " + a.version;
         filas += a.nombre + (v.empty() ? "" : "   " + v) + "\n";
     }
-    brls::StagedAppletFrame* frame = new brls::StagedAppletFrame();
+    brls::StagedAppletFrame* frame = new MarcoEtapas();
     frame->setTitle("menus/apps_pack/titulo"_i18n);
     frame->addStage(new ConfirmPage(frame, fmt::format("menus/apps_pack/confirmar"_i18n, filas)));
     auto mensaje = std::make_shared<std::string>();
@@ -584,7 +584,7 @@ void AppsPage::crearAcceso()
     const std::string ruta = this->rutaAcceso();
     const auto v = this->visibles();
     if (ruta.empty() || this->elegida < 0 || this->elegida >= (int)v.size()) return;
-    brls::StagedAppletFrame* frame = new brls::StagedAppletFrame();
+    brls::StagedAppletFrame* frame = new MarcoEtapas();
     frame->setTitle(this->apps[v[this->elegida]].nombre);
     auto mensaje = std::make_shared<std::string>();
     frame->addStage(new WorkerPage(frame, "menus/apps/forwarder_creating"_i18n, [ruta, mensaje]() {

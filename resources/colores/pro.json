@@ -1,0 +1,65 @@
+[
+    {
+        "name": "Default black",
+        "BODY": "2D2D2D",
+        "BTN": "E6E6E6",
+        "LGRIP": "464646",
+        "RGRIP": "464646"
+    },
+    {
+        "name": "Splatoon 2",
+        "BODY": "313232",
+        "BTN": "FFFFFF",
+        "LGRIP": "1EDC00",
+        "RGRIP": "FF3278"
+    },
+    {
+        "name": "Splatoon 3",
+        "BODY": "2D2D2D",
+        "BTN": "E6E6E6",
+        "LGRIP": "6455F5",
+        "RGRIP": "C3FA05"
+    },
+    {
+        "name": "Xenoblade Chronicles 2",
+        "BODY": "323132",
+        "BTN": "FFFFFF",
+        "LGRIP": "DD3B64",
+        "RGRIP": "DD3B64"
+    },
+    {
+        "name": "Super Smash Bros. Ultimate",
+        "BODY": "2D2D2D",
+        "BTN": "E6E6E6",
+        "LGRIP": "FFFFFF",
+        "RGRIP": "FFFFFF"
+    },
+    {
+        "name": "Zelda: Tears of the Kingdom",
+        "BODY": "2D2D2D",
+        "BTN": "E6E6E6",
+        "LGRIP": "464646",
+        "RGRIP": "FFFFFF"
+    },
+    {
+        "name": "Monster Hunter Rise / Sunbreak",
+        "BODY": "2D2D2D",
+        "BTN": "E6E6E6",
+        "LGRIP": "464646",
+        "RGRIP": "464646"
+    },
+    {
+        "name": "ACNH green",
+        "BODY": "82FF96",
+        "BTN": "0A1E0A",
+        "LGRIP": "82FF96",
+        "RGRIP": "82FF96"
+    },
+    {
+        "name": "ACNH blue",
+        "BODY": "96F5F5",
+        "BTN": "0A1E28",
+        "LGRIP": "96F5F5",
+        "RGRIP": "96F5F5"
+    }
+]

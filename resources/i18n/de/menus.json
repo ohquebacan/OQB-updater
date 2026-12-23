@@ -21,7 +21,6 @@
     "get_cheatslips": "Lade Cheats von cheatslips herunter",
     "cheatslips_label": "◆ Log dich auf https://www.cheatslips.com ein,\n und lade Cheats für deine Spiele herunter.",
     "cheatslips_dl": "Lade eine Auswahl von Cheats von Cheatslips herunter.\nDie Cheats werden deiner bestehenden Cheat-Datei hinzugefügt.",
-    "delete_file": "Lösche Cheat-Datei",
     "cheatslips_error": "Konnte keine Cheats laden / ungültiger Token.",
     "quota": "Limit für heute erreicht!\nGehe auf 'https://www.cheatslips.com/subscriptions' um zu sehen, wie du es erhöhen kannst.",
     "sheet_content": "Cheat-Datei Inhalt",
@@ -37,17 +36,13 @@
     "dl_all": "Das gesamte GBAtemp.net Cheat-Archiv herunterladen und enptacken",
     "delete_orphaned": "Verwaiste Cheat-Codes löschen",
     "cheats_label": "◆ Lade einzelne Cheat-Codes aus der GBAtemp.net-Datenbank oder Cheat-Sheets von Cheatlips herunter",
-    "bid_tid_info": "Diese Cheats werden am Ende deiner bestehenden Cheat-Datei hinzugefügt.",
-    "dl_cheatcodes": "Cheat-Code herunterladen",
-    "dl_successful": "Folgender Cheat-Code wurde erfolgreich heruntergeladen:\\n{}",
     "applet_mode_not_supported": "Aufgrund von Speicherbeschränkungen können im Applet-Modus nur Cheat-Codes für das Spiel abgerufen werden, das gerade gespielt wird. Bitte starte den AIO-Switch-Updater über die Title Override, um Cheat-Codes für alle verfügbaren Spiele herunterzuladen.",
     "cheatfile_label": "Hier sind die Cheat-Codes, die in der Datei {} aufgelistet sind",
     "not_found": "Es konnten keine geeigneten Cheat-Codes für dieses Spiel gefunden werden",
     "show_existing": "Verfügbares anzeigen",
     "delete_cheats": "Cheats für dieses Spiel löschen",
     "deletion_error": "Konnte die Cheat-Dateien für das Spiel mit der ID:\\n{} nicht löschen",
-    "show_cheat_files": "Alle Cheat-Dateien anzeigen",
-    "gbatemp_title": "GBAtemp.net Cheats"
+    "show_cheat_files": "Alle Cheat-Dateien anzeigen"
   },
   "common": {
     "downloading": "Wird heruntergeladen…",
@@ -63,8 +58,6 @@
     "updating": "App updaten",
     "no": "Nein",
     "yes": "Ja",
-    "go_back": "Zurück",
-    "confirm": "Bestätigen",
     "cancel": "Abbrechen",
     "off": "Ausschalten",
     "selected": "Ausgewählt",
@@ -85,7 +78,6 @@
     "title": "Joy-Con Farbwechseler",
     "backup": "Derzeitiges Profil sichern",
     "label": "Joy-Con Farbwechseler",
-    "backing_up": "Sichern des momentanen Farbprofils. Stelle sicher, dass die Joy-Cons angeschlossen sind. Wenn der Prozess hängt, versuche die JC's zu trennen und neu anzuschließen.",
     "changing": "Ändern der Farbe. Stell sicher, dass die Joy-Cons angeschlossen sind. Wenn der Prozess hängt, versuche die JC's zu trennen und neu anzuschließen.",
     "all_done": "Fertig! Du musst die Joy-Cons vielleicht ein paar mal trennen und neu anschließen um den Effekt zu sehen."
   },
@@ -93,9 +85,7 @@
     "title": "Pro-Con Farbwechsler",
     "desc": "Du kannst die Farbe deines Pro Controllers ändern. Stelle sicher, dass er als Spieler 1 erkannt wird.",
     "label": "Pro Controller Farbwechsler",
-    "backing_up": "Derzeitiges Profil sichern",
     "all_done": "Fertig! Du musst den Pro Controler vielleicht ein paar mal trennen und neu anschließen um den Effekt zu sehen.",
-    "warning": "Das Ändern der Joy-Con Farbe wird derzeit nicht unterstützt. Verwende hier für stattdessen das Joy-Con Toolkit.",
     "changing": "Ändern der Farbe. Stelle sicher, dass der Pro-Con auf Spieler 1 eingestellt ist."
   },
   "main": {
@@ -153,9 +143,7 @@
     "getting_payload": "Payload herunterladen",
     "language": "Sprache der Anwendung ändern",
     "outdated_titles": "Fehlende Aktualisierungen für Spiele",
-    "latest_version_not_found": "Konnte keine Aktualisierungsinformationen finden",
-    "outdated_titles_desc": "Die folgende Spiele haben verfügbare Aktualisierungen:",
-    "scanning": "Checking {} of {}... (B to cancel)"
+    "latest_version_not_found": "Konnte keine Aktualisierungsinformationen finden"
   },
   "utils": {
     "fw_warning": "Wegen der Größe der Firmwarearchive werden Downloads im Applet Mode nicht unterstützt. Bitte öffne die App mit vollem RAM Zugriff (Title Override).",
@@ -209,13 +197,7 @@
   },
   "forwarders": {
     "create_title": "Create HOME menu shortcut",
-    "create_desc": "Pick a homebrew app already on your SD card to add it to the HOME menu.",
-    "already_created": "Shortcut created",
-    "confirm_create": "Create a HOME menu shortcut for {}?",
-    "manage_title": "Manage shortcuts",
-    "manage_desc": "Shortcuts created by this app. Select one to delete it.",
     "confirm_delete": "Delete the shortcut for {}?",
-    "delete_error": "The shortcut could not be deleted: {}",
-    "removed": "Deleted"
+    "delete_error": "The shortcut could not be deleted: {}"
   }
 }

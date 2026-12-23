@@ -1,6 +1,7 @@
 #pragma once
 
 #include <borealis.hpp>
+#include <switch.h>
 #include <json.hpp>
 #include <functional>
 #include <string>
@@ -65,6 +66,8 @@ public:
     static std::vector<std::string> diagnosticoIncluye();
     // El subtitulo de la pagina: la version instalada (y si es la de overclock), o que es.
     static std::string subtitulo();
+    // El morado de Nexus, para los titulos de la pagina.
+    static NVGcolor colorTitulos();
 
     // Hay que mirar la seccion: version nueva, o el pack normal lo quito al actualizarse.
     static bool necesitaAtencion(const nlohmann::ordered_json& nxlinks, const nlohmann::ordered_json& packVersions);
@@ -77,6 +80,10 @@ private:
     static std::string firmaActual();
     void armar();
 
+    bool conectadoAlArmar = false;
+    u64 mirado = 0;
+
 public:
     bool recargar() override;
+    bool novedad() override;
 };

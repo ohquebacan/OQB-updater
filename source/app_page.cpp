@@ -93,7 +93,7 @@ void AppPage::CreateDownloadAllButton()
     text += url;
     download = new brls::ListItem("menus/cheats/dl_latest"_i18n);
     download->getClickEvent()->subscribe([url, text](brls::View* view) {
-        brls::StagedAppletFrame* stagedFrame = new brls::StagedAppletFrame();
+        brls::StagedAppletFrame* stagedFrame = new MarcoEtapas();
         stagedFrame->setTitle("menus/cheats/getting_cheats"_i18n);
         stagedFrame->addStage(
             new ConfirmPage(stagedFrame, text));
@@ -182,44 +182,6 @@ void AppPage_CheatSlips::AddListItem(const std::string& name, u64 tid)
     listItem->getClickEvent()->subscribe([tid, name](brls::View* view) { brls::Application::pushView(new DownloadCheatsPage_CheatSlips(tid, name)); });
     list->addView(listItem);
 }
-
-AppPage_Gbatemp::AppPage_Gbatemp() : AppPage()
-{
-    this->PopulatePage();
-    this->setIcon("romfs:/gbatemp_icon.png");
-}
-
-void AppPage_Gbatemp::CreateLabel()
-{
-    this->setTitle("menus/cheats/gbatemp_title"_i18n);
-    label = new brls::Label(brls::LabelStyle::DESCRIPTION, "menus/cheats/cheatslips_select"_i18n, true);
-    list->addView(label);
-}
-
-void AppPage_Gbatemp::AddListItem(const std::string& name, u64 tid)
-{
-    listItem->getClickEvent()->subscribe([tid, name](brls::View* view) { brls::Application::pushView(new DownloadCheatsPage_Gbatemp(tid, name)); });
-    list->addView(listItem);
-}
-
-AppPage_Gfx::AppPage_Gfx() : AppPage()
-{
-    this->PopulatePage();
-}
-
-void AppPage_Gfx::CreateLabel()
-{
-    this->setTitle("menus/cheats/gfx_title"_i18n);
-    label = new brls::Label(brls::LabelStyle::DESCRIPTION, "menus/cheats/cheatslips_select"_i18n, true);
-    list->addView(label);
-}
-
-void AppPage_Gfx::AddListItem(const std::string& name, u64 tid)
-{
-    listItem->getClickEvent()->subscribe([tid, name](brls::View* view) { brls::Application::pushView(new DownloadCheatsPage_Gfx(tid, name)); });
-    list->addView(listItem);
-}
-
 
 AppPage_Exclude::AppPage_Exclude() : AppPage()
 {
@@ -346,98 +308,4 @@ void AppPage_DownloadedCheats::GetExistingCheatsTids()
             }
         }
     }
-}
-
-AppPage_OutdatedTitles::AppPage_OutdatedTitles() : AppPage()
-{
-    download::getRequest(LOOKUP_TABLE_URL, versions);
-    if (versions.empty()) {
-        list->addView(new brls::Label(brls::LabelStyle::DESCRIPTION, "menus/main/links_not_found"_i18n, true));
-        this->setContentView(list);
-    }
-    else {
-        this->PopulatePage();
-    }
-}
-
-void AppPage_OutdatedTitles::PopulatePage()
-{
-    this->progressLabel = new brls::Label(brls::LabelStyle::DESCRIPTION, "", true);
-    list->addView(this->progressLabel);
-
-    if (util::isApplet()) {
-        this->progressLabel->setText("menus/common/applet_mode_not_supported"_i18n);
-        this->setContentView(list);
-        return;
-    }
-
-    NsApplicationRecord* records = new NsApplicationRecord[MaxTitleCount];
-    s32 recordCount = 0;
-
-    if (R_SUCCEEDED(nsListApplicationRecord(records, MaxTitleCount, 0, &recordCount))) {
-        this->pending.reserve(recordCount);
-        for (s32 i = 0; i < recordCount; i++) {
-            this->pending.push_back(records[i].application_id);
-        }
-    }
-    delete[] records;
-
-    this->scanning = !this->pending.empty();
-    this->progressLabel->setText(this->scanning
-                                     ? fmt::format("menus/tools/scanning"_i18n, 0, this->pending.size())
-                                     : "menus/common/nothing_to_see"_i18n);
-
-    this->setContentView(list);
-}
-
-void AppPage_OutdatedTitles::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned height, brls::Style* style, brls::FrameContext* ctx)
-{
-    if (this->scanning) {
-        // Pocos por frame: así la interfaz sigue respondiendo y se puede salir
-        // con B en el medio si uno se arrepiente.
-        constexpr size_t BATCH = 4;
-        const size_t end = std::min(this->scanned + BATCH, this->pending.size());
-
-        for (; this->scanned < end; this->scanned++) {
-            const u64 tid = this->pending[this->scanned];
-            const std::string tid_string = util::formatApplicationId(tid);
-
-            const auto entry = this->versions.find(tid_string);
-            if (entry == this->versions.end()) continue;
-
-            const u32 latest = entry->at("latest");
-            const u32 local = cheats_util::GetVersion(tid);
-            if (local >= latest) continue;
-
-            // El control data (que arrastra el icono) se pide sólo para los
-            // títulos que de verdad tienen actualización, no para todos.
-            NsApplicationControlData* controlData = NULL;
-            if (R_FAILED(InitControlData(&controlData))) continue;
-
-            u64 controlSize = 0;
-            std::string name;
-            if (R_SUCCEEDED(GetControlData(tid, controlData, controlSize, name))) {
-                brls::ListItem* item = new brls::ListItem(
-                    name, "", fmt::format("{}\t|\t v{} (local) → v{} (latest)", tid_string, local, latest));
-                item->setThumbnail(controlData->icon, sizeof(controlData->icon));
-                list->addView(item);
-                this->found++;
-            }
-
-            free(controlData);
-        }
-
-        if (this->scanned >= this->pending.size()) {
-            this->scanning = false;
-            this->progressLabel->setText(this->found ? "menus/tools/outdated_titles_desc"_i18n
-                                                     : "menus/common/nothing_to_see"_i18n);
-        }
-        else {
-            this->progressLabel->setText(fmt::format("menus/tools/scanning"_i18n, this->scanned, this->pending.size()));
-        }
-
-        this->invalidate();
-    }
-
-    brls::AppletFrame::draw(vg, x, y, width, height, style, ctx);
 }

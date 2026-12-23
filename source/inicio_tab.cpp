@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <string>
+#include <vector>
 
 #include "iconos_oqb.hpp"
 #include "oqb_theme.hpp"
@@ -191,66 +193,54 @@ void InicioTab::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
         py += bh + 10.0f;
     }
 
-    // Fichas con los datos de la consola.
+    /* Con el aviso de firmware arriba, todo va mas bajo para que entre; sin el, las
+       tarjetas aprovechan la pantalla y dejan algo de aire antes de la raya. */
+    const bool compacta = !this->datos.fwAviso.empty();
+    const float sep = 14.0f;
+
+    /* Los datos de la consola, en columnas iguales. El pack no va aqui: ya tiene su
+       tarjeta. La ultima, prod.keys, es la unica que se elige (A explica y ofrece
+       sacarlas). */
     {
-        const std::pair<std::string, std::string> fichas[] = {
-            {"menus/inicio/ams"_i18n, this->datos.ams},       {"menus/inicio/firmware"_i18n, this->datos.firmware},
-            {"menus/inicio/pack"_i18n, this->datos.pack},     {"menus/inicio/arranque"_i18n, this->datos.arranque},
-            {"menus/inicio/libre"_i18n, this->datos.libre}};
-        float fx = px;
-        nvgFontSize(vg, 17.0f);
-        const float anchoLlaves = std::max(nvgTextBounds(vg, 0, 0, this->datos.llavesTexto.c_str(), nullptr, nullptr), 80.0f) + 42.0f;
-        for (const auto& [etiqueta, valor] : fichas) {
-            if (valor.empty()) continue;
-            nvgFontSize(vg, 17.0f);
-            const float w = std::max(nvgTextBounds(vg, 0, 0, valor.c_str(), nullptr, nullptr), 80.0f) + 32.0f;
-            if (fx + w > px + ancho - anchoLlaves) break;
+        const NVGcolor cLlaves = this->a(this->datos.llavesEstado == 0 || this->datos.llavesEstado == 3 ? oqb::verdeTexto()
+                                         : this->datos.llavesEstado == 1                                ? oqb::doradoTexto()
+                                                                                                         : oqb::rojoTexto());
+        struct Ficha {
+            std::string etiqueta, valor;
+            NVGcolor color;
+        };
+        std::vector<Ficha> fichas;
+        if (!this->datos.ams.empty()) fichas.push_back({"menus/inicio/ams"_i18n, this->datos.ams, texto});
+        if (!this->datos.firmware.empty()) fichas.push_back({"menus/inicio/firmware"_i18n, this->datos.firmware, texto});
+        if (!this->datos.arranque.empty()) fichas.push_back({"menus/inicio/arranque"_i18n, this->datos.arranque, texto});
+        fichas.push_back({"menus/inicio/llaves"_i18n, this->datos.llavesTexto, cLlaves});
+        const float w = (ancho - sep * (fichas.size() - 1)) / fichas.size();
+        nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
+        for (size_t n = 0; n < fichas.size(); ++n) {
+            const float fx = px + n * (w + sep);
             nvgBeginPath(vg);
             nvgRoundedRect(vg, fx, py, w, 60.0f, 12.0f);
             nvgFillColor(vg, tarjeta);
             nvgFill(vg);
+            if (n + 1 == fichas.size())
+                for (int i = 0; i < (int)this->tarjetas.size(); ++i)
+                    if (this->tarjetas[i].destino == Destino::Llaves) marcoFoco(i, fx, py, w, 60.0f, 12.0f);
             nvgFontSize(vg, 13.0f);
             nvgFillColor(vg, tenue);
             nvgBeginPath(vg);
-            nvgText(vg, fx + 16.0f, py + 10.0f, etiqueta.c_str(), nullptr);
+            nvgText(vg, fx + 18.0f, py + 10.0f, fichas[n].etiqueta.c_str(), nullptr);
             nvgFontSize(vg, 17.0f);
-            nvgFillColor(vg, texto);
+            nvgFillColor(vg, fichas[n].color);
             nvgBeginPath(vg);
-            nvgText(vg, fx + 16.0f, py + 30.0f, valor.c_str(), nullptr);
-            fx += w + 10.0f;
+            nvgText(vg, fx + 18.0f, py + 30.0f, cortar(vg, fichas[n].valor, w - 36.0f).c_str(), nullptr);
         }
-        // prod.keys: la ficha que se elige (A explica y ofrece sacarlas).
-        {
-            const std::string valor = this->datos.llavesTexto;
-            const NVGcolor c = this->a(this->datos.llavesEstado == 0 || this->datos.llavesEstado == 3 ? oqb::verdeTexto()
-                                       : this->datos.llavesEstado == 1                                ? oqb::doradoTexto()
-                                                                                                       : oqb::rojoTexto());
-            nvgFontSize(vg, 17.0f);
-            const float w = std::max(nvgTextBounds(vg, 0, 0, valor.c_str(), nullptr, nullptr), 80.0f) + 32.0f;
-            const float lx = std::min(fx, px + ancho - w);
-            nvgBeginPath(vg);
-            nvgRoundedRect(vg, lx, py, w, 60.0f, 12.0f);
-            nvgFillColor(vg, tarjeta);
-            nvgFill(vg);
-            for (int i = 0; i < (int)this->tarjetas.size(); ++i)
-                if (this->tarjetas[i].destino == Destino::Llaves) marcoFoco(i, lx, py, w, 60.0f, 12.0f);
-            nvgFontSize(vg, 13.0f);
-            nvgFillColor(vg, tenue);
-            nvgBeginPath(vg);
-            nvgText(vg, lx + 16.0f, py + 10.0f, "menus/inicio/llaves"_i18n.c_str(), nullptr);
-            nvgFontSize(vg, 17.0f);
-            nvgFillColor(vg, c);
-            nvgBeginPath(vg);
-            nvgText(vg, lx + 16.0f, py + 30.0f, valor.c_str(), nullptr);
-        }
-        py += 76.0f;
+        py += 60.0f + sep;
     }
-
 
     /* Arriba, dos tarjetas: el pack que esta en la SD y esta app. Dorado si hay
        version nueva (A la instala directo), verde si esta al dia. */
     {
-        const float gap = 14.0f, bh = 92.0f, tw = (ancho - gap) / 2.0f;
+        const float gap = sep, bh = 92.0f, tw = (ancho - gap) / 2.0f;
         for (int i = 0; i < (int)this->tarjetas.size(); ++i) {
             const Tarjeta& t = this->tarjetas[i];
             if (t.fila != 2) continue;
@@ -289,6 +279,12 @@ void InicioTab::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
             nvgFillColor(vg, c);
             nvgFontSize(vg, 15.0f);
             nvgBeginPath(vg);
+            // El pack dice tambien que es el instalado, si cabe junto a su estado.
+            if (esPack && !this->datos.pack.empty()) {
+                const std::string largo = "menus/inicio/pack"_i18n + " · " + sub;
+                if (nvgTextBounds(vg, 0, 0, largo.c_str(), nullptr, nullptr) <= textoAncho) sub = largo;
+            }
+            nvgBeginPath(vg);
             nvgText(vg, tx + 62.0f, py + 50.0f, cortar(vg, sub, textoAncho).c_str(), nullptr);
             if (!accion.empty()) {
                 nvgFontSize(vg, 17.0f);
@@ -298,7 +294,7 @@ void InicioTab::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
                 nvgText(vg, tx + tw - 20.0f, py + bh / 2, accion.c_str(), nullptr);
             }
         }
-        py += bh + 16.0f;
+        py += bh + sep;
     }
 
     // Los accesos.
@@ -306,8 +302,7 @@ void InicioTab::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
         int columnas = 0;
         for (const auto& t : this->tarjetas)
             if (t.fila == 3) ++columnas;
-        // Con el aviso de firmware arriba, los accesos un poco mas bajos para que entre todo.
-        const float gap = 14.0f, th = this->datos.fwAviso.empty() ? 166.0f : 146.0f;
+        const float gap = sep, th = compacta ? 146.0f : 204.0f;
         const float tw = columnas ? (ancho - gap * (columnas - 1)) / columnas : ancho;
         for (int i = 0; i < (int)this->tarjetas.size(); ++i) {
             const Tarjeta& t = this->tarjetas[i];
@@ -323,7 +318,8 @@ void InicioTab::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
             fondoIcono.a = 46.0f / 255.0f;
             switch (t.destino) {
                 case Destino::Apps:
-                    num = std::to_string(this->datos.appsNuevas);
+                    // Un «0» se leia como «ninguna al dia»: es justo lo contrario.
+                    num = this->datos.appsNuevas ? std::to_string(this->datos.appsNuevas) : "menus/inicio/apps_ok"_i18n;
                     titulo = this->datos.appsNuevas ? "menus/inicio/apps"_i18n : "menus/inicio/apps_al_dia"_i18n;
                     sub = this->datos.appsNuevas ? this->datos.appsNombres : "menus/inicio/apps_al_dia_sub"_i18n;
                     break;
@@ -345,7 +341,7 @@ void InicioTab::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
                     icono = iconos::Icono::Nextendo;
                     num = this->datos.nextendoFunciona ? "ON" : "OFF";
                     titulo = "OpenPak";
-                    sub = this->datos.nextendoFunciona ? "menus/inicio/openpak_on"_i18n : "menus/inicio/openpak_off"_i18n;
+                    sub = "menus/inicio/openpak_gratis"_i18n;
                     break;
                 default: break;
             }
@@ -362,31 +358,32 @@ void InicioTab::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
             nvgFillColor(vg, this->a(fondoIcono));
             nvgFill(vg);
             iconos::dibujar(vg, icono, tx + 38.0f, py + 38.0f, 22.0f, this->a(color));
-            const bool compacta = th < 160.0f;
             nvgFontFaceId(vg, titulos);
             nvgFontSize(vg, compacta ? 34.0f : 40.0f);
             nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
-            nvgFillColor(vg, texto);
+            nvgFillColor(vg, t.destino == Destino::Apps && !this->datos.appsNuevas ? this->a(oqb::verdeTexto()) : texto);
             nvgBeginPath(vg);
-            nvgText(vg, tx + 18.0f, py + (compacta ? 62.0f : 68.0f), num.c_str(), nullptr);
+            nvgText(vg, tx + 18.0f, py + (compacta ? 62.0f : 92.0f), num.c_str(), nullptr);
             nvgFontFaceId(vg, regular);
-            nvgFontSize(vg, 16.0f);
+            nvgFillColor(vg, texto);
+            nvgFontSize(vg, compacta ? 16.0f : 17.5f);
             nvgBeginPath(vg);
-            nvgText(vg, tx + 18.0f, py + th - (compacta ? 48.0f : 54.0f), cortar(vg, titulo, tw - 36.0f).c_str(), nullptr);
+            nvgText(vg, tx + 18.0f, py + th - (compacta ? 48.0f : 62.0f), cortar(vg, titulo, tw - 36.0f).c_str(), nullptr);
             nvgFontSize(vg, 14.0f);
             nvgFillColor(vg, tenue);
             nvgBeginPath(vg);
-            nvgText(vg, tx + 18.0f, py + th - (compacta ? 26.0f : 30.0f), cortar(vg, sub, tw - 36.0f).c_str(), nullptr);
+            nvgText(vg, tx + 18.0f, py + th - (compacta ? 26.0f : 34.0f), cortar(vg, sub, tw - 36.0f).c_str(), nullptr);
         }
-        py += th + 16.0f;
+        py += th + sep;
     }
 
-    // Estado y protección (y al lado, la memoria para sysmodules): una linea, a un boton de distancia.
+    // Estado y protección (y al lado, la memoria para sysmodules): a un boton de distancia.
     const bool conMemoria = this->datos.memTotal > 0;
-    const float gapFila = 14.0f, anchoEstado = conMemoria ? (ancho - gapFila) * 0.5f : ancho;
+    const float altoFila = compacta ? 54.0f : 88.0f;
+    const float gapFila = sep, anchoEstado = conMemoria ? (ancho - gapFila) * 0.5f : ancho;
     for (int i = 0; i < (int)this->tarjetas.size(); ++i) {
         if (this->tarjetas[i].destino != Destino::Memoria) continue;
-        const float bh = 54.0f, mx = px + anchoEstado + gapFila, mw = ancho - anchoEstado - gapFila;
+        const float bh = altoFila, mx = px + anchoEstado + gapFila, mw = ancho - anchoEstado - gapFila;
         const uint64_t libre = this->datos.memTotal > this->datos.memSistema + this->datos.memAgregados
                                    ? this->datos.memTotal - this->datos.memSistema - this->datos.memAgregados : 0;
         const double mbLibre = libre / (1024.0 * 1024.0);
@@ -397,13 +394,21 @@ void InicioTab::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
         nvgFill(vg);
         marcoFoco(i, mx, py, mw, bh, 14.0f);
         nvgFontFaceId(vg, regular);
+        const std::string libres = fmt::format("menus/memoria/n_libres"_i18n, fmt::format("{} MB", (int)(mbLibre + 0.5)));
+        const float ty = py + (compacta ? 18.0f : 32.0f);
         nvgFontSize(vg, 16.0f);
-        nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
+        nvgTextAlign(vg, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
         nvgFillColor(vg, c);
         nvgBeginPath(vg);
-        nvgText(vg, mx + 18.0f, py + 9.0f, fmt::format("menus/memoria/inicio"_i18n, (int)(mbLibre + 0.5)).c_str(), nullptr);
+        nvgText(vg, mx + mw - 18.0f, ty, libres.c_str(), nullptr);
+        const float anchoLibres = nvgTextBounds(vg, 0, 0, libres.c_str(), nullptr, nullptr);
+        nvgFontSize(vg, 17.0f);
+        nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+        nvgFillColor(vg, texto);
+        nvgBeginPath(vg);
+        nvgText(vg, mx + 18.0f, ty, cortar(vg, "menus/memoria/titulo"_i18n, mw - 50.0f - anchoLibres).c_str(), nullptr);
         // La barra: sistema (gris), agregados (verde) y libre (vacío).
-        const float bx = mx + 18.0f, by = py + 34.0f, bw = mw - 36.0f, bhh = 8.0f;
+        const float bx = mx + 18.0f, by = py + (compacta ? 35.0f : 56.0f), bw = mw - 36.0f, bhh = compacta ? 8.0f : 10.0f;
         const float t = (float)this->datos.memTotal;
         const float fs = this->datos.memSistema / t, fa = this->datos.memAgregados / t;
         nvgBeginPath(vg);
@@ -427,7 +432,7 @@ void InicioTab::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
     }
     for (int i = 0; i < (int)this->tarjetas.size(); ++i) {
         if (this->tarjetas[i].destino != Destino::Estado) continue;
-        const float bh = 54.0f;
+        const float bh = altoFila;
         const float ancho = anchoEstado;  // la mitad, con la memoria al lado
         const NVGcolor violeta = oqb::oscuro() ? nvgRGB(187, 168, 255) : nvgRGB(75, 50, 168);   // el tono de Nextendo en Estado
         const NVGcolor c = this->a(this->datos.proteccionFalla ? oqb::rojoTexto()
@@ -447,9 +452,14 @@ void InicioTab::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
                                                                : "menus/inicio/proteccion_ok"_i18n;
         nvgFontSize(vg, 17.0f);
         nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+        nvgFillColor(vg, texto);
+        nvgBeginPath(vg);
+        nvgText(vg, px + 54.0f, py + bh / 2 - (compacta ? 10.0f : 13.0f), cortar(vg, "menus/inicio/proteccion_t"_i18n, ancho - 54.0f - 130.0f).c_str(), nullptr);
+        nvgFontSize(vg, 15.0f);
         nvgFillColor(vg, c);
         nvgBeginPath(vg);
-        nvgText(vg, px + 54.0f, py + bh / 2, cortar(vg, linea, ancho - 54.0f - 130.0f).c_str(), nullptr);
+        nvgText(vg, px + 54.0f, py + bh / 2 + (compacta ? 11.0f : 14.0f), cortar(vg, linea, ancho - 54.0f - 130.0f).c_str(), nullptr);
+        nvgFontSize(vg, 17.0f);
         nvgTextAlign(vg, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
         nvgFillColor(vg, tenue);
         nvgBeginPath(vg);

@@ -1,23 +1,14 @@
 #pragma once
 
-#include <borealis.hpp>
+#include <string>
 
-// Resumen de los informes de error de atmosphere/crash_reports: que programa
-// fallo, cuantas veces, cuando y la causa probable. Pensado para que el cliente
-// entienda que paso sin abrir los .log, y para dar soporte con datos.
 #include "crash_report.hpp"
 
-// Nombre que reconoce el usuario para un programa de los informes. Lo usa
-// tambien el codigo de soporte.
+// Nombre para el cliente del programa que fallo: el de su titulo instalado, el
+// de los programas del sistema conocidos, o el modulo donde fallo.
 std::string crashProgramName(const crash::Group& g);
 
-class DiagnosticsPage : public brls::AppletFrame
-{
-private:
-    brls::List* list;
-
-    void build();
-
-public:
-    DiagnosticsPage();
-};
+namespace errores {
+    // Los errores de Atmosphere agrupados por programa, con que puede ser cada uno.
+    void abrir();
+}  // namespace errores

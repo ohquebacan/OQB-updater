@@ -1,5 +1,6 @@
 #include "zip_vivo.hpp"
 
+#include <chrono>
 #include <switch.h>
 #include <zlib.h>
 
@@ -130,6 +131,8 @@ namespace zipvivo {
 
             bool completo() const { return this->k >= this->entradas.size(); }
             long error() const { return this->codigo; }
+            // Segundos escribiendo en la SD, sin contar descomprimir.
+            double segundosSd() const { return this->enSd; }
 
         private:
             enum class Estado { Saltar, Cabecera, Nombre, Datos };
@@ -145,6 +148,7 @@ namespace zipvivo {
             std::vector<std::uint8_t> salida;
             std::vector<char> ioBuf;
             long codigo = 0;
+            double enSd = 0;
 
             void avanzar(const std::uint8_t*& datos, size_t& n, size_t t)
             {
@@ -197,8 +201,11 @@ namespace zipvivo {
             {
                 this->crc = crc32(this->crc, d, t);
                 this->escritos += t;
-                if (this->out && std::fwrite(d, 1, t, this->out) != t) return this->falla(STATUS_EXTRACT_FAILED);
-                return true;
+                if (!this->out) return true;
+                const auto antes = std::chrono::steady_clock::now();
+                const bool bien = std::fwrite(d, 1, t, this->out) == t;
+                this->enSd += std::chrono::duration<double>(std::chrono::steady_clock::now() - antes).count();
+                return bien || this->falla(STATUS_EXTRACT_FAILED);
             }
 
             bool escribir(const Entrada& e, const std::uint8_t* d, size_t t)
@@ -372,6 +379,11 @@ namespace zipvivo {
             return STATUS_NO_SPACE;
         Escritor escritor(indice.entradas);
         const long codigo = download::enVivo(url, [&escritor](const std::uint8_t* d, std::size_t n) { return escritor.recibir(d, n); });
+        if (indice.total >= 8u * 1024u * 1024u)
+            if (FILE* f = std::fopen((std::string(CONFIG_PATH) + "velocidad.log").c_str(), "a")) {
+                std::fprintf(f, "  de eso, solo escribir en la SD %.1f s\n", escritor.segundosSd());
+                std::fclose(f);
+            }
         if (escritor.error()) return escritor.error();
         if (codigo == 0 || codigo >= 400) return codigo == 0 ? STATUS_DOWNLOAD_FAILED : codigo;
         if (!escritor.completo()) return STATUS_INCOMPLETE_DOWNLOAD;

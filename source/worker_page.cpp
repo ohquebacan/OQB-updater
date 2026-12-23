@@ -1,10 +1,12 @@
-#include "dialogo_centrado.hpp"
+#include "ventana_aviso.hpp"
 #include "led.hpp"
 #include "worker_page.hpp"
+#include "pantalla_avance.hpp"
 #include "cola_page.hpp"
 #include "confirm_page.hpp"
 #include "oqb_theme.hpp"
 
+#include <algorithm>
 #include <cstring>
 #include <new>
 
@@ -59,30 +61,8 @@ std::string recortar(NVGcontext* vg, const std::string& texto, float ancho)
 
 }  // namespace
 
-/* ProgressDisplay sin SPINNER deja su puntero `spinner` sin inicializar
-   (borealis solo lo asigna con esa bandera) y su destructor lo borra igual:
-   con basura en esa memoria la app se cae al destruir la pagina, por ejemplo
-   al volver con B antes de descargar. borealis es un submodulo de terceros,
-   asi que se crea sobre memoria en cero: el constructor no toca `spinner` y
-   queda nulo, igual que `label` si faltara PERCENTAGE. */
-static brls::ProgressDisplay* barraSinSpinner()
-{
-    void* memoria = ::operator new(sizeof(brls::ProgressDisplay));
-    std::memset(memoria, 0, sizeof(brls::ProgressDisplay));
-    /* GCC 16 da por muerta esa memoria antes del constructor y quitaba el
-       memset (-flifetime-dse): `spinner` quedaba con basura y la app se caia
-       al dibujar la barra. Esta barrera obliga a que el memset se haga. */
-    asm volatile("" : : "r"(memoria) : "memory");
-    return new (memoria) brls::ProgressDisplay(brls::ProgressDisplayFlags::PERCENTAGE);
-}
-
 WorkerPage::WorkerPage(brls::StagedAppletFrame* frame, const std::string& text, worker_func_t worker_func) : frame(frame), workerFunc(worker_func), text(text)
 {
-    // Sin el spinner de borealis a la izquierda: el indicador de actividad es
-    // la Trifuerza de arriba.
-    this->progressDisp = barraSinSpinner();
-    this->progressDisp->setParent(this);
-
     this->label = new brls::Label(brls::LabelStyle::DIALOG, text, true);
     this->label->setHorizontalAlign(NVG_ALIGN_CENTER);
     this->label->setParent(this);
@@ -101,30 +81,46 @@ WorkerPage::WorkerPage(brls::StagedAppletFrame* frame, const std::string& text, 
     this->registerAction("", brls::Key::PLUS, [this] { return true; });
 }
 
-std::string formatLabelText(double speed, double fileSizeCurrent, double fileSizeFinal)
+static std::string tamano(double bytes)
 {
-    double fileSizeCurrentMB = fileSizeCurrent / 0x100000;
-    double fileSizeFinalMB = fileSizeFinal / 0x100000;
-    double speedMB = speed / 0x100000;
+    const double mb = bytes / 0x100000;
+    return mb >= 1024.0 ? fmt::format("{:.2f} GB", mb / 1024.0) : fmt::format("{:.1f} MB", mb);
+}
 
-    double timeRemaining = (fileSizeFinal - fileSizeCurrent) / speed;
-    int hours = static_cast<int>(timeRemaining / 3600);
-    int minutes = static_cast<int>((timeRemaining - hours * 3600) / 60);
-    int seconds = static_cast<int>(timeRemaining - hours * 3600 - minutes * 60);
+/* La Trifuerza, el porcentaje en grande y la barra; debajo, a la izquierda lo
+   que va (o el paso, si no se sabe el tamaño) y a la derecha velocidad y tiempo. */
+void WorkerPage::drawAvance(NVGcontext* vg, const std::string& paso, brls::FrameContext* ctx)
+{
+    ProgressEvent& p = ProgressEvent::instance();
+    const int step = p.getStep(), max = p.getMax();
+    if (max > 0 && step >= 0 && step <= max) this->avance = (float)step / max;
 
-    std::string labelText = fmt::format("menus/worker/download_progress"_i18n, fileSizeCurrentMB, fileSizeFinalMB, speedMB);
-    if (speedMB > 0) {
-        std::string eta;
-        if (hours > 0)
-            eta += fmt::format("{}h ", hours);
-        if (minutes > 0)
-            eta += fmt::format("{}m ", minutes);
-
-        eta += fmt::format("{}s", seconds);
-        labelText += "\n" + fmt::format("menus/worker/time_left"_i18n, eta);
+    std::string izq = paso, der;
+    const double total = p.getTotal(), va = p.getNow(), velocidad = p.getSpeed();
+    /* Los pasos de una descarga son pocos (60) y la barra avanzaba a saltos, vacia al
+       empezar una grande: si van con los bytes, se usan los bytes. */
+    if (total > 0 && max > 0) {
+        const float fino = std::clamp((float)(va / total), 0.0f, 1.0f);
+        if (std::fabs(fino - this->avance) <= 1.5f / max) this->avance = fino;
     }
+    if (total > 0) {
+        izq = fmt::format("menus/worker/va_de"_i18n, tamano(va), tamano(total));
+        if (velocidad > 0) {
+            const long s = std::max(0L, (long)((total - va) / velocidad));
+            const std::string falta = s >= 3600 ? fmt::format("{}h {}m", s / 3600, s % 3600 / 60) : s >= 60 ? fmt::format("{}m {}s", s / 60, s % 60) : fmt::format("{}s", s);
+            der = tamano(velocidad) + "/s  ·  " + fmt::format("menus/worker/quedan"_i18n, falta);
+        }
+    }
+    // Un paso sin medida va al centro.
+    pantallaAvance::barra(vg, ctx, this->x + this->width / 2.0f, this->y, this->getAlpha(), this->avance, izq, der, total <= 0);
+}
 
-    return labelText;
+void WorkerPage::drawTrifuerza(NVGcontext* vg)
+{
+    /* Con el reloj del dibujo, no con eventos de progreso: se mueve aunque la fase
+       no reporte nada. Con la transparencia de la vista, para seguir el fundido. */
+    const float t = std::chrono::duration<float>(std::chrono::steady_clock::now() - this->inicioAnimacion).count();
+    pantallaAvance::trifuerza(vg, this->x + this->width / 2.0f, this->y, t, this->getAlpha());
 }
 
 void WorkerPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned height, brls::Style* style, brls::FrameContext* ctx)
@@ -176,7 +172,7 @@ void WorkerPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned hei
                 ProgressEvent::instance().setStatusCode(0);
                 led::error();  // parpadea hasta que se cierra el aviso
                 const int niveles = this->nivelesAlVolver;
-                brls::Dialog* aviso = new DialogoCentrado(mensaje, 400);
+                VentanaAviso* aviso = new VentanaAviso(mensaje);
                 aviso->addButton("menus/common/back"_i18n, [aviso, niveles](brls::View* view) {
                     led::apagar();
                     aviso->close([niveles] { util::volverAtras(niveles); });
@@ -201,29 +197,9 @@ void WorkerPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned hei
             }
         }
         else {
-            this->progressDisp->setProgress(ProgressEvent::instance().getStep(), ProgressEvent::instance().getMax());
-            // El "0%" no tiene padre y no seguia el fundido de la pagina.
-            nvgSave(vg);
-            nvgGlobalAlpha(vg, this->getAlpha());
-            this->progressDisp->frame(ctx);
-            nvgRestore(vg);
-            if (ProgressEvent::instance().getTotal()) {
-                this->label->setText(formatLabelText(ProgressEvent::instance().getSpeed(), ProgressEvent::instance().getNow(), ProgressEvent::instance().getTotal()));
-            }
-            this->label->frame(ctx);
-
-            /* El icono de carga se dibuja con el reloj del dibujo, no con
-               eventos de progreso: se mueve aunque la fase (limpieza
-               profunda) no reporte nada a la barra. */
-            const float tAnim = std::chrono::duration<float>(std::chrono::steady_clock::now() - this->inicioAnimacion).count();
-            // Con la transparencia de la vista: si no, la Trifuerza quedaba encima
-            // mientras la pagina se iba o llegaba con el fundido.
-            nvgSave(vg);
-            nvgGlobalAlpha(vg, this->getAlpha());
-            drawIconoCarga(vg, this->x + this->width / 2.0f, this->y + this->height / 2.0f - 145.0f, tAnim);
-            nvgRestore(vg);
-
-            this->drawCascada(vg, this->x + this->width / 2.0f, this->y + this->height / 2.0f + style->CrashFrame.buttonHeight + 28.0f, this->width * 0.8f, ctx);
+            this->drawTrifuerza(vg);
+            this->drawAvance(vg, this->text, ctx);
+            this->drawCascada(vg, this->x + this->width / 2.0f, this->y + pantallaAvance::CASCADA, this->width * 0.8f, ctx);
         }
     }
 }
@@ -289,7 +265,7 @@ void WorkerPage::drawCola(NVGcontext* vg, int x, int y, unsigned width, unsigned
         if (!hecho->error.empty()) {
             const std::string mensaje = fmt::format("menus/errors/error_message"_i18n, hecho->error);
             const int niveles = this->nivelesAlVolver;
-            brls::Dialog* aviso = new DialogoCentrado(mensaje, 400);
+            VentanaAviso* aviso = new VentanaAviso(mensaje);
             aviso->addButton("menus/common/back"_i18n, [aviso, niveles](brls::View* view) {
                 aviso->close([niveles] { util::volverAtras(niveles); });
             });
@@ -303,16 +279,7 @@ void WorkerPage::drawCola(NVGcontext* vg, int x, int y, unsigned width, unsigned
 
     std::string texto;
     if (e.actualId == this->colaId) {
-        if (ProgressEvent::instance().getTotal() && ProgressEvent::instance().getSpeed() > 0)
-            texto = formatLabelText(ProgressEvent::instance().getSpeed(), ProgressEvent::instance().getNow(), ProgressEvent::instance().getTotal());
-        else
-            texto = e.pasos > 1 ? fmt::format("{} ({}/{})", e.paso, e.pasoNum, e.pasos) : e.paso;
-        this->progressDisp->setProgress(ProgressEvent::instance().getStep(), ProgressEvent::instance().getMax());
-        // El "0%" no tiene padre y no seguia el fundido de la pagina.
-        nvgSave(vg);
-        nvgGlobalAlpha(vg, this->getAlpha());
-        this->progressDisp->frame(ctx);
-        nvgRestore(vg);
+        this->drawAvance(vg, e.pasos > 1 ? fmt::format("{} ({}/{})", e.paso, e.pasoNum, e.pasos) : e.paso, ctx);
     }
     else if (antes >= 0) {
         texto = fmt::format("menus/cola/en_cola"_i18n, antes + (e.trabajando ? 1 : 0));
@@ -324,13 +291,9 @@ void WorkerPage::drawCola(NVGcontext* vg, int x, int y, unsigned width, unsigned
     }
     this->label->frame(ctx);
 
-    const float tAnim = std::chrono::duration<float>(std::chrono::steady_clock::now() - this->inicioAnimacion).count();
-    nvgSave(vg);
-    nvgGlobalAlpha(vg, this->getAlpha());
-    drawIconoCarga(vg, this->x + this->width / 2.0f, this->y + this->height / 2.0f - 145.0f, tAnim);
-    nvgRestore(vg);
+    this->drawTrifuerza(vg);
     if (e.actualId == this->colaId)
-        this->drawCascada(vg, this->x + this->width / 2.0f, this->y + this->height / 2.0f + style->CrashFrame.buttonHeight + 28.0f, this->width * 0.8f, ctx);
+        this->drawCascada(vg, this->x + this->width / 2.0f, this->y + pantallaAvance::CASCADA, this->width * 0.8f, ctx);
 
     // Lo nuevo de la cola, abajo del todo.
     nvgFontFaceId(vg, ctx->fontStash->regular);
@@ -351,12 +314,6 @@ void WorkerPage::layout(NVGcontext* vg, brls::Style* style, brls::FontStash* sta
         this->y + (this->height - style->AppletFrame.footerHeight) / 2 - 30,
         this->label->getWidth(),
         this->label->getHeight());
-
-    this->progressDisp->setBoundaries(
-        this->x + this->width / 2 - style->CrashFrame.buttonWidth,
-        this->y + this->height / 2,
-        style->CrashFrame.buttonWidth * 2,
-        style->CrashFrame.buttonHeight);
 
 }
 
@@ -391,7 +348,6 @@ WorkerPage::~WorkerPage()
         if (this->workerThread)
             delete this->workerThread;
     }
-    delete this->progressDisp;
     delete this->label;
     delete this->button;
 }

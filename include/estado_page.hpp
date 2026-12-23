@@ -1,13 +1,15 @@
 #pragma once
 
 #include <borealis.hpp>
+#include <memory>
+
+#include "paginas_comunes.hpp"
 #include <string>
 #include <vector>
 
 #include "cliente.hpp"
 #include "protection.hpp"
 
-class QrCodeView;
 
 /* Estado (rediseno): las protecciones resumidas con cada comprobacion, el
    registro de Cliente OQB, el apoyo al proyecto y el descargo. Los datos de la
@@ -32,7 +34,7 @@ private:
     std::string donacion;
     std::vector<protection::Check> checks;
     cliente::Estado cliente;
-    QrCodeView* qr = nullptr;
+    std::unique_ptr<vista::Qr> qr;
     // Resumen del diagnostico de errores (se lee al abrir la pantalla).
     int errores = 0, programasConError = 0;
     std::string ultimoNombre, ultimoCodigo, ultimaFecha;

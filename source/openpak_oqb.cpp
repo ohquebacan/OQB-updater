@@ -70,6 +70,9 @@ namespace openpakOqb {
         std::string error;
         std::vector<std::string> notas;
         // Se activó, reaplicó o desactivó en esta sesión: falta reiniciar.
+        // Parches de esta versión que faltan en la SD: se compara una vez, hasta activar o desactivar.
+        bool parchesMirados = false;
+        std::string parchesFaltan;
         bool cambiado = false;
 
         bool existe(const std::string& p)
@@ -125,6 +128,7 @@ namespace openpakOqb {
 
         void terminar()
         {
+            parchesMirados = false;  // bien o mal, los parches de la SD pueden ser otros
             ProgressEvent::instance().setStep(ProgressEvent::instance().getMax());
         }
 
@@ -321,6 +325,39 @@ namespace openpakOqb {
         return 0;
     }
 
+    std::vector<std::string> parchesPendientes(const Estado& e)
+    {
+        std::vector<std::string> v;
+        // Con otro paso pendiente (Reaplicar por NAND, firmware), ese aviso ya lo dice.
+        if (!e.activo || e.porMover || !e.firmwareOk) return v;
+        if (!parchesMirados) {
+            char sets[768] = "";
+            openpak_patches_pending(sets, sizeof(sets));
+            parchesFaltan = sets;
+            parchesMirados = true;
+        }
+        std::istringstream in(parchesFaltan);
+        for (std::string s; std::getline(in, s, ',');) v.push_back(s);
+        return v;
+    }
+
+    std::vector<JuegoConParche> juegosConParche(const std::vector<std::string>& parches)
+    {
+        static const std::vector<std::pair<std::string, JuegoConParche>> TODOS = {
+            {"openpak_d2r_trust", {"Diablo II: Resurrected", {0x0100726014352000ULL}}},
+            {"openpak_among_us_dtls", {"Among Us", {0x0100B0C013912000ULL}}},
+            {"openpak_ctr_key", {"Crash Team Racing", {0x0100F9F00C696000ULL, 0x010040700E22E000ULL}}},
+            {"openpak_duck_game_nex_heap", {"Duck Game", {0x0100750001C70000ULL}}},
+            {"openpak_pvz_ca", {"Plants vs. Zombies", {0x0100C56010FD8000ULL}}},
+            {"openpak_mcd_key", {"Minecraft Dungeons", {0x01006C100EC08000ULL}}},
+            {"openpak_s3_private_xp", {"Splatoon 3", {0x0100C2500FC20000ULL}}},
+        };
+        std::vector<JuegoConParche> v;
+        for (const auto& [set, juego] : TODOS)
+            if (std::find(parches.begin(), parches.end(), set) != parches.end()) v.push_back(juego);
+        return v;
+    }
+
     std::vector<Aviso> avisos(const Estado& e)
     {
         std::vector<Aviso> v;
@@ -336,6 +373,14 @@ namespace openpakOqb {
                 openpak_pending_digest(ip.c_str(), pendiente);
                 if (pendiente[0] && std::strcmp(instalado, pendiente) != 0) v.push_back({"aviso_reglas", ""});
             }
+        }
+        // Parches nuevos (o borrados por un pack): se copian con Reaplicar.
+        if (const auto faltan = parchesPendientes(e); !faltan.empty()) {
+            std::string nombres;
+            const auto juegos = juegosConParche(faltan);
+            for (size_t i = 0; i < juegos.size() && i < 3; ++i) nombres += (i ? ", " : "") + juegos[i].nombre;
+            // Si falta algo más que lo de esos juegos, el aviso es general.
+            v.push_back({juegos.size() == faltan.size() && juegos.size() <= 3 ? "aviso_parches_juego" : "aviso_parches", nombres});
         }
         /* Sin el aviso del Loader de su app: mira solo si un kip reemplaza al
            Loader, y nuestro hoc.kip ya trae su parche para abrir los títulos de

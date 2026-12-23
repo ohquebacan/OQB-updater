@@ -126,11 +126,25 @@ void PaginaOqb::actualizarMenos()
 
 PaginaOqb::~PaginaOqb()
 {
-    NVGcontext* vg = brls::Application::getNVGContext();
-    for (const auto& e : this->entradas)
-        if (auto* ci = dynamic_cast<ConIcono*>(e.item))
-            if (ci->iconoImagen > 0) nvgDeleteImage(vg, ci->iconoImagen);
+    this->soltarImagenes();
     delete this->origen;  // y con ella sus entradas
+}
+
+// Las texturas de los iconos las crea esta pagina; se vuelven a crear al dibujar.
+void PaginaOqb::soltarImagenes()
+{
+    NVGcontext* vg = brls::Application::getNVGContext();
+    for (const auto& e : this->entradas) {
+        if (auto* ci = dynamic_cast<ConIcono*>(e.item)) {
+            if (ci->iconoImagen > 0) nvgDeleteImage(vg, ci->iconoImagen);
+            ci->iconoImagen = -1;
+        }
+        if (auto* d = dynamic_cast<Destacada*>(e.item)) {
+            for (const int img : d->imagenes)
+                if (img > 0) nvgDeleteImage(vg, img);
+            d->imagenes.clear();
+        }
+    }
 }
 
 void PaginaOqb::leerOrigen()
@@ -165,6 +179,7 @@ void PaginaOqb::leerOrigen()
     for (int i = 0; i < (int)this->entradas.size(); ++i) {
         if (!botones) {
             this->objetivos.push_back({i, -1});
+            if (const auto* d = dynamic_cast<Destacada*>(this->entradas[i].item); d && d->juegos > 0) this->objetivos.push_back({i, 1});
             continue;
         }
         this->objetivos.push_back({i, 0});
@@ -175,7 +190,9 @@ void PaginaOqb::leerOrigen()
 void PaginaOqb::refrescarOrigen()
 {
     auto* r = dynamic_cast<Recargable*>(this->origen);
-    if (!r || !r->recargar()) return;
+    if (!r) return;
+    this->soltarImagenes();  // antes: al recargar, las entradas pueden ser otras
+    if (!r->recargar()) return;
     // La lista se armo de nuevo: se vuelven a leer sus entradas, dejando el foco donde estaba.
     this->leerOrigen();
     this->menosLeido = false;  // las entradas son otras
@@ -206,6 +223,8 @@ bool PaginaOqb::mover(int dx, int dy)
             principal = (bx - ax) * dx;
             lateral = std::fabs(by - ay);
             if (principal <= 1.0f || lateral > std::max(a.h, b.h)) continue;
+            // Al lado de verdad: desde una tarjeta a todo lo ancho no se salta a la fila de abajo.
+            if (dx > 0 ? b.x < a.x + a.w - 1.0f : b.x + b.w > a.x + 1.0f) continue;
         }
         else {
             principal = (by - ay) * dy;
@@ -231,6 +250,7 @@ bool PaginaOqb::mover(int dx, int dy)
 
 void PaginaOqb::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned height, brls::Style* style, brls::FrameContext* ctx)
 {
+    if (auto* r = dynamic_cast<Recargable*>(this->origen); r && r->novedad()) this->refrescarOrigen();
     this->actualizarMenos();
     if (!this->fuenteIntentada) {
         this->fuenteIntentada = true;
@@ -287,7 +307,7 @@ void PaginaOqb::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
         nvgBeginPath(vg);
         nvgText(vg, ox + px, oy + py + 48.0f, this->subtitulo.c_str(), nullptr);
     }
-    py += 86.0f;
+    py += this->op.compacta ? 78.0f : 86.0f;
 
     // Las introducciones de todas las secciones, juntas debajo del titulo.
     for (const Seccion& sec : this->op.forma == Forma::Secciones ? std::vector<Seccion>{} : this->secciones) {
@@ -303,13 +323,21 @@ void PaginaOqb::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
     auto pildora = [&](float vx, float cy, const std::string& t, int tono, float tam) {
         nvgFontSize(vg, tam);
         const float w = nvgTextBounds(vg, 0, 0, t.c_str(), nullptr, nullptr) + 22.0f, h = tam + 12.0f;
-        if (tono) {
+        if (tono == 3) {
+            // Algo que se puede hacer (Instalar): contorno del color del tema.
+            nvgBeginPath(vg);
+            nvgRoundedRect(vg, vx + 1, cy - h / 2, w, h, h / 2);
+            nvgStrokeColor(vg, this->a(oqb::acentoFuerte()));
+            nvgStrokeWidth(vg, 1.5f);
+            nvgStroke(vg);
+        }
+        else if (tono) {
             nvgBeginPath(vg);
             nvgRoundedRect(vg, vx, cy - h / 2, w, h, h / 2);
             nvgFillColor(vg, this->a(tono == 1 ? nvgRGBA(52, 213, 131, 46) : nvgRGBA(230, 185, 92, oqb::oscuro() ? 46 : 70)));
             nvgFill(vg);
         }
-        nvgFillColor(vg, this->a(tono == 1 ? oqb::verdeTexto() : (tono == 2 ? oqb::doradoTexto() : ctx->theme->descriptionColor)));
+        nvgFillColor(vg, this->a(tono == 1 ? oqb::verdeTexto() : (tono == 2 ? oqb::doradoTexto() : tono == 3 ? ctx->theme->textColor : ctx->theme->descriptionColor)));
         nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
         nvgBeginPath(vg);
         nvgText(vg, vx + w / 2, cy + 1, t.c_str(), nullptr);
@@ -317,7 +345,8 @@ void PaginaOqb::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
         return w;
     };
     auto tonoDe = [](brls::ListItem* item) {
-        if (auto* p = dynamic_cast<PackListItem*>(item)) return p->esPositivo() ? 1 : (p->esAviso() ? 2 : 0);
+        if (auto* p = dynamic_cast<PackListItem*>(item); p && (p->esPositivo() || p->esAviso())) return p->esPositivo() ? 1 : 2;
+        if (auto* ci = dynamic_cast<ConIcono*>(item); ci && ci->porInstalar) return 3;
         return 0;
     };
     // Donde quedo cada objetivo (coordenadas de la pagina) y si es el elegido.
@@ -343,7 +372,9 @@ void PaginaOqb::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
     };
 
     if (this->op.forma == Forma::Secciones) {
-        const float gap = 16.0f;
+        const int compacta = this->op.compacta;
+        const float gapV = compacta == 2 ? 10.0f : compacta ? 14.0f : 16.0f, ladoIcono = compacta == 2 ? 42.0f : 52.0f, margenIcono = compacta == 2 ? 11.0f : 16.0f;
+        const float gap = compacta ? 14.0f : 16.0f;
         int cols = this->op.columnas;
         float tw = (ancho - gap * (cols - 1)) / cols;
         auto altoTarjeta = [&](const Entrada& e) {
@@ -357,7 +388,270 @@ void PaginaOqb::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
             // Con el mismo ancho con que se dibuja (twFila - 40), si no a veces contaba una linea de mas.
             else if (!e.item->getSubLabel().empty()) h += (lineas(vg, e.item->getSubLabel(), tw - 40.0f, 2) - 1) * 20.0f;
             if (!e.desc.empty()) h += lineas(vg, e.desc, tw - 44.0f, 3) * 20.0f + 6.0f;
-            return std::max(h + 16.0f, dynamic_cast<ConIcono*>(e.item) ? 84.0f : 70.0f);
+            return std::max(h + (compacta == 2 ? -13.0f : compacta ? -5.0f : 16.0f), dynamic_cast<ConIcono*>(e.item) ? ladoIcono + 2 * margenIcono : compacta == 2 ? 62.0f : 70.0f);
+        };
+        auto crearIcono = [&](ConIcono* ci) {
+            if (ci->iconoImagen >= 0) return;
+            ci->iconoImagen = 0;
+            if (!ci->iconoBytes.empty()) ci->iconoImagen = nvgCreateImageMem(vg, 0, ci->iconoBytes.data(), ci->iconoBytes.size());
+            else if (!ci->iconoRuta.empty()) ci->iconoImagen = nvgCreateImage(vg, ci->iconoRuta.c_str(), 0);
+            if (ci->iconoImagen < 0) ci->iconoImagen = 0;
+        };
+        auto esDestacada = [&](const Elemento& el) { return el.entrada >= 0 && dynamic_cast<Destacada*>(this->entradas[el.entrada].item); };
+        const float altoCuerpo = 172.0f, altoFranja = 60.0f, margenFranja = 14.0f;
+        auto altoDestacada = [&](int indice) {
+            return altoCuerpo + (dynamic_cast<Destacada*>(this->entradas[indice].item)->juegos > 0 ? altoFranja + margenFranja - 6.0f : 0.0f);
+        };
+        auto dibujarDestacada = [&](int indice) {
+            Entrada& e = this->entradas[indice];
+            Destacada& d = *dynamic_cast<Destacada*>(e.item);
+            const float w = ancho, h = altoDestacada(indice), radio = 18.0f;
+            e.x = px;
+            e.y = py;
+            e.w = w;
+            e.h = h;
+            const float cx = ox + px, cy = oy + py;
+            auto conAlfa = [&](NVGcolor c, float alfa) {
+                c.a = alfa;
+                return this->a(c);
+            };
+            // El fondo: la tarjeta de siempre, con los colores de su icono de lado a lado.
+            nvgBeginPath(vg);
+            nvgRoundedRect(vg, cx, cy, w, h, radio);
+            nvgFillColor(vg, fondo);
+            nvgFill(vg);
+            const float fuerza = oqb::oscuro() ? 0.30f : 0.22f;
+            nvgBeginPath(vg);
+            nvgRoundedRect(vg, cx, cy, w, h, radio);
+            nvgFillPaint(vg, nvgLinearGradient(vg, cx, cy, cx + w * (d.unColor ? 1.0f : 0.62f), cy + h, conAlfa(d.colorA, fuerza), conAlfa(d.colorA, d.unColor ? fuerza * 0.32f : 0.0f)));
+            nvgFill(vg);
+            nvgBeginPath(vg);
+            nvgRoundedRect(vg, cx, cy, w, h, radio);
+            nvgFillPaint(vg, nvgLinearGradient(vg, cx + w, cy + h, cx + w * 0.45f, cy, conAlfa(d.colorB, d.unColor ? 0.0f : fuerza), conAlfa(d.colorB, 0.0f)));
+            nvgFill(vg);
+            nvgStrokePaint(vg, nvgLinearGradient(vg, cx, cy, cx + w, cy, conAlfa(d.colorA, 0.75f), conAlfa(d.colorB, 0.75f)));
+            nvgStrokeWidth(vg, 1.5f);
+            nvgBeginPath(vg);
+            nvgRoundedRect(vg, cx, cy, w, h, radio);
+            nvgStroke(vg);
+
+            // El icono, grande y con un halo suave detras.
+            const float lado = 120.0f, ix = cx + 26.0f, iy = cy + (altoCuerpo - lado) / 2;
+            if (auto* ci = dynamic_cast<ConIcono*>(e.item)) {
+                crearIcono(ci);
+                nvgBeginPath(vg);
+                nvgRect(vg, ix - 24, iy - 24, lado + 48, lado + 48);
+                nvgFillPaint(vg, nvgBoxGradient(vg, ix, iy + 4, lado, lado, 24.0f, 26.0f, this->a(nvgRGBA(0, 0, 0, oqb::oscuro() ? 130 : 60)), this->a(nvgRGBA(0, 0, 0, 0))));
+                nvgFill(vg);
+                if (ci->iconoImagen > 0) {
+                    nvgBeginPath(vg);
+                    nvgRoundedRect(vg, ix, iy, lado, lado, 24.0f);
+                    nvgFillPaint(vg, nvgImagePattern(vg, ix, iy, lado, lado, 0, ci->iconoImagen, this->getAlpha()));
+                    nvgFill(vg);
+                }
+            }
+
+            // El boton: la tarjeta entera responde a A y al toque; esto dice que hace.
+            const int tono = tonoDe(e.item);
+            const float bw = 156.0f, bh = 52.0f, bx = cx + w - 28.0f - bw, by = cy + (altoCuerpo - bh) / 2;
+            nvgBeginPath(vg);
+            nvgRoundedRect(vg, bx, by, bw, bh, bh / 2);
+            nvgFillColor(vg, this->a(oqb::esmeralda()));
+            nvgFill(vg);
+            nvgFontSize(vg, 19.0f);
+            nvgFillColor(vg, this->a(oqb::oscuro() ? oqb::sobreAcento() : nvgRGB(255, 255, 255)));
+            nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+            nvgBeginPath(vg);
+            nvgText(vg, bx + bw / 2, by + bh / 2 + 1, cortar(vg, tono == 2 ? d.botonAviso : d.boton.empty() ? e.item->getValue() : d.boton, bw - 24).c_str(), nullptr);
+            nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
+
+            // Nombre en grande, con su etiqueta (o el aviso de version nueva) al lado.
+            const float tx = ix + lado + 28.0f, tw2 = bx - 24.0f - tx;
+            nvgFontFaceId(vg, this->fuenteFuerte >= 0 ? this->fuenteFuerte : regular);
+            nvgFontSize(vg, 42.0f);
+            nvgTextLetterSpacing(vg, 1.0f);
+            nvgFillColor(vg, texto);
+            nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+            nvgBeginPath(vg);
+            nvgText(vg, tx, cy + 46.0f, e.titulo.c_str(), nullptr);
+            const float finTitulo = tx + nvgTextBounds(vg, 0, 0, e.titulo.c_str(), nullptr, nullptr);
+            nvgTextLetterSpacing(vg, 0.0f);
+            nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
+            nvgFontFaceId(vg, regular);
+            pildora(finTitulo + 14.0f, cy + 44.0f, tono == 2 ? e.item->getValue() : d.etiqueta, tono == 2 ? 2 : 1, 14.0f);
+
+            nvgFontSize(vg, 17.0f);
+            nvgTextLineHeight(vg, 1.3f);
+            nvgFillColor(vg, texto);
+            parrafo(vg, tx, cy + 76.0f, d.lema, tw2, 22.0f, 1);
+
+            float fx = tx;
+            for (const auto& p : d.puntos) {
+                nvgFontSize(vg, 14.0f);
+                const float fw = nvgTextBounds(vg, 0, 0, p.c_str(), nullptr, nullptr) + 24.0f;
+                if (fx + fw > tx + tw2) break;
+                nvgBeginPath(vg);
+                nvgRoundedRect(vg, fx, cy + 112.0f, fw, 30.0f, 15.0f);
+                nvgFillColor(vg, this->a(oqb::velo(26)));
+                nvgFill(vg);
+                nvgFillColor(vg, texto);
+                nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+                nvgBeginPath(vg);
+                nvgText(vg, fx + fw / 2, cy + 128.0f, p.c_str(), nullptr);
+                nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
+                fx += fw + 8.0f;
+            }
+            // El cuerpo se elige por un lado y la franja por otro; el marco del cuerpo rodea toda la tarjeta.
+            if (ubicar(indice, -1, e.x, e.y, w, d.juegos > 0 ? altoCuerpo - 6.0f : h) && conFoco) marco(e.x, e.y, w, h, radio);
+            if (d.juegos <= 0) return;
+
+            const float zx = margenFranja, zy = altoCuerpo - 6.0f, zw = w - margenFranja * 2, zc = cy + zy + altoFranja / 2;
+            nvgBeginPath(vg);
+            nvgRoundedRect(vg, cx + zx, cy + zy, zw, altoFranja, 13.0f);
+            nvgFillColor(vg, this->a(oqb::velo(20)));
+            nvgFill(vg);
+            nvgTextAlign(vg, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
+            nvgFontSize(vg, 16.0f);
+            nvgFillColor(vg, this->a(oqb::verdeTexto()));
+            const std::string ver = d.franjaBoton + "  ›";
+            nvgBeginPath(vg);
+            nvgText(vg, cx + zx + zw - 18.0f, zc + 1, ver.c_str(), nullptr);
+            const float finIconos = cx + zx + zw - 18.0f - nvgTextBounds(vg, 0, 0, ver.c_str(), nullptr, nullptr) - 20.0f;
+            nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+            nvgFillColor(vg, texto);
+            nvgBeginPath(vg);
+            nvgText(vg, cx + zx + 18.0f, zc + 1, d.franja.c_str(), nullptr);
+            const float li = 42.0f, paso = li + 8.0f;
+            const float x0 = cx + zx + 18.0f + nvgTextBounds(vg, 0, 0, d.franja.c_str(), nullptr, nullptr) + 20.0f;
+            const int caben = std::max(0, (int)((finIconos - x0 + 8.0f) / paso));
+            // Si no entran todos, el ultimo lugar dice cuantos faltan.
+            const int conImagen = d.juegos <= caben ? d.juegos : std::max(0, caben - 1);
+            // Un icono por cuadro: leerlos todos de una vez se notaria al entrar.
+            if ((int)d.imagenes.size() < conImagen && d.iconoJuego) {
+                std::vector<uint8_t> jpg = d.iconoJuego((int)d.imagenes.size());
+                d.imagenes.push_back(jpg.empty() ? 0 : std::max(0, nvgCreateImageMem(vg, 0, jpg.data(), jpg.size())));
+            }
+            for (int k = 0; k < std::min(caben, d.juegos); ++k) {
+                const float jx = x0 + k * paso, jy = zc - li / 2;
+                const int img = k < conImagen && k < (int)d.imagenes.size() ? d.imagenes[k] : 0;
+                nvgBeginPath(vg);
+                nvgRoundedRect(vg, jx, jy, li, li, 9.0f);
+                if (img > 0) nvgFillPaint(vg, nvgImagePattern(vg, jx, jy, li, li, 0, img, this->getAlpha()));
+                else nvgFillColor(vg, this->a(oqb::velo(30)));
+                nvgFill(vg);
+                if (k < conImagen) continue;
+                nvgFontSize(vg, 15.0f);
+                nvgFillColor(vg, texto);
+                nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+                nvgBeginPath(vg);
+                nvgText(vg, jx + li / 2, zc + 1, ("+" + std::to_string(d.juegos - conImagen)).c_str(), nullptr);
+            }
+            nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
+            if (ubicar(indice, 1, px + zx, py + zy, zw, altoFranja) && conFoco) marco(px + zx, py + zy, zw, altoFranja, 13.0f);
+        };
+        auto esDuo = [&](const Seccion& sec, size_t i) {
+            auto mitad = [&](size_t k) { return k < sec.orden.size() && sec.orden[k].entrada >= 0 && dynamic_cast<MitadDuo*>(this->entradas[sec.orden[k].entrada].item); };
+            return mitad(i) && mitad(i + 1);
+        };
+        const float altoDuo = 194.0f;
+        auto dibujarDuo = [&](int izquierda, int derecha) {
+            const float radio = 18.0f, medio = ancho / 2, cx = ox + px, cy = oy + py;
+            const int indices[2] = {izquierda, derecha};
+            nvgBeginPath(vg);
+            nvgRoundedRect(vg, cx, cy, ancho, altoDuo, radio);
+            nvgFillColor(vg, fondo);
+            nvgFill(vg);
+            NVGcolor colores[2];
+            for (int k = 0; k < 2; ++k) colores[k] = dynamic_cast<MitadDuo*>(this->entradas[indices[k]].item)->color;
+            // Cada mitad con su color, que se apaga hacia el centro.
+            for (int k = 0; k < 2; ++k) {
+                NVGcolor desde = colores[k], hasta = colores[k];
+                desde.a = oqb::oscuro() ? 0.30f : 0.22f;
+                hasta.a = 0.0f;
+                nvgBeginPath(vg);
+                nvgRoundedRect(vg, cx, cy, ancho, altoDuo, radio);
+                nvgFillPaint(vg, nvgLinearGradient(vg, k ? cx + ancho : cx, cy, cx + medio, cy + altoDuo * 0.4f, this->a(desde), this->a(hasta)));
+                nvgFill(vg);
+            }
+            NVGcolor b0 = colores[0], b1 = colores[1];
+            b0.a = b1.a = 0.75f;
+            nvgBeginPath(vg);
+            nvgRoundedRect(vg, cx, cy, ancho, altoDuo, radio);
+            nvgStrokePaint(vg, nvgLinearGradient(vg, cx, cy, cx + ancho, cy, this->a(b0), this->a(b1)));
+            nvgStrokeWidth(vg, 1.5f);
+            nvgStroke(vg);
+
+            for (int k = 0; k < 2; ++k) {
+                Entrada& e = this->entradas[indices[k]];
+                const MitadDuo& m = *dynamic_cast<MitadDuo*>(e.item);
+                e.x = px + k * medio;
+                e.y = py;
+                e.w = medio;
+                e.h = altoDuo;
+                const float mx = ox + e.x + (k ? 14.0f : 0.0f), lado = 92.0f;
+                if (auto* ci = dynamic_cast<ConIcono*>(e.item)) {
+                    crearIcono(ci);
+                    if (ci->iconoImagen > 0) {
+                        nvgBeginPath(vg);
+                        nvgRoundedRect(vg, mx + 24, cy + 26, lado, lado, 20.0f);
+                        nvgFillPaint(vg, nvgImagePattern(vg, mx + 24, cy + 26, lado, lado, 0, ci->iconoImagen, this->getAlpha()));
+                        nvgFill(vg);
+                    }
+                }
+                const float tx = mx + 24 + lado + 20, tw2 = ox + e.x + medio - (k ? 22.0f : 36.0f) - tx;
+                nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
+                nvgFontSize(vg, 14.0f);
+                nvgFillColor(vg, this->a(oqb::verdeTexto()));
+                nvgBeginPath(vg);
+                nvgText(vg, tx, cy + 24, cortar(vg, m.paso, tw2).c_str(), nullptr);
+                nvgFontSize(vg, 22.0f);
+                nvgFillColor(vg, texto);
+                nvgBeginPath(vg);
+                nvgText(vg, tx, cy + 44, cortar(vg, e.titulo, tw2).c_str(), nullptr);
+                nvgFontSize(vg, 15.0f);
+                nvgTextLineHeight(vg, 1.3f);
+                nvgFillColor(vg, tenue);
+                parrafo(vg, tx, cy + 76, e.item->getSubLabel(), tw2, 20.0f, 2);
+                // El boton dice que hace A; la mitad entera responde.
+                const std::string boton = tonoDe(e.item) == 2 ? m.botonAviso : e.item->getValue();
+                nvgFontSize(vg, 16.0f);
+                const float bw = std::max(124.0f, nvgTextBounds(vg, 0, 0, boton.c_str(), nullptr, nullptr) + 40.0f), bh = 38.0f, by = cy + altoDuo - 24 - bh;
+                nvgBeginPath(vg);
+                nvgRoundedRect(vg, tx, by, bw, bh, bh / 2);
+                nvgFillColor(vg, this->a(oqb::esmeralda()));
+                nvgFill(vg);
+                nvgFillColor(vg, this->a(oqb::oscuro() ? oqb::sobreAcento() : nvgRGB(255, 255, 255)));
+                nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+                nvgBeginPath(vg);
+                nvgText(vg, tx + bw / 2, by + bh / 2 + 1, boton.c_str(), nullptr);
+                nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
+            }
+
+            // Lo que las une: una linea y un «+» en el medio.
+            const float ux = cx + medio, uy = cy + altoDuo / 2;
+            nvgBeginPath(vg);
+            nvgRect(vg, ux - 0.5f, cy + 20, 1.0f, altoDuo - 40);
+            nvgFillColor(vg, this->a(oqb::velo(40)));
+            nvgFill(vg);
+            nvgBeginPath(vg);
+            nvgCircle(vg, ux, uy, 18.0f);
+            nvgFillColor(vg, fondo);
+            nvgFill(vg);
+            nvgStrokeColor(vg, this->a(oqb::velo(70)));
+            nvgStrokeWidth(vg, 1.5f);
+            nvgStroke(vg);
+            nvgBeginPath(vg);
+            nvgMoveTo(vg, ux - 7, uy);
+            nvgLineTo(vg, ux + 7, uy);
+            nvgMoveTo(vg, ux, uy - 7);
+            nvgLineTo(vg, ux, uy + 7);
+            nvgStrokeColor(vg, texto);
+            nvgStrokeWidth(vg, 2.5f);
+            nvgStroke(vg);
+            for (int k = 0; k < 2; ++k) {
+                const Entrada& e = this->entradas[indices[k]];
+                if (ubicar(indices[k], -1, e.x, e.y, e.w, e.h) && conFoco) marco(e.x, e.y, e.w, e.h, radio);
+            }
         };
         for (const Seccion& sec : this->secciones) {
             // Cada seccion puede pedir sus propias columnas (Nexus: tres tarjetas chicas).
@@ -365,10 +659,10 @@ void PaginaOqb::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
             tw = (ancho - gap * (cols - 1)) / cols;
             if (!sec.titulo.empty()) {
                 nvgFontSize(vg, 16.0f);
-                nvgFillColor(vg, this->a(oqb::verdeTexto()));
+                nvgFillColor(vg, this->a(this->op.colorTitulos ? this->op.colorTitulos() : oqb::verdeTexto()));
                 nvgBeginPath(vg);
                 nvgText(vg, ox + px + 4, oy + py, sec.titulo.c_str(), nullptr);
-                py += 30.0f;
+                py += compacta == 2 ? 24.0f : compacta ? 26.0f : 30.0f;
             }
             for (size_t i = 0; i < sec.orden.size();) {
                 const Elemento& el = sec.orden[i];
@@ -403,29 +697,59 @@ void PaginaOqb::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
                         e.y = py + by;
                         e.w = bw;
                         e.h = bh;
+                        if (conBoton->dibujado((int)k)) {
+                            if (ubicar(indice, -1, e.x, e.y, bw, bh) && conFoco) marco(e.x, e.y, bw, bh, 14.0f);
+                            continue;
+                        }
                         const bool relleno = tonoDe(e.item) == 2 || !e.item->getValue().empty();
+                        const bool soloBorde = conBoton->redondos && !relleno;
+                        const float radioB = conBoton->redondos ? bh / 2 : 12.0f;
                         nvgBeginPath(vg);
-                        nvgRoundedRect(vg, ox + e.x, oy + e.y, bw, bh, 12.0f);
-                        nvgFillColor(vg, relleno ? this->a(oqb::esmeralda()) : fondoFila);
+                        nvgRoundedRect(vg, ox + e.x, oy + e.y, bw, bh, radioB);
+                        nvgFillColor(vg, relleno ? this->a(oqb::esmeralda()) : soloBorde ? this->a(oqb::velo(20)) : fondoFila);
                         nvgFill(vg);
-                        nvgStrokeColor(vg, borde);
-                        nvgStrokeWidth(vg, 1.0f);
-                        nvgStroke(vg);
-                        nvgFontSize(vg, 16.0f);
+                        if (soloBorde || !conBoton->redondos) {
+                            nvgStrokeColor(vg, soloBorde ? this->a(oqb::velo(110)) : borde);
+                            nvgStrokeWidth(vg, soloBorde ? 1.5f : 1.0f);
+                            nvgStroke(vg);
+                        }
+                        nvgFontSize(vg, conBoton->redondos && bh > 44.0f ? 19.0f : 16.0f);
                         nvgFillColor(vg, relleno ? this->a(oqb::oscuro() ? oqb::sobreAcento() : nvgRGB(255, 255, 255)) : texto);
                         nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
                         nvgBeginPath(vg);
                         nvgText(vg, ox + e.x + bw / 2, oy + e.y + bh / 2 + 1, cortar(vg, e.titulo, bw - 16).c_str(), nullptr);
                         nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
-                        if (ubicar(indice, -1, e.x, e.y, bw, bh) && conFoco) marco(e.x, e.y, bw, bh, 12.0f);
+                        if (ubicar(indice, -1, e.x, e.y, bw, bh) && conFoco) {
+                            if (conBoton->redondos && relleno) {
+                                // Sobre el acento, el marco del mismo color no se ve: va claro y separado.
+                                nvgBeginPath(vg);
+                                nvgRoundedRect(vg, ox + e.x - 6, oy + e.y - 6, bw + 12, bh + 12, radioB + 6);
+                                nvgStrokeColor(vg, texto);
+                                nvgStrokeWidth(vg, 2.5f);
+                                nvgStroke(vg);
+                            }
+                            else marco(e.x, e.y, bw, bh, radioB);
+                        }
                     }
                     i += 1 + nb;
-                    py += h + 12.0f;
+                    py += h + (compacta == 2 ? 8.0f : compacta ? 10.0f : 12.0f);
+                    continue;
+                }
+                if (esDestacada(el)) {
+                    dibujarDestacada(el.entrada);
+                    py += altoDestacada(el.entrada) + gap;
+                    ++i;
+                    continue;
+                }
+                if (esDuo(sec, i)) {
+                    dibujarDuo(el.entrada, sec.orden[i + 1].entrada);
+                    py += altoDuo + gap;
+                    i += 2;
                     continue;
                 }
                 // Entradas seguidas: en filas de `cols` tarjetas.
                 size_t j = i;
-                while (j < sec.orden.size() && sec.orden[j].entrada >= 0 && j - i < (size_t)cols) ++j;
+                while (j < sec.orden.size() && sec.orden[j].entrada >= 0 && !esDestacada(sec.orden[j]) && !esDuo(sec, j) && j - i < (size_t)cols) ++j;
                 // Una tarjeta sola en su fila ocupa todo el ancho.
                 const float twFila = j - i == 1 ? ancho : tw;
                 float alto = 0;
@@ -449,23 +773,18 @@ void PaginaOqb::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
                     // Con icono (apps sugeridas), el texto empieza despues del icono.
                     float tx0 = cx + 20, twTexto = twFila - 40.0f;
                     if (auto* ci = dynamic_cast<ConIcono*>(e.item)) {
-                        if (ci->iconoImagen < 0) {
-                            ci->iconoImagen = 0;
-                            if (!ci->iconoBytes.empty()) ci->iconoImagen = nvgCreateImageMem(vg, 0, ci->iconoBytes.data(), ci->iconoBytes.size());
-                            else if (!ci->iconoRuta.empty()) ci->iconoImagen = nvgCreateImage(vg, ci->iconoRuta.c_str(), 0);
-                            if (ci->iconoImagen < 0) ci->iconoImagen = 0;
-                        }
-                        const float lado = 52.0f;
+                        crearIcono(ci);
+                        const float lado = ladoIcono;
                         if (ci->iconoImagen > 0) {
                             nvgBeginPath(vg);
-                            nvgRoundedRect(vg, cx + 16, cy + 16, lado, lado, 12.0f);
-                            nvgFillPaint(vg, nvgImagePattern(vg, cx + 16, cy + 16, lado, lado, 0, ci->iconoImagen, this->getAlpha()));
+                            nvgRoundedRect(vg, cx + margenIcono, cy + margenIcono, lado, lado, 12.0f);
+                            nvgFillPaint(vg, nvgImagePattern(vg, cx + margenIcono, cy + margenIcono, lado, lado, 0, ci->iconoImagen, this->getAlpha()));
                             nvgFill(vg);
                         }
-                        tx0 = cx + 16 + lado + 14;
+                        tx0 = cx + margenIcono + lado + (compacta == 2 ? 11.0f : 14.0f);
                         twTexto = twFila - (tx0 - cx) - 20;
                     }
-                    float ty = cy + 18.0f;
+                    float ty = cy + (compacta == 2 ? 8.0f : compacta ? 11.0f : 18.0f);
                     nvgFontSize(vg, 19.0f);
                     const auto* pli = dynamic_cast<PackListItem*>(e.item);
                     nvgFillColor(vg, pli && pli->esPeligro() ? this->a(oqb::rojoTexto()) : texto);
@@ -511,10 +830,10 @@ void PaginaOqb::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
                         parrafo(vg, tx0, ty + 2.0f, e.desc, twTexto, 20.0f, 3);
                     }
                 }
-                py += alto + gap;
+                py += alto + gapV;
                 i = j;
             }
-            py += 10.0f;
+            py += compacta ? 2.0f : 10.0f;
         }
     }
     else if (this->op.forma == Forma::Tarjetas) {

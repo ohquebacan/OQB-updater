@@ -9,6 +9,7 @@
 #include <string>
 
 #include "confirm_page.hpp"
+#include "explica_pack.hpp"
 #include "current_cfw.hpp"
 #include "dialogue_page.hpp"
 #include "deep_clean.hpp"
@@ -19,6 +20,7 @@
 #include "bt_firmware.hpp"
 #include "pagina_oqb.hpp"
 #include "instalacion_limpia.hpp"
+#include "firmware_page.hpp"
 #include "list_download_tab.hpp"
 #include "progress_event.hpp"
 #include "pack_list_item.hpp"
@@ -208,22 +210,26 @@ bool AmsTab::instalarPorClave(const std::string& clave)
 
 void AmsTab::CreateStagedFrames(const std::string& text, const std::string& url, bool erista, bool ams, bool hekate, const std::string& text_hekate, const std::string& hekate_url, const std::string& packKey, const std::string& packDate, const std::string& packName)
 {
-    brls::StagedAppletFrame* stagedFrame = new brls::StagedAppletFrame();
+    brls::StagedAppletFrame* stagedFrame = new MarcoEtapas();
     stagedFrame->setTitle(this->type == contentType::ams_cfw ? "menus/ams_update/getting_ams"_i18n : "menus/ams_update/custom_download"_i18n);
     /* En un pack, la primera pantalla explica que hace la instalacion normal,
        como la limpia: que se cambia, que se queda y cuando conviene la otra. */
     if (this->type == contentType::ams_cfw && !packKey.empty()) {
-        std::string nombre = packKey.substr(0, packKey.rfind(".zip"));
-        std::replace(nombre.begin(), nombre.end(), '-', ' ');
-        ConfirmPage* explica = new ConfirmPage(stagedFrame, fmt::format("menus/limpia/explica_normal"_i18n, nombre));
-        explica->explicacion();
-        stagedFrame->addStage(explica);
+        stagedFrame->setTitle("menus/limpia/x_titulo_normal"_i18n);
+        std::string nombre = packName;
+        if (nombre.empty()) {
+            nombre = packKey.substr(0, packKey.rfind(".zip"));
+            std::replace(nombre.begin(), nombre.end(), '-', ' ');
+        }
+        const nlohmann::ordered_json links = this->nxlinks;
+        stagedFrame->addStage(new ExplicaPack(stagedFrame, ExplicaPack::Tipo::Normal, nombre, packKey,
+                                              [links, erista, nombre, url] { instalacionLimpia::abrirCon(links, erista, nombre, url); }));
     }
     else
         stagedFrame->addStage(new ConfirmPage(stagedFrame, text));
     /* El tema o menu alternativo se conserva siempre al actualizar el pack: sin
        cambiar de firmware sigue funcionando, y borrarlo obligaba a ponerlo de nuevo
-       cada vez. Se quita al bajar un firmware (ListDownloadTab, contentType::fw). */
+       cada vez. Se quita al bajar un firmware (firmware_page). */
     stagedFrame->addStage(
         new WorkerPage(stagedFrame, "menus/common/downloading"_i18n, [&, url]() {
             deep_clean::logPaso("=== inicio instalacion pack");
@@ -323,15 +329,10 @@ void AmsTab_Regular::CreateLists()
        que es donde se piensa en el sistema de la consola. */
     if (this->conFirmwares) {
         this->addView(new HeaderOqb("menus/inicio/firmwares_titulo"_i18n));
-        brls::ListItem* firmwares = new brls::ListItem("menus/main/download_firmware"_i18n, "", "menus/inicio/firmwares_sub"_i18n);
+        brls::ListItem* itemFw = new brls::ListItem("menus/main/download_firmware"_i18n, "", "menus/inicio/firmwares_sub"_i18n);
         const nlohmann::ordered_json links = this->nxlinks;
-        firmwares->getClickEvent()->subscribe([links](brls::View* view) {
-            brls::AppletFrame* frame = new brls::AppletFrame(true, true);
-            frame->setTitle("menus/main/download_firmware"_i18n);
-            frame->setContentView(new ListDownloadTab(contentType::fw, links));
-            brls::Application::pushView(frame);
-        });
-        this->addView(firmwares);
+        itemFw->getClickEvent()->subscribe([links](brls::View* view) { firmwares::abrir(links); });
+        this->addView(itemFw);
     }
 }
 

@@ -124,19 +124,10 @@ namespace JC {
         std::deque<std::pair<std::string, std::vector<int>>> res;
         bool properData;
         std::fstream profilesFile;
-        nlohmann::ordered_json profilesJson;
-        download::getRequest(JC_COLOR_URL, profilesJson);
-        if (profilesJson.empty()) {
-            profilesJson = {{{"L_BTN", "0A1E0A"},
-                             {"L_JC", "82FF96"},
-                             {"R_BTN", "0A1E28"},
-                             {"R_JC", "96F5F5"},
-                             {"name", "Animal Crossing: New Horizons"}}};
-        }
+        const nlohmann::ordered_json profilesJson = fs::parseJsonFile(JC_COLOR_CATALOGO);
         for (const auto& profiles : {fs::parseJsonFile(path), profilesJson}) {
             for (const auto& x : profiles.items()) {
                 std::string name = x.value()["name"];
-                brls::Logger::warning(name);
                 std::vector<std::string> values = {
                     std::string(x.value()["L_JC"]),
                     std::string(x.value()["L_BTN"]),
@@ -363,13 +354,7 @@ namespace PC {
         std::deque<std::pair<std::string, std::vector<int>>> res;
         bool properData;
         std::fstream profilesFile;
-        nlohmann::ordered_json profilesJson;
-        download::getRequest(PC_COLOR_URL, profilesJson);
-        if (profilesJson.empty()) {
-            profilesJson = {{{"BTN", "e6e6e6"},
-                             {"BODY", "2d2d2d"},
-                             {"name", "Default black"}}};
-        }
+        const nlohmann::ordered_json profilesJson = fs::parseJsonFile(PC_COLOR_CATALOGO);
         for (const auto& profiles : {fs::parseJsonFile(path), profilesJson}) {
             for (const auto& x : profiles.items()) {
                 std::string name = x.value()["name"];

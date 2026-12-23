@@ -11,11 +11,31 @@
 #include "iconos_oqb.hpp"
 #include "oqb_theme.hpp"
 #include "protection_page.hpp"
+#include "vista_oqb.hpp"
 
 namespace i18n = brls::i18n;
 using namespace i18n::literals;
 
 namespace {
+
+    class PaginaDescargo : public vista::Vista
+    {
+    protected:
+        void pintar(const vista::Pincel& p) override
+        {
+            p.izq(130.0f, 134.0f, "menus/about/title"_i18n, 30.0f, p.texto);
+            p.izq(130.0f, 172.0f, "OH! QUÉ BACÁN", 19.0f, p.tenue);
+            const std::pair<std::string, std::string> filas[] = {{"menus/about/licencia"_i18n, "menus/about/copyright"_i18n}, {"menus/about/apps"_i18n, "menus/about/apps_sub"_i18n}, {"menus/about/tutoriales"_i18n, "menus/about/tutoriales_sub"_i18n}};
+            float y = 212.0f;
+            for (const auto& [a, b] : filas) {
+                p.raya(130.0f, y, 1020.0f);
+                p.izq(130.0f, y + 31.0f, a, 21.0f, p.texto);
+                p.izq(130.0f, y + 60.0f, b, 17.0f, p.tenue);
+                y += 88.0f;
+            }
+            p.raya(130.0f, y, 1020.0f);
+        }
+    };
 
     std::string cortar(NVGcontext* vg, const std::string& texto, float ancho)
     {
@@ -85,8 +105,7 @@ EstadoView::EstadoView(const std::string& donationUrl, const std::vector<protect
     this->objetivos = {Protecciones, Diagnostico, Cliente};
     if (!this->donacion.empty()) {
         this->objetivos.push_back(Apoyo);
-        this->qr = new QrCodeView(this->donacion);
-        this->qr->setParent(this);
+        this->qr = std::make_unique<vista::Qr>(this->donacion);
     }
     this->objetivos.push_back(Descargo);
 
@@ -102,7 +121,6 @@ EstadoView::EstadoView(const std::string& donationUrl, const std::vector<protect
 
 EstadoView::~EstadoView()
 {
-    delete this->qr;
 }
 
 bool EstadoView::mover(int dx, int dy)
@@ -141,32 +159,20 @@ void EstadoView::abrir()
 {
     switch (this->objetivos[this->elegido]) {
         case Protecciones:
-            brls::PopupFrame::open("menus/tools/protection"_i18n, new ProtectionPage(), "menus/tools/protection_desc"_i18n, "");
+            protecciones::abrir();
             break;
         case Cliente:
-            brls::PopupFrame::open("menus/cliente/titulo"_i18n, new ClientePage([this](const cliente::Estado& e) { this->cliente = e; }), "", "");
+            clienteOqb::abrir([this](const cliente::Estado& e) { this->cliente = e; });
             break;
         case Apoyo:
-            brls::Application::pushView(new DonarPage(this->donacion));
+            donar::abrir(this->donacion);
             break;
         case Diagnostico:
-            brls::PopupFrame::open("menus/tools/diagnostics"_i18n, new DiagnosticsPage(), "menus/tools/diagnostics_desc"_i18n, "");
+            errores::abrir();
             break;
-        case Descargo: {
-            brls::List* l = new brls::List();
-            brls::Label* t = new brls::Label(brls::LabelStyle::REGULAR,
-                                             "menus/about/title"_i18n + "\nOH! QUÉ BACÁN\n\n" + "menus/about/copyright"_i18n + "\n" + "menus/about/disclaimers"_i18n,
-                                             true);
-            t->setFontSize(brls::Application::getStyle()->Label.descriptionFontSize + 2);
-            l->addView(t);
-            brls::ListItem* volver = new brls::ListItem("menus/common/back"_i18n);
-            volver->getClickEvent()->subscribe([](brls::View* v) { brls::Application::popView(); });
-            l->addView(volver);
-            brls::AppletFrame* frame = new brls::AppletFrame(true, true);
-            frame->setContentView(l);
-            brls::PopupFrame::open("menus/about/disclaimers_title"_i18n, frame, "", "");
+        case Descargo:
+            vista::abrir("menus/about/disclaimers_title"_i18n, new PaginaDescargo());
             break;
-        }
     }
 }
 
@@ -325,7 +331,7 @@ void EstadoView::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned hei
 
     // Cliente OQB y apoyo, lado a lado.
     {
-        const bool conApoyo = this->qr != nullptr;
+        const bool conApoyo = (bool)this->qr;
         const float gap = 14.0f, bh = 140.0f, bw = conApoyo ? (ancho - gap) / 2 : ancho;
         nvgBeginPath(vg);
         nvgRoundedRect(vg, px, py, bw, bh, 16.0f);
@@ -354,16 +360,12 @@ void EstadoView::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned hei
             nvgFillColor(vg, tarjeta);
             nvgFill(vg);
             marco(Apoyo, ax, py, bw, bh, 16.0f);
-            nvgBeginPath(vg);
-            nvgRoundedRect(vg, ax + 14, py + 14, 112, 112, 10.0f);
             {
-                // El fondo blanco del QR se apaga igual que el QR (alfa al cuadrado, ver QrCodeView).
-                const float al = this->getAlpha();
-                nvgFillColor(vg, nvgRGBA(255, 255, 255, static_cast<unsigned char>(std::min(1.0f, al * al) * 255.0f)));
+                vista::Pincel p{};
+                p.vg = vg;
+                p.alfa = this->getAlpha();
+                this->qr->dibujar(p, ax + 14, py + 14, 112.0f);
             }
-            nvgFill(vg);
-            this->qr->setBoundaries(ax + 18, py + 18, 104, 104);
-            this->qr->frame(ctx);
             nvgFontSize(vg, 21.0f);
             nvgFillColor(vg, texto);
             nvgBeginPath(vg);

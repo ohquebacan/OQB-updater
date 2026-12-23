@@ -18,11 +18,9 @@
     "delete_orphaned": "独立したチートコードを削除",
     "deleting": "削除中です…",
     "cheatslips_title": "Cheat Slipsのチート",
-    "gbatemp_title": "GBAtemp.netのチート",
     "get_cheatslips": "Cheat Slipsのチートシートをダウンロードする",
     "cheats_label": "◆ GBAtemp.netのデータベースから個々のチートコードをダウンロードまたは、Cheat Slipsからチートシートをダウンロードします。",
     "cheatslips_dl": "Cheat Slipsから選択したチートシートをダウンロードします。\nこれらのチートコードは、既存のチートファイルの最後に追加されます。",
-    "delete_file": "既存のチートファイルを削除する",
     "cheatslips_error": "選択したチートコード/無効なトークンをフェッチできませんでした。",
     "quota": "今日はクォータを超えました\n'https://www.cheatslips.com/subscriptions'にアクセスして、増やす方法を確認してください。",
     "sheet_content": "チートシートの内容",
@@ -36,9 +34,6 @@
     "exclude_titles_desc": "このメニューでチートのアップデートをオフにする事ができます",
     "exclude_titles_save": "選択を保存して戻る",
     "dl_all": "GBAtemp.netチートアーカイブ全体をダウンロードして抽出",
-    "bid_tid_info": "これらのチートは、既存のチートファイルの最後に追加されます。",
-    "dl_cheatcodes": "チートコードをダウンロード",
-    "dl_successful": "次のチートコードを正常にダウンロードしました:\n{}",
     "applet_mode_not_supported": "メモリの制約により、アプレットモードでは、現在プレイしているゲームのチートコードのみをフェッチできます。所有しているゲームのチートコードをダウンロードするには、タイトルリダイレクトを通じてAIO-Switch-Updaterを起動してください。",
     "cheatfile_label": "これがファイルにリストされているチートコードです {}",
     "not_found": "このゲームに適切なチートコードが見つかりませんでした",
@@ -64,8 +59,6 @@
     "updating": "アプリを更新中です",
     "no": "いいえ",
     "yes": "はい",
-    "go_back": "戻る",
-    "confirm": "確認",
     "cancel": "キャンセル",
     "off": "無効",
     "selected": "選択済み",
@@ -87,16 +80,13 @@
     "description": "Joy-Con内のカラープロファイルを変更できます。Joy-Conが本体に装着されている事を確認してください。\nカラープロファイルは`{}`に保存されます。'{}'に移動して、独自のカスタムプロファイルを生成します。",
     "backup": "現在のカラープロファイルをバックアップ",
     "label": "Joy-Conの色を変更",
-    "backing_up": "現在のカラープロファイルをバックアップします。 Joy-Conが装着されている事を確認してください。プロセスがハングをする場合は、Joy-Conの取り付け、取り外しを行なってください。",
     "changing": "色を変更。 Joy-Conが取り付けられているか確認をしてください。プロセスがハングする場合は、Joy-Conを取り付けと取り外しを行なってください。",
     "all_done": "完了しました! 変更を有効にするには、Joy-Conを取り付けと取り外しをする必要があるかもしれません。"
   },
   "pro_con": {
     "title": "Switch Proコントローラーの色を変更",
     "desc": "Switch Proコントローラー内のカラープロファイルを変更できます。コントローラーがプレイヤー1に設定されている事を確認してください。",
-    "warning": "グリップカラーの変更は現在サポートされていません。必要に応じて、代替方法となるJoy-Con Toolkitを使用してください。",
     "label": "Switch Proコントローラーの色を変更する",
-    "backing_up": "カラープロファイルのバックアップ",
     "all_done": "完了! 変更を有効にするには、コントローラーのオンとオフを行なう必要があるかもしれません。",
     "changing": "色を変更。 Switch Proコントローラーがプレイヤー1に設定されている事を確認してください。"
   },
@@ -155,9 +145,7 @@
     "batch_copy_config_not_found": "このツールを使用する事で、bootloader/trinketに必要なファイルを他の場所にコピーできます。 'https://git.io/aiosu_copyfiles'でcopy_files.txtを取得し、configフォルダーに追加します。これは、更新後にも実行されます。",
     "language": "アプリの言語を変更",
     "outdated_titles": "消えたアップデート",
-    "latest_version_not_found": "更新情報を見つけられませんでした",
-    "outdated_titles_desc": "以下のタイトルでアップデートが可能です:",
-    "scanning": "Checking {} of {}... (B to cancel)"
+    "latest_version_not_found": "更新情報を見つけられませんでした"
   },
   "utils": {
     "fw_warning": "FWアーカイブの容量が大きいため、アプレットモードでのファームウェアのダウンロードはサポートされていません。フルRAMアクセスでアプリを起動してください。",
@@ -206,13 +194,7 @@
   },
   "forwarders": {
     "create_title": "Create HOME menu shortcut",
-    "create_desc": "Pick a homebrew app already on your SD card to add it to the HOME menu.",
-    "already_created": "Shortcut created",
-    "confirm_create": "Create a HOME menu shortcut for {}?",
-    "manage_title": "Manage shortcuts",
-    "manage_desc": "Shortcuts created by this app. Select one to delete it.",
     "confirm_delete": "Delete the shortcut for {}?",
-    "delete_error": "The shortcut could not be deleted: {}",
-    "removed": "Deleted"
+    "delete_error": "The shortcut could not be deleted: {}"
   }
 }

@@ -9,7 +9,7 @@
 
 #include <json.hpp>
 
-#include "oqb_theme.hpp"
+#include "vista_oqb.hpp"
 
 namespace i18n = brls::i18n;
 using namespace i18n::literals;
@@ -148,160 +148,163 @@ namespace {
         return b >= 1024 * 1024 ? fmt::format("{:.1f} MB", b / (1024.0 * 1024.0)) : fmt::format("{} KB", (b + 1023) / 1024);
     }
 
-    /* La barra grande de arriba: sistema (gris), agregados (verde) y libre, con
-       su leyenda. Lo del sistema depende del firmware y de Atmosphère; lo que
-       importa para agregar sysmodules es lo libre. */
-    class BarraMemoria : public brls::View
+    // Coma decimal, como el resto de la app en español.
+    std::string mbTexto(uint64_t b)
     {
-    public:
-        BarraMemoria(uint64_t total, uint64_t sistema, uint64_t agregados) : total(total), sistema(sistema), agregados(agregados)
-        {
-            this->setHeight(300);
-        }
-        void layout(NVGcontext*, brls::Style*, brls::FontStash*) override {}
-        /* Enfocable y sin marco: la pantalla abre aquí arriba, y con arriba se
-           vuelve; si no, la lista bajaba al primer módulo y esto quedaba cortado. */
-        brls::View* getDefaultFocus() override { return this; }
-        // Sin el marco de foco, pero avisando a la lista para que se desplace hasta aquí.
-        void onFocusGained() override
-        {
-            this->focused = true;
-            if (this->hasParent()) this->getParent()->onChildFocusGained(this);
-        }
-        void onFocusLost() override { this->focused = false; }
-        void draw(NVGcontext* vg, int x, int y, unsigned width, unsigned height, brls::Style* style, brls::FrameContext* ctx) override
-        {
-            const uint64_t libre = total > sistema + agregados ? total - sistema - agregados : 0;
-            const double mbLibre = libre / (1024.0 * 1024.0);
-            const NVGcolor cLibre = this->a(mbLibre < 8 ? oqb::rojoTexto() : mbLibre < 16 ? oqb::doradoTexto() : oqb::verdeTexto());
-            const float px = x + 10.0f, w = width - 20.0f;
-            float py = y + 10.0f;
-            nvgFontFaceId(vg, ctx->fontStash->regular);
-
-            nvgFontSize(vg, 26.0f);
-            nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
-            nvgFillColor(vg, cLibre);
-            nvgBeginPath(vg);
-            nvgText(vg, px, py, fmt::format("menus/memoria/libres"_i18n, mb(libre)).c_str(), nullptr);
-            py += 44.0f;
-
-            // La barra.
-            const float bh = 22.0f, t = (float)total;
-            const float ws = w * (sistema / t), wa = w * (agregados / t);
-            nvgBeginPath(vg);
-            nvgRoundedRect(vg, px, py, w, bh, 8.0f);
-            nvgFillColor(vg, this->a(oqb::velo(30)));
-            nvgFill(vg);
-            nvgSave(vg);
-            nvgIntersectScissor(vg, px, py, ws + wa, bh);
-            nvgBeginPath(vg);
-            nvgRoundedRect(vg, px, py, w, bh, 8.0f);
-            nvgFillColor(vg, this->a(oqb::acentoFuerte()));
-            nvgFill(vg);
-            nvgRestore(vg);
-            nvgSave(vg);
-            nvgIntersectScissor(vg, px, py, ws, bh);
-            nvgBeginPath(vg);
-            nvgRoundedRect(vg, px, py, w, bh, 8.0f);
-            nvgFillColor(vg, this->a(oqb::grisTexto()));
-            nvgFill(vg);
-            nvgRestore(vg);
-            py += bh + 18.0f;
-
-            // La leyenda: un punto de color, el nombre y el tamaño.
-            const struct { NVGcolor c; std::string texto; } filas[] = {
-                {oqb::grisTexto(), fmt::format("menus/memoria/ley_sistema"_i18n, mb(sistema))},
-                {oqb::acentoFuerte(), fmt::format("menus/memoria/ley_agregados"_i18n, mb(agregados))},
-                {oqb::velo(60), fmt::format("menus/memoria/ley_libre"_i18n, mb(libre), mb(total))},
-            };
-            nvgFontSize(vg, 18.0f);
-            for (const auto& f : filas) {
-                nvgBeginPath(vg);
-                nvgCircle(vg, px + 8.0f, py + 10.0f, 7.0f);
-                nvgFillColor(vg, this->a(f.c));
-                nvgFill(vg);
-                nvgFillColor(vg, this->a(ctx->theme->textColor));
-                nvgBeginPath(vg);
-                nvgText(vg, px + 26.0f, py, f.texto.c_str(), nullptr);
-                py += 28.0f;
-            }
-            py += 6.0f;
-            nvgFontSize(vg, 16.0f);
-            nvgFillColor(vg, this->a(ctx->theme->descriptionColor));
-            nvgTextLineHeight(vg, 1.3f);
-            nvgBeginPath(vg);
-            nvgTextBox(vg, px, py, w, "menus/memoria/explica"_i18n.c_str(), nullptr);
-        }
-
-    private:
-        uint64_t total, sistema, agregados;
-    };
-}
-
-MemoriaPage::MemoriaPage() : brls::AppletFrame(true, true)
-{
-    brls::List* lista = new brls::List();
-    const memoria::Estado e = memoria::leer();
-
-    if (e.ok && e.total) {
-        uint64_t sistema = 0, agregados = 0;
-        memoria::repartir(e, sistema, agregados);
-        lista->addView(new BarraMemoria(e.total, sistema, agregados));
+        std::string s = mb(b);
+        if (i18n::getStr("menus/memoria/coma") == ",") std::replace(s.begin(), s.end(), '.', ',');
+        return s;
     }
-    else
-        lista->addView(new brls::Label(brls::LabelStyle::DESCRIPTION, "menus/memoria/no_se_pudo"_i18n, true));
 
-    // Los agregados, uno por uno (los que se pueden apagar).
-    lista->addView(new brls::Header("menus/memoria/agregados"_i18n));
-    int nAgregados = 0;
-    for (const auto& p : e.procesos) {
-        if (!p.agregado) continue;
-        // Qué hace y de dónde viene; si no lo conocemos, se dice.
+    struct Fila {
+        std::string nombre, sub, valor;
+    };
+
+    Fila filaDe(const memoria::Proceso& p)
+    {
+        // Que hace y de donde viene; si no lo conocemos, se dice.
         const Conocido* c = conocido(p.programa);
-        // Sin toolbox.json el nombre es el número del título: si lo conocemos, el suyo.
-        std::string nombre = c && p.nombre == fmt::format("{:016X}", p.programa) ? std::string(c->nombre) : p.nombre;
-        std::string sub;
-        /* Horizon-OC usa el mismo número que sys-clk (es un derivado): se distingue
+        Fila f;
+        // Sin toolbox.json el nombre es el numero del titulo: si lo conocemos, el suyo.
+        f.nombre = c && p.nombre == fmt::format("{:016X}", p.programa) ? std::string(c->nombre) : p.nombre;
+        f.valor = p.usado ? mbTexto(p.usado) : "—";
+        /* Horizon-OC usa el mismo numero que sys-clk (es un derivado): se distingue
            por su loader hoc.kip o su carpeta de ajustes. */
         std::error_code ec;
-        const bool horizon = p.programa == 0x00FF0000636C6BFF &&
-                             (std::filesystem::exists("/atmosphere/kips/hoc.kip", ec) || std::filesystem::exists("/config/horizon-oc", ec));
-        if (horizon) {
-            nombre = "Horizon-OC";
-            sub = "menus/memoria/m_horizonoc"_i18n + "  ·  " + "menus/memoria/origen_oc"_i18n;
+        if (p.programa == 0x00FF0000636C6BFF && (std::filesystem::exists("/atmosphere/kips/hoc.kip", ec) || std::filesystem::exists("/config/horizon-oc", ec))) {
+            f.nombre = "Horizon-OC";
+            f.sub = "menus/memoria/m_horizonoc"_i18n + "  ·  " + "menus/memoria/origen_oc"_i18n;
         }
         else if (c) {
             const char* origen = c->origen == 0 ? "menus/memoria/origen_pack" : c->origen == 1 ? "menus/memoria/origen_tienda" : "menus/memoria/origen_conocido";
-            sub = i18n::getStr(std::string("menus/memoria/m_") + c->clave) + "  ·  " + i18n::getStr(origen);
+            f.sub = i18n::getStr(std::string("menus/memoria/m_") + c->clave) + "  ·  " + i18n::getStr(origen);
         }
         else
-            sub = "menus/memoria/origen_desconocido"_i18n;
-        brls::ListItem* item = new brls::ListItem(nombre, "", sub);
-        item->setValue(p.usado ? mb(p.usado) : "—");
-        lista->addView(item);
-        ++nAgregados;
+            f.sub = "menus/memoria/origen_desconocido"_i18n;
+        return f;
     }
-    if (!nAgregados) lista->addView(new brls::Label(brls::LabelStyle::DESCRIPTION, "menus/memoria/sin_agregados"_i18n, true));
 
-    // Los del sistema, en una línea que abre la lista completa.
-    std::vector<memoria::Proceso> delSistema;
-    for (const auto& p : e.procesos)
-        if (!p.agregado) delSistema.push_back(p);
-    lista->addView(new brls::Header("menus/memoria/sistema"_i18n));
-    brls::ListItem* ver = new brls::ListItem(fmt::format("menus/memoria/ver_sistema"_i18n, delSistema.size()), "", "menus/memoria/ver_sistema_sub"_i18n);
-    ver->getClickEvent()->subscribe([delSistema](brls::View*) {
-        brls::List* l = new brls::List();
-        for (const auto& p : delSistema) {
-            brls::ListItem* item = new brls::ListItem(p.nombre, "", fmt::format("{:016X}", p.programa));
-            item->setValue(p.usado ? mb(p.usado) : "—");
-            l->addView(item);
+    // Una lista que solo se mira: no hay nada que abrir.
+    class Renglones : public vista::VistaLista
+    {
+    public:
+        Renglones(std::vector<Fila> filas) : filas(std::move(filas))
+        {
+            this->conFoco = false;
+            this->tocarAbre = false;
         }
-        brls::AppletFrame* frame = new brls::AppletFrame(true, true);
-        frame->setContentView(l);
-        brls::PopupFrame::open("menus/memoria/sistema"_i18n, frame, "", "");
-    });
-    lista->addView(ver);
 
-    this->setTitle("menus/memoria/titulo"_i18n);
-    this->setContentView(lista);
-}
+    protected:
+        int total() const override { return (int)this->filas.size(); }
+        void fila(const vista::Pincel& p, int i, float y, bool) override
+        {
+            const Fila& f = this->filas[i];
+            const float w = p.der(1150.0f, y + 35.0f, f.valor, 19.0f, p.acento, 160.0f) + 20.0f;
+            p.izq(130.0f, y + 23.0f, f.nombre, 20.0f, p.texto, 1020.0f - w);
+            p.izq(130.0f, y + 48.0f, f.sub, 15.0f, p.tenue, 1020.0f - w);
+        }
+        void pintar(const vista::Pincel& p) override
+        {
+            p.raya(130.0f, 100.0f, 1020.0f);
+            this->lista(p, {130.0f, 100.0f, 1020.0f, 68.0f, 8});
+        }
+        const std::vector<Fila> filas;
+    };
+
+    // La barra, el limite que pone Atmosphere en cada firmware y los agregados.
+    class Pagina : public Renglones
+    {
+    public:
+        Pagina(const memoria::Estado& e, std::vector<Fila> agregados, std::vector<Fila> sistema) : Renglones(std::move(agregados)), e(e)
+        {
+            memoria::repartir(this->e, this->sis, this->agr);
+            this->accion("menus/memoria/ver_corto"_i18n, brls::Key::X, [sistema] { vista::abrir("menus/memoria/sistema"_i18n, new Renglones(sistema)); });
+            SetSysFirmwareVersion fw{};
+            if (R_SUCCEEDED(setsysGetFirmwareVersion(&fw))) {
+                this->mayor = fw.major;
+                this->firmware = fw.display_version;
+            }
+            u64 v = 0;
+            if (R_SUCCEEDED(splGetConfig((SplConfigItem)65000, &v))) {
+                const unsigned a = (v >> 56) & 0xFF, b = (v >> 48) & 0xFF, c = (v >> 40) & 0xFF;
+                this->atmosphere = fmt::format("{}.{}.{}", a, b, c);
+                // La 1.12.0 aun no daba los 40 MB en 23.x.
+                this->pocos23 = this->mayor >= 23 && (a < 1 || (a == 1 && (b < 12 || (b == 12 && c == 0))));
+            }
+        }
+
+    protected:
+        void pintar(const vista::Pincel& p) override
+        {
+            if (!this->e.ok || !this->e.total) {
+                p.parrafo(130.0f, 112.0f, "menus/memoria/no_se_pudo"_i18n, 20.0f, p.claro, 1020.0f, 30.0f);
+                return;
+            }
+            const uint64_t ocupado = this->sis + this->agr, libre = this->e.total > ocupado ? this->e.total - ocupado : 0;
+            const NVGcolor c = libre < 2 * 1024 * 1024 ? p.rojo : libre < 8 * 1024 * 1024 ? p.dorado : p.verde;
+            p.izq(130.0f, 120.0f, fmt::format("menus/memoria/n_libres"_i18n, mbTexto(libre)), 30.0f, c, 560.0f);
+            p.der(1150.0f, 122.0f, fmt::format("menus/memoria/fw_ams"_i18n, this->firmware, this->atmosphere), 18.0f, p.tenue, 440.0f);
+
+            // Las tres partes, con un corte entre cada una.
+            const float ws = 1020.0f * this->sis / this->e.total, wa = std::max(6.0f, 1020.0f * this->agr / this->e.total);
+            const struct { float x, w; NVGcolor c; } partes[] = {{0.0f, ws - 2.0f, p.tenue}, {ws + 2.0f, wa, p.fuerte}, {ws + wa + 6.0f, 1020.0f - ws - wa - 6.0f, c}};
+            for (const auto& q : partes) {
+                if (q.w < 1.0f) continue;
+                nvgSave(p.vg);
+                nvgIntersectScissor(p.vg, 130.0f + q.x, 146.0f, q.w, 46.0f);
+                p.rect(130.0f, 146.0f, 1020.0f, 46.0f, 12.0f, q.c);
+                nvgRestore(p.vg);
+            }
+            float x = 130.0f;
+            const std::pair<std::string, NVGcolor> leyenda[] = {{fmt::format("menus/memoria/b_sistema"_i18n, mbTexto(this->sis)), p.tenue},
+                                                                {fmt::format("menus/memoria/b_agregados"_i18n, mbTexto(this->agr)), p.fuerte},
+                                                                {fmt::format("menus/memoria/b_libre"_i18n, mbTexto(libre)), c}};
+            for (const auto& [t, color] : leyenda) {
+                p.punto(x + 6.0f, 217.0f, 6.0f, color);
+                p.izq(x + 22.0f, 217.0f, t, 17.0f, p.claro, 320.0f);
+                x += p.mide(t, 17.0f) + 60.0f;
+            }
+            p.raya(130.0f, 246.0f, 1020.0f);
+
+            const int mio = this->mayor == 0 ? -1 : this->mayor < 20 ? 0 : this->mayor == 20 ? 1 : this->mayor < 23 ? 2 : 3;
+            static const char* const RAZON[4] = {"menus/memoria/r_19", "menus/memoria/r_20", "menus/memoria/r_21", "menus/memoria/r_23"};
+            p.izq(130.0f, 274.0f, "menus/memoria/limite"_i18n, 20.0f, p.texto);
+            if (mio >= 0) p.izq(130.0f, 302.0f, i18n::getStr(this->pocos23 ? "menus/memoria/r_23v" : RAZON[mio]), 17.0f, this->pocos23 ? p.dorado : p.tenue);
+            const std::pair<std::string, const char*> limites[4] = {{"menus/memoria/v_19"_i18n, "40 MB"}, {"20.x", "14 MB"}, {"menus/memoria/v_21"_i18n, "7 MB"}, {"23.x", this->pocos23 ? "16 MB" : "40 MB"}};
+            for (int i = 0; i < 4; ++i) {
+                const float cx = 130.0f + i * 260.0f;
+                const bool con = i == mio;
+                p.caja(cx, 322.0f, 240.0f, 60.0f, con);
+                p.izq(cx + 18.0f, con ? 343.0f : 352.0f, limites[i].first, 17.0f, con ? p.texto : p.tenue, 120.0f);
+                if (con) p.izq(cx + 18.0f, 365.0f, "menus/memoria/tuyo"_i18n, 14.0f, p.acento, 120.0f);
+                p.der(cx + 222.0f, 352.0f, limites[i].second, 21.0f, con ? p.acento : p.claro, 90.0f);
+            }
+
+            p.izq(130.0f, 418.0f, "menus/memoria/lista"_i18n, 18.0f, p.acento);
+            p.der(1150.0f, 418.0f, "menus/memoria/apagar"_i18n, 16.0f, p.tenue);
+            p.raya(130.0f, 438.0f, 1020.0f);
+            if (this->total()) this->lista(p, {130.0f, 438.0f, 1020.0f, 68.0f, 3});
+            else p.parrafo(130.0f, 452.0f, "menus/memoria/sin_agregados"_i18n, 18.0f, p.claro, 1020.0f, 27.0f);
+        }
+
+    private:
+        const memoria::Estado e;
+        uint64_t sis = 0, agr = 0;
+        unsigned mayor = 0;
+        std::string firmware = "—", atmosphere = "—";
+        bool pocos23 = false;
+    };
+}  // namespace
+
+namespace memoria {
+    void abrir()
+    {
+        const Estado e = leer();
+        std::vector<Fila> agregados, sistema;
+        for (const auto& p : e.procesos) {
+            if (p.agregado) agregados.push_back(filaDe(p));
+            else sistema.push_back({p.nombre, fmt::format("{:016X}", p.programa), p.usado ? mbTexto(p.usado) : "—"});
+        }
+        vista::abrir("menus/memoria/titulo"_i18n, new Pagina(e, std::move(agregados), std::move(sistema)));
+    }
+}  // namespace memoria

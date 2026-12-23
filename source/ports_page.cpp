@@ -1,4 +1,4 @@
-#include "dialogo_centrado.hpp"
+#include "ventana_aviso.hpp"
 #include "ports_page.hpp"
 
 #include <algorithm>
@@ -25,15 +25,18 @@
 #include "download.hpp"
 #include "list_download_tab.hpp"
 #include "nsp_installer.hpp"
+#include "openpak_tab.hpp"
 #include "oqb_theme.hpp"
 #include "progress_event.hpp"
 #include "utils.hpp"
+#include "vista_oqb.hpp"
 #include "worker_page.hpp"
 #include "zip_vivo.hpp"
 #include "current_cfw.hpp"
 #include "pack_version.hpp"
 #include "soporte.hpp"
 #include <dirent.h>
+#include <nanovg/stb_image.h>
 
 // Táctil: un toque que equivale a apretar ese botón.
 static void pulsar(int boton)
@@ -298,6 +301,46 @@ namespace {
         return img > 0 ? img : 0;
     }
 
+    /* La portada difuminada, para el fondo de la ficha: se reduce a una grilla
+       chica, se suaviza y al estirarla quedan solo las manchas de color. */
+    int crearFondo(NVGcontext* vg, const nlohmann::ordered_json& nxlinks, const ports::Port& p)
+    {
+        int w = 0, h = 0, n = 0;
+        unsigned char* img = nullptr;
+        for (const auto& parte : p.partes) {
+            const std::string ruta = appUpdates::rutaIcono(nxlinks, parte.url);
+            if (!ruta.empty() && (img = stbi_load(ruta.c_str(), &w, &h, &n, 4))) break;
+        }
+        if (!img) return 0;
+        constexpr int G = 24;
+        std::vector<float> a(G * G * 3, 0.0f), b(G * G * 3, 0.0f);
+        for (int y = 0; y < G; ++y)
+            for (int x = 0; x < G; ++x) {
+                const int x0 = x * w / G, x1 = std::max(x0 + 1, (x + 1) * w / G), y0 = y * h / G, y1 = std::max(y0 + 1, (y + 1) * h / G);
+                for (int j = y0; j < y1; ++j)
+                    for (int i = x0; i < x1; ++i)
+                        for (int c = 0; c < 3; ++c) a[(y * G + x) * 3 + c] += img[(j * w + i) * 4 + c] / (float)((x1 - x0) * (y1 - y0));
+            }
+        stbi_image_free(img);
+        // Tres pasadas de promedio 3x3.
+        for (int k = 0; k < 3; ++k) {
+            for (int y = 0; y < G; ++y)
+                for (int x = 0; x < G; ++x)
+                    for (int c = 0; c < 3; ++c) {
+                        float suma = 0.0f;
+                        for (int dy = -1; dy <= 1; ++dy)
+                            for (int dx = -1; dx <= 1; ++dx) suma += a[(std::clamp(y + dy, 0, G - 1) * G + std::clamp(x + dx, 0, G - 1)) * 3 + c];
+                        b[(y * G + x) * 3 + c] = suma / 9.0f;
+                    }
+            a.swap(b);
+        }
+        std::vector<unsigned char> rgba(G * G * 4, 255);
+        for (int i = 0; i < G * G; ++i)
+            for (int c = 0; c < 3; ++c) rgba[i * 4 + c] = (unsigned char)std::clamp(a[i * 3 + c], 0.0f, 255.0f);
+        const int id = nvgCreateImageRGBA(vg, G, G, 0, rgba.data());
+        return id > 0 ? id : 0;
+    }
+
     std::vector<ports::Port> leerPorts(const nlohmann::ordered_json& nxlinks)
     {
         std::vector<ports::Port> out;
@@ -463,171 +506,598 @@ namespace {
         return out;
     }
 
-    /* La ficha: portada, partes con su tamano y estado, el espacio y el boton.
-       Es la primera etapa; A pasa a instalar (si hay espacio). */
-    class PortDetalle : public brls::View
+    NVGcolor celesteVersion() { return oqb::oscuro() ? nvgRGB(143, 211, 240) : nvgRGB(20, 100, 140); }
+
+    // Las partes de un port, una por una: cuales estan, cuales faltan y cuales tienen version nueva.
+    class PaginaPartes : public vista::VistaLista
     {
     public:
-        PortDetalle(brls::StagedAppletFrame* frame, const nlohmann::ordered_json& nxlinks, const ports::Port& port, std::vector<int> aInstalar, long long necesita, long long libre)
-            : frame(frame), nxlinks(nxlinks), port(port), aInstalar(std::move(aInstalar)), necesita(necesita), libre(libre)
+        // `marcada`: lo elegido en la ficha, por seccion (vacio si el port no tiene).
+        PaginaPartes(const ports::Port& port, const std::vector<bool>& marcada) : nombre(port.nombre)
         {
-            /* Con secciones: una casilla por seccion. Arriba/abajo se mueve, A
-               marca (o elige, en un grupo) y en el boton instala lo marcado. Lo
-               obligatorio va siempre; de cada grupo, la instalada o la primera. */
-            if (this->port.conSecciones()) {
-                const int n = this->port.secciones.size();
-                this->marcada.assign(n, false);
-                std::set<std::string> grupoElegido;
-                for (int sec = 0; sec < n; ++sec) {
-                    const auto& s = this->port.secciones[sec];
-                    const bool completa = this->port.partesDe(sec) > 0 && this->port.instaladasDe(sec) == this->port.partesDe(sec);
-                    if (!s.grupo.empty()) {
-                        if (completa && !grupoElegido.count(s.grupo)) {
-                            for (int k = 0; k < n; ++k)
-                                if (this->port.secciones[k].grupo == s.grupo) this->marcada[k] = false;
-                            this->marcada[sec] = true;
-                            grupoElegido.insert(s.grupo);
-                        }
-                    }
-                    else
-                        this->marcada[sec] = s.opcional ? s.marcada : true;
+            this->conFoco = false;
+            const bool sinNada = port.estado() == 0;
+            const bool todoNsp = std::all_of(port.partes.begin(), port.partes.end(), [](const ports::Parte& x) { return nspInstaller::isNspUrl(x.url); });
+            std::map<int, int> van;
+            int si = 0, hay = 0;
+            for (const auto& x : port.partes) {
+                const int numero = ++van[x.seccion];
+                std::string titulo = fmt::format("menus/ports/parte"_i18n, numero);
+                bool entra = true;
+                if (port.conSecciones()) {
+                    const auto& sc = port.secciones[x.seccion];
+                    const std::string de = sc.grupo.empty() ? sc.nombre : sc.grupo + ": " + sc.nombre;
+                    titulo = port.partesDe(x.seccion) > 1 ? de + "  ·  " + titulo : de;
+                    entra = marcada[x.seccion];
                 }
-                // De cada grupo sin ninguna instalada, la primera.
-                for (int sec = 0; sec < n; ++sec) {
-                    const auto& g = this->port.secciones[sec].grupo;
-                    if (g.empty() || grupoElegido.count(g)) continue;
-                    this->marcada[sec] = true;
-                    grupoElegido.insert(g);
+                if (!todoNsp && nspInstaller::isNspUrl(x.url)) titulo = "menus/ports/parte_home"_i18n;
+                const long long pesa = x.soloParche && x.parcheBytes > 0 ? x.parcheBytes : x.bytes;
+                const Estado e = x.instalada ? Esta : x.nueva ? Nueva : !entra ? NoVa : sinNada ? Pendiente : Falta;
+                if (entra || x.instalada) {
+                    ++hay;
+                    si += x.instalada;
                 }
-                this->cursor = n;  // empieza en el boton
-                this->registerAction("", brls::Key::DUP, [this] {
-                    if (this->cursor > 0) --this->cursor;
-                    this->actualizarHint();
-                    return true;
-                }, true);
-                this->registerAction("", brls::Key::DDOWN, [this] {
-                    if (this->cursor < (int)this->port.secciones.size()) ++this->cursor;
-                    this->actualizarHint();
-                    return true;
-                }, true);
+                this->filas.push_back({titulo, pesa > 0 ? tamano(pesa) : "", e});
             }
-            const std::string boton = this->port.conSecciones() ? this->textoBoton() : this->textoBoton();
-            this->registerAction(boton, brls::Key::A, [this] {
-                if (this->port.conSecciones()) {
-                    if (this->cursor < (int)this->port.secciones.size()) {
-                        this->tocar(this->cursor);
-                        return true;
-                    }
-                    const std::vector<int> partes = this->seleccion();
-                    if (partes.empty()) return true;
-                    if (this->avisarFirmware()) return true;
-                    const long long nec = this->necesitaSeleccion();
-                    if (nec > 0 && this->libre >= 0 && nec > this->libre) {
-                        brls::Dialog* d = new DialogoCentrado(fmt::format("menus/ports/sin_espacio"_i18n, tamano(nec), tamano(this->libre)), 360);
-                        d->addButton("menus/common/ok"_i18n, [d](brls::View*) { d->close(); });
-                        d->open();
-                        return true;
-                    }
-                    const nlohmann::ordered_json nx = this->nxlinks;
-                    ports::Port p = this->port;
-                    p.imagen = -1;
-                    brls::Application::popView(brls::ViewAnimation::FADE, [nx, p, partes] { ports::instalar(nx, p, partes); });
-                    return true;
+            this->resumen = fmt::format("menus/ports/sec_de"_i18n, si, hay);
+        }
+
+    protected:
+        int total() const override { return this->filas.size(); }
+
+        void fila(const vista::Pincel& p, int i, float y, bool) override
+        {
+            const Fila& f = this->filas[i];
+            const float cy = y + 30.0f;
+            const NVGcolor coral = vista::Pincel::suave(OpenPakTab::colorAviso(), p.alfa), celeste = vista::Pincel::suave(celesteVersion(), p.alfa);
+            const NVGcolor c = f.estado == Esta ? p.verde : f.estado == Falta ? coral : f.estado == Nueva ? celeste : p.tenue;
+            if (f.estado == Esta) p.visto(146.0f, cy, 12.0f);
+            else {
+                p.borde(134.0f, cy - 12.0f, 24.0f, 24.0f, 12.0f, c, 2.0f);
+                if (f.estado == Falta || f.estado == Nueva) p.punto(146.0f, cy, 4.5f, c);
+            }
+            p.izq(176.0f, cy, f.titulo, 20.0f, f.estado == NoVa ? p.tenue : p.texto, 600.0f);
+            const std::string estado = f.estado == Esta       ? "menus/ports/instalada"_i18n
+                                       : f.estado == Nueva     ? "menus/ports/estado_nueva"_i18n
+                                       : f.estado == Falta     ? "menus/ports/falta"_i18n
+                                       : f.estado == Pendiente ? "menus/ports/pendiente"_i18n
+                                                               : "menus/ports/no_elegida"_i18n;
+            p.der(1146.0f, cy, estado, 18.0f, c, 200.0f);
+            p.der(930.0f, cy, f.pesa, 17.0f, p.tenue, 120.0f);
+        }
+
+        void pintar(const vista::Pincel& p) override
+        {
+            p.izq(130.0f, 128.0f, this->nombre, 28.0f, p.texto, 1020.0f);
+            p.izq(130.0f, 164.0f, this->resumen, 18.0f, p.tenue, 1020.0f);
+            this->lista(p, {130.0f, 200.0f, 1020.0f, 60.0f, 7});
+        }
+
+    private:
+        enum Estado { Esta, Nueva, Falta, Pendiente, NoVa };
+        struct Fila {
+            std::string titulo, pesa;
+            Estado estado;
+        };
+        const std::string nombre;
+        std::string resumen;
+        std::vector<Fila> filas;
+    };
+
+    /* La ficha: una carta con la portada, sus datos y lo que toca hacer; debajo, lo que
+       trae (y lo que se puede elegir) y, si esta instalado, sus opciones. Todo se
+       recorre con la cruceta; X, Y y - siguen siendo atajos. */
+    class PortDetalle : public vista::Vista
+    {
+    public:
+        PortDetalle(const nlohmann::ordered_json& nxlinks, const ports::Port& port, std::vector<int> aInstalar, long long necesita, long long libre)
+            : nxlinks(nxlinks), port(port), aInstalar(std::move(aInstalar)), necesita(necesita), libre(libre)
+        {
+            const int est = this->port.estado();
+            bool algo = false, zips = false, traeNsp = false;
+            for (const auto& pt : this->port.partes) {
+                const bool nsp = nspInstaller::isNspUrl(pt.url);
+                algo = algo || pt.instalada;
+                zips = zips || (pt.instalada && !nsp);
+                traeNsp = traeNsp || nsp;
+                if (pt.instalada && !nsp) this->ocupa += pt.descomprimido > 0 ? pt.descomprimido : pt.bytes;
+            }
+            /* Con secciones se elige que instalar. Lo obligatorio va siempre; de cada
+               grupo, la instalada o la primera. Lo opcional, como diga el catalogo; en
+               un port ya instalado, solo si se puso (no es que falte). */
+            const int n = this->port.secciones.size();
+            this->marcada.assign(n, false);
+            std::map<std::string, int> elegido;
+            for (int sec = 0; sec < n; ++sec) {
+                const auto& s = this->port.secciones[sec];
+                const int si = this->port.instaladasDe(sec);
+                if (s.grupo.empty()) {
+                    bool tiene = si > 0;
+                    for (const auto& pt : this->port.partes) tiene = tiene || (pt.seccion == sec && pt.nueva);
+                    this->marcada[sec] = !s.opcional || tiene || (est != 1 && s.marcada);
+                    continue;
                 }
-                if (this->avisarFirmware()) return true;
-                if (this->necesita > 0 && this->libre >= 0 && this->necesita > this->libre) {
-                    brls::Dialog* d = new DialogoCentrado(fmt::format("menus/ports/sin_espacio"_i18n, tamano(this->necesita), tamano(this->libre)), 360);
-                    d->addButton("menus/common/ok"_i18n, [d](brls::View*) { d->close(); });
-                    d->open();
-                    return true;
-                }
-                {
-                    const nlohmann::ordered_json nx = this->nxlinks;
-                    ports::Port p = this->port;
-                    p.imagen = -1;
-                    const std::vector<int> partes = this->aInstalar;
-                    brls::Application::popView(brls::ViewAnimation::FADE, [nx, p, partes] { ports::instalar(nx, p, partes); });
-                }
-                return true;
+                const bool completa = this->port.partesDe(sec) > 0 && si == this->port.partesDe(sec);
+                const auto it = elegido.find(s.grupo);
+                const bool antes = it != elegido.end() && this->port.instaladasDe(it->second) == this->port.partesDe(it->second);
+                if (it == elegido.end() || (completa && !antes)) elegido[s.grupo] = sec;
+            }
+            for (const auto& [grupo, sec] : elegido) this->marcada[sec] = true;
+
+            this->agruparContenido();
+            if (algo) this->prepararEliminar();
+            if (algo) this->prepararNoAbre(zips);
+            if (est == 1) this->prepararAcceso(traeNsp);
+
+            this->tecla(brls::Key::DUP, [this] { this->mover(0, -1); });
+            this->tecla(brls::Key::DDOWN, [this] { this->mover(0, 1); });
+            this->tecla(brls::Key::DLEFT, [this] { this->mover(-1, 0); });
+            this->tecla(brls::Key::DRIGHT, [this] { this->mover(1, 0); });
+            this->accion("menus/ports/elegir_a"_i18n, brls::Key::A, [this] {
+                if (const Zona* z = this->actual()) this->tocarZona(z->id);
             });
-            // Instalado (aunque sea a medias): X lo elimina, con confirmacion.
-            bool algo = false;
-            for (const auto& pt : this->port.partes) algo = algo || pt.instalada;
-            if (algo) {
-                this->registerAction("menus/ports/eliminar"_i18n, brls::Key::X, [this] {
-                    const nlohmann::ordered_json nx = this->nxlinks;
-                    ports::Port p = this->port;
-                    p.imagen = -1;
-                    brls::Dialog* d = new DialogoCentrado(fmt::format("menus/ports/eliminar_pregunta"_i18n, p.nombre), 360);
-                    d->addButton("menus/common/cancel"_i18n, [d](brls::View*) { d->close(); });
-                    d->addButton("menus/ports/eliminar"_i18n, [d, nx, p](brls::View*) {
-                        d->close([nx, p] { brls::Application::popView(brls::ViewAnimation::FADE, [nx, p] { ports::eliminar(nx, p); }); });
-                    });
-                    d->open();
-                    return true;
-                });
+            if (this->eliminarPort) this->tecla(brls::Key::X, [this] { this->eliminarPort(); });
+            if (this->acceso) this->tecla(brls::Key::Y, [this] { this->acceso(); });
+            if (this->noAbre) this->tecla(brls::Key::MINUS, [this] { this->noAbre(); });
+            this->armar();
+        }
+
+        ~PortDetalle() override
+        {
+            for (int id : {this->port.imagen, this->fondoCarta})
+                if (id > 0) nvgDeleteImage(brls::Application::getNVGContext(), id);
+        }
+
+    protected:
+        void pintar(const vista::Pincel& p) override
+        {
+            if (this->port.imagen < 0) {
+                this->port.imagen = crearPortada(p.vg, this->nxlinks, this->port);
+                this->fondoCarta = crearFondo(p.vg, this->nxlinks, this->port);
             }
-            // Instalado: Y vuelve a crear el acceso directo del menu HOME.
-            bool traeNsp = false;
-            for (const auto& pt : this->port.partes) traeNsp = traeNsp || nspInstaller::isNspUrl(pt.url);
-            if (this->port.estado() == 1 && !traeNsp && (!this->port.nro.empty() || !this->port.accesos.empty())) {
-                const std::vector<std::string> nros = this->port.accesos.empty() ? std::vector<std::string>{this->port.nro} : this->port.accesos;
-                const std::string nombre = this->port.nombre;
-                this->registerAction("menus/ports/acceso_directo"_i18n, brls::Key::Y, [nros, nombre] {
-                    brls::StagedAppletFrame* frame = new brls::StagedAppletFrame();
-                    frame->setTitle(nombre);
-                    ListDownloadTab::addForwarderStages(frame, nros);
-                    brls::Application::pushView(frame);
-                    return true;
-                });
+            if (const Zona* z = this->actual()) this->ayuda(brls::Key::A, z->ayuda);
+            this->pintarCarta(p);
+
+            // Lo que trae.
+            const Medidas m = this->medidas();
+            p.izq(82.0f, 374.0f, "menus/ports/contenido"_i18n, 17.0f, p.acento);
+            for (size_t i = 0; i < this->fichas.size(); ++i) {
+                const int fila = (int)i / 2 - this->primera;
+                if (fila < 0 || fila >= m.visibles) continue;
+                const float w = this->fichas.size() == 1 ? 1124.0f : 555.0f;
+                this->pintarFicha(p, i, 78.0f + (i % 2) * 569.0f, 392.0f + fila * (m.alto + m.hueco), w, m.alto);
             }
-            /* ¿No abre? (6.1.0): − ofrece revisar los archivos (los compara con
-               sus zips y baja otra vez lo que falte o este cortado) o mandar un
-               reporte con los registros a soporte. */
-            {
-                bool zips = false, algoInstalado = false;
-                for (const auto& pt : this->port.partes) {
-                    zips = zips || (pt.instalada && !nspInstaller::isNspUrl(pt.url));
-                    algoInstalado = algoInstalado || pt.instalada;
-                }
-                if (algoInstalado) {
-                    const nlohmann::ordered_json nx = this->nxlinks;
-                    ports::Port p = this->port;
-                    p.imagen = -1;
-                    /* Dos botones (se cancela con B): el Dialog de borealis con tres
-                       dañaba la memoria y la app se cerraba al elegir (20-dic-2026). */
-                    this->registerAction("menus/ports/no_abre"_i18n, brls::Key::MINUS, [nx, p, zips] {
-                        if (!zips) {
-                            ports::reportar(nx, p);
-                            return true;
-                        }
-                        brls::Dialog* d = new DialogoCentrado(fmt::format("menus/ports/no_abre_pregunta"_i18n, p.nombre), 380);
-                        d->addButton("menus/ports/revisar"_i18n, [d, nx, p](brls::View*) {
-                            d->close([nx, p] { brls::Application::popView(brls::ViewAnimation::FADE, [nx, p] { ports::revisar(nx, p); }); });
-                        });
-                        d->addButton("menus/ports/reportar"_i18n, [d, nx, p](brls::View*) {
-                            d->close([nx, p] { ports::reportar(nx, p); });
-                        });
-                        d->setCancelable(true);
-                        d->open();
-                        return true;
-                    });
-                }
+            if (const int filas = this->filasContenido(); filas > m.visibles) {
+                const float alto = m.visibles * (m.alto + m.hueco) - m.hueco;
+                p.rect(1212.0f, 392.0f, 4.0f, alto, 2.0f, vista::Pincel::suave(p.tenue, 0.25f));
+                p.rect(1212.0f, 392.0f + alto * this->primera / filas, 4.0f, alto * m.visibles / filas, 2.0f, p.tenue);
             }
-            /* Instalado y con su propio NSP (5.4.5): Y vuelve a instalar solo el
-               NSP, que es el que pone la entrada en el HOME. El juego no se baja. */
-            if (this->port.estado() == 1 && traeNsp) {
-                std::vector<int> nsps;
-                for (int i = 0; i < (int)this->port.partes.size(); ++i)
-                    if (nspInstaller::isNspUrl(this->port.partes[i].url)) nsps.push_back(i);
-                const nlohmann::ordered_json nx = this->nxlinks;
-                const ports::Port p = this->port;
-                this->registerAction("menus/ports/acceso_directo"_i18n, brls::Key::Y, [nx, p, nsps] {
-                    ports::instalar(nx, p, nsps);
-                    return true;
-                });
+
+            if (this->opciones.empty()) {
+                const float y = 392.0f + std::min(this->filasContenido(), m.visibles) * (m.alto + m.hueco) + 20.0f;
+                if (y < 632.0f) p.izq(82.0f, y, "menus/ports/cancelar_instala"_i18n, 16.0f, p.tenue, 1120.0f);
+                return;
+            }
+            p.izq(82.0f, m.yOpciones - 18.0f, "menus/ports/opciones"_i18n, 17.0f, p.acento);
+            const float w = this->anchoOpcion();
+            for (size_t i = 0; i < this->opciones.size(); ++i) {
+                const Opcion& o = this->opciones[i];
+                const float x = 78.0f + i * (w + 14.0f), y = m.yOpciones;
+                const bool con = this->con(o.id);
+                p.caja(x, y, w, m.altoOpcion, con);
+                p.izq(x + 18.0f, y + m.altoOpcion * 0.35f, o.titulo, 19.0f, o.peligro ? p.rojo : con ? p.acento : p.texto, w - 36.0f);
+                p.izq(x + 18.0f, y + m.altoOpcion * 0.70f, o.detalle, 15.0f, o.aviso ? this->coral(p) : p.tenue, w - 36.0f);
+                this->toque(x, y, w, m.altoOpcion, [this, id = o.id] { this->tocarZona(id); });
             }
         }
+
+    private:
+        // Algo que se puede elegir. `fila`: 0 el boton, 1.. el contenido, 1000 las opciones.
+        struct Zona {
+            std::string id;
+            int fila;
+            float centro;
+            std::string ayuda;
+            std::function<void()> hacer;
+        };
+        struct Opcion {
+            std::string id, titulo, detalle;
+            bool aviso, peligro;
+        };
+        struct Ficha {
+            enum Tipo { Todo, Fija, Opcional, Grupo, Requisitos } tipo;
+            std::vector<int> secciones;
+        };
+        struct Medidas {
+            float alto, hueco;
+            int visibles;
+            float yOpciones, altoOpcion;
+        };
+
+        NVGcolor coral(const vista::Pincel& p) const { return vista::Pincel::suave(OpenPakTab::colorAviso(), p.alfa); }
+        bool con(const std::string& id) const { return this->elegida == id; }
+        int filasContenido() const { return ((int)this->fichas.size() + 1) / 2; }
+        float anchoOpcion() const { return (1124.0f - 14.0f * (this->opciones.size() - 1)) / this->opciones.size(); }
+
+        Medidas medidas() const
+        {
+            const int filas = this->filasContenido();
+            if (this->opciones.empty()) return {72.0f, 10.0f, 3, 0.0f, 0.0f};
+            if (filas < 2) return {72.0f, 14.0f, 1, 510.0f, 74.0f};
+            return {62.0f, 8.0f, 2, 562.0f, 66.0f};
+        }
+
+        const Zona* actual() const
+        {
+            for (const Zona& z : this->zonas)
+                if (z.id == this->elegida) return &z;
+            return this->zonas.empty() ? nullptr : &this->zonas.front();
+        }
+
+        void elegir(const Zona& z)
+        {
+            this->elegida = z.id;
+            // Si el contenido no entra entero, se desplaza hasta lo elegido.
+            if (z.fila > 0 && z.fila < 1000) {
+                const int fila = z.fila - 1, visibles = this->medidas().visibles;
+                this->primera = std::clamp(this->primera, fila - visibles + 1, fila);
+            }
+        }
+
+        void mover(int dx, int dy)
+        {
+            const Zona* de = this->actual();
+            if (!de) return;
+            const Zona* a = nullptr;
+            for (const Zona& z : this->zonas) {
+                if (&z == de) continue;
+                if (dy) {
+                    if ((z.fila - de->fila) * dy <= 0) continue;
+                    const int lejos = std::abs(z.fila - de->fila), mejor = a ? std::abs(a->fila - de->fila) : 0;
+                    if (!a || lejos < mejor || (lejos == mejor && std::abs(z.centro - de->centro) < std::abs(a->centro - de->centro))) a = &z;
+                }
+                else if (z.fila == de->fila && (z.centro - de->centro) * dx > 0 && (!a || std::abs(z.centro - de->centro) < std::abs(a->centro - de->centro)))
+                    a = &z;
+            }
+            if (a) this->elegir(*a);
+        }
+
+        // La elige y hace lo suyo. Copia: al hacerlo se rearman las zonas o se cierra la ficha.
+        void tocarZona(const std::string& id)
+        {
+            for (const Zona& z : this->zonas)
+                if (z.id == id) {
+                    const std::function<void()> hacer = z.hacer;
+                    this->elegir(z);
+                    if (hacer) hacer();
+                    return;
+                }
+        }
+
+        void agruparContenido()
+        {
+            if (!this->port.conSecciones()) this->fichas.push_back({Ficha::Todo, {0}});
+            std::map<std::string, size_t> grupos;
+            for (int sec = 0; sec < (int)this->port.secciones.size(); ++sec) {
+                if (this->port.partesDe(sec) == 0) continue;
+                const auto& s = this->port.secciones[sec];
+                if (s.grupo.empty()) this->fichas.push_back({s.opcional ? Ficha::Opcional : Ficha::Fija, {sec}});
+                else if (const auto it = grupos.find(s.grupo); it != grupos.end()) this->fichas[it->second].secciones.push_back(sec);
+                else {
+                    grupos[s.grupo] = this->fichas.size();
+                    this->fichas.push_back({Ficha::Grupo, {sec}});
+                }
+            }
+            if (!this->port.reqFirmware.empty() || this->port.reqOverclock) this->fichas.push_back({Ficha::Requisitos, {}});
+        }
+
+        // Lo que se puede elegir ahora. Se rehace al marcar algo: el boton aparece o se va.
+        void armar()
+        {
+            const bool boton = this->conBoton();
+            this->opciones.clear();
+            if (this->noAbre) this->opciones.push_back({"no_abre", "menus/ports/no_abre"_i18n, "menus/ports/no_abre_sub"_i18n, false, false});
+            if (this->acceso) this->opciones.push_back({"acceso", "menus/ports/acceso_directo"_i18n, "menus/ports/acceso_sub"_i18n, false, false});
+            if (!boton) {
+                const long long nec = this->espacio(), baja = this->pesoBajar();
+                const bool falta = nec > 0 && this->libre >= 0 && nec > this->libre;
+                this->opciones.push_back({"reinstalar", "menus/ports/boton_reinstalar"_i18n,
+                                          falta      ? fmt::format("menus/ports/faltan_sd"_i18n, tamano(nec - this->libre))
+                                          : baja > 0 ? fmt::format("menus/ports/reinstalar_sub"_i18n, tamano(baja))
+                                                     : "menus/ports/reinstalar_sub_sin"_i18n,
+                                          falta, false});
+            }
+            if (this->eliminarPort)
+                this->opciones.push_back({"eliminar", "menus/ports/eliminar"_i18n,
+                                          this->ocupa > 0 ? fmt::format("menus/ports/eliminar_sub"_i18n, tamano(this->ocupa)) : "menus/ports/eliminar_sub_sin"_i18n, false, true});
+
+            this->zonas.clear();
+            if (boton) this->zonas.push_back({"boton", 0, 482.0f, this->textoBoton(), [this] { this->instalar(); }});
+            const bool todas = this->filasContenido() > this->medidas().visibles;  // para poder llegar a las de abajo
+            for (size_t i = 0; i < this->fichas.size(); ++i) {
+                const Ficha& f = this->fichas[i];
+                const bool cambia = f.tipo == Ficha::Opcional || (f.tipo == Ficha::Grupo && f.secciones.size() > 1);
+                const bool partes = this->conPartes(f);
+                if (!cambia && !partes && !todas) continue;
+                this->zonas.push_back({"ficha" + std::to_string(i), 1 + (int)i / 2, this->fichas.size() == 1 ? 640.0f : 355.0f + (i % 2) * 569.0f,
+                                       cambia ? "menus/ports/cambiar"_i18n : partes ? "menus/ports/ver_partes"_i18n : "",
+                                       cambia   ? std::function<void()>([this, i] { this->cambiar(i); })
+                                       : partes ? std::function<void()>([this] { vista::abrir("menus/ports/partes_titulo"_i18n, new PaginaPartes(this->port, this->marcada)); })
+                                                : nullptr});
+            }
+            for (size_t i = 0; i < this->opciones.size(); ++i) {
+                const std::string id = this->opciones[i].id;
+                this->zonas.push_back({id, 1000, 78.0f + i * (this->anchoOpcion() + 14.0f) + this->anchoOpcion() / 2, "menus/ports/elegir_a"_i18n,
+                                       id == "no_abre"      ? this->noAbre
+                                       : id == "acceso"     ? this->acceso
+                                       : id == "eliminar"   ? this->eliminarPort
+                                                            : std::function<void()>([this] { this->instalar(); })});
+            }
+            // Al abrir, en el boton; ya instalado, en la primera opcion.
+            const bool sigue = std::any_of(this->zonas.begin(), this->zonas.end(), [this](const Zona& z) { return z.id == this->elegida; });
+            if (!sigue) this->elegida = boton ? "boton" : this->opciones.front().id;
+            this->primera = std::clamp(this->primera, 0, std::max(0, this->filasContenido() - this->medidas().visibles));
+        }
+
+        // El juego en varias partes: se abre para ver cuales estan.
+        bool conPartes(const Ficha& f) const { return (f.tipo == Ficha::Todo || f.tipo == Ficha::Fija) && this->port.partesDe(f.secciones[0]) > 1; }
+
+        void cambiar(size_t i)
+        {
+            const Ficha& f = this->fichas[i];
+            if (f.tipo == Ficha::Opcional) {
+                this->marcada[f.secciones[0]] = !this->marcada[f.secciones[0]];
+                this->armar();
+            }
+            else
+                this->poner(i, (this->elegidaDe(f) + 1) % f.secciones.size());
+        }
+
+        // De un grupo se elige una sola.
+        void poner(size_t i, size_t cual)
+        {
+            const Ficha& f = this->fichas[i];
+            for (size_t k = 0; k < f.secciones.size(); ++k) this->marcada[f.secciones[k]] = k == cual;
+            this->armar();
+        }
+
+        size_t elegidaDe(const Ficha& f) const
+        {
+            for (size_t k = 0; k < f.secciones.size(); ++k)
+                if (this->marcada[f.secciones[k]]) return k;
+            return 0;
+        }
+
+        void pintarCarta(const vista::Pincel& p)
+        {
+            const float X = 78.0f, Y = 104.0f, W = 1124.0f, H = 246.0f;
+            // La portada, muy difuminada, de fondo.
+            if (this->fondoCarta > 0) {
+                nvgBeginPath(p.vg);
+                nvgRoundedRect(p.vg, X, Y, W, H, 20.0f);
+                nvgFillPaint(p.vg, nvgImagePattern(p.vg, X, Y - W * 0.34f, W, W, 0, this->fondoCarta, p.alfa));
+                nvgFill(p.vg);
+                p.rect(X, Y, W, H, 20.0f, vista::Pincel::suave(oqb::oscuro() ? nvgRGBA(8, 8, 12, 173) : nvgRGBA(252, 252, 254, 190), p.alfa));
+            }
+            else
+                p.rect(X, Y, W, H, 20.0f, vista::Pincel::suave(oqb::tarjeta(), p.alfa));
+            p.borde(X, Y, W, H, 20.0f, vista::Pincel::suave(oqb::velo(75), p.alfa), 1.5f);
+
+            const float lado = 206.0f;
+            nvgBeginPath(p.vg);
+            nvgRoundedRect(p.vg, X + 20.0f, Y + 20.0f, lado, lado, 16.0f);
+            if (this->port.imagen > 0) nvgFillPaint(p.vg, nvgImagePattern(p.vg, X + 20.0f, Y + 20.0f, lado, lado, 0, this->port.imagen, p.alfa));
+            else nvgFillColor(p.vg, vista::Pincel::suave(oqb::velo(30), p.alfa));
+            nvgFill(p.vg);
+
+            const float x = X + 254.0f, der = X + W - 22.0f;
+            const int est = this->port.estado();
+            const bool nueva = this->port.versionNueva();
+
+            // Quien lo hizo, a la derecha, y el nombre en lo que queda.
+            float ancho = der - x;
+            if (!this->port.creditos.empty()) ancho -= p.der(der, Y + 48.0f, fmt::format("menus/ports/creditos"_i18n, this->port.creditos), 14.0f, p.claro, 260.0f) + 24.0f;
+            if (const int grande = vista::letraGrande(p.vg); grande >= 0) {
+                nvgSave(p.vg);
+                nvgFontFaceId(p.vg, grande);
+                nvgFontSize(p.vg, 58.0f);
+                const float mide = nvgTextBounds(p.vg, 0, 0, this->port.nombre.c_str(), nullptr, nullptr);
+                if (mide > ancho) nvgFontSize(p.vg, 58.0f * ancho / mide);
+                nvgFillColor(p.vg, p.texto);
+                nvgTextAlign(p.vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+                nvgBeginPath(p.vg);
+                nvgText(p.vg, x, Y + 50.0f, this->port.nombre.c_str(), nullptr);
+                nvgRestore(p.vg);
+            }
+            else
+                p.izq(x, Y + 48.0f, this->port.nombre, 34.0f, p.texto, ancho);
+
+            // Sus datos, en pildoras.
+            const NVGcolor celeste = vista::Pincel::suave(celesteVersion(), p.alfa);
+            float cx = x;
+            const auto dato = [&](const std::string& t, NVGcolor c, bool visto = false) {
+                const float antes = visto ? 34.0f : 13.0f, w = antes + p.mide(t, 15.0f) + 13.0f;
+                if (cx + w > der) return;
+                p.rect(cx, Y + 84.0f, w, 32.0f, 16.0f, vista::Pincel::suave(oqb::oscuro() ? nvgRGBA(20, 20, 24, 150) : nvgRGBA(255, 255, 255, 170), p.alfa));
+                p.borde(cx, Y + 84.0f, w, 32.0f, 16.0f, vista::Pincel::suave(oqb::velo(55), p.alfa), 1.0f);
+                if (visto) p.visto(cx + 20.0f, Y + 100.0f, 8.0f);
+                p.izq(cx + antes, Y + 101.0f, t, 15.0f, c, w);
+                cx += w + 9.0f;
+            };
+            if (nueva) dato("menus/ports/estado_nueva"_i18n, celeste);
+            else if (est == 1) dato("menus/ports/estado_si"_i18n, p.verde, true);
+            else if (est == 2) dato("menus/ports/estado_medias"_i18n, this->coral(p));
+            else dato("menus/ports/estado_no"_i18n, p.texto);
+            if (this->port.actualizacion) dato("menus/ports/actualizacion"_i18n, celeste);
+            if (const long long pesa = this->pesoTotal(); pesa > 0) dato(tamano(pesa), p.texto);
+            if (!this->port.version.empty()) dato(fmt::format("menus/ports/version"_i18n, this->port.version), p.texto);
+            if (this->port.recienActualizado()) dato("menus/ports/actualizado"_i18n, p.texto);
+
+            // "nota" del catalogo: como abrirlo para que corra bien o en que estado esta.
+            const std::string nota = !this->port.nota.empty()    ? this->port.nota
+                                     : this->port.actualizacion ? "menus/ports/explica_actualizacion"_i18n
+                                                                 : "";
+            if (!nota.empty()) {
+                const float paso = 20.0f;
+                float tam = 15.0f;
+                if (p.parrafo(0, 0, nota, tam, p.texto, der - x, paso, false) > 2.5f * paso) tam = 13.5f;
+                p.parrafo(x, Y + 126.0f, nota, tam, this->coral(p), der - x, paso);
+            }
+
+            if (!this->conBoton()) {
+                const float y = nota.empty() ? Y + 154.0f : Y + 188.0f;
+                if (this->acceso) {
+                    p.izq(x, y, "menus/ports/abrir_home"_i18n, 20.0f, p.texto, der - x);
+                    p.izq(x, y + 29.0f, "menus/ports/abrir_home_sub"_i18n, 16.0f, p.claro, der - x);
+                }
+                return;
+            }
+
+            // El boton, y si entra en la SD.
+            const std::string t = this->textoBoton();
+            const float bw = std::max(300.0f, p.mide(t, 21.0f) + 80.0f), by = Y + 174.0f, bh = 52.0f;
+            p.rect(x, by, bw, bh, bh / 2, p.fuerte);
+            if (this->con("boton")) p.borde(x - 6.0f, by - 6.0f, bw + 12.0f, bh + 12.0f, bh / 2 + 6.0f, p.texto, 2.5f);
+            p.centro(x + bw / 2, by + bh / 2 + 1.0f, t, 21.0f, p.sobreAcento, bw - 30.0f);
+            this->toque(x, by, bw, bh, [this] { this->tocarZona("boton"); });
+            const long long nec = this->espacio();
+            if (nec > 0 && this->libre >= 0) {
+                const bool cabe = nec <= this->libre;
+                const float ex = x + bw + 40.0f, ew = der - ex;
+                const long long de = std::max(nec, this->libre), va = std::min(nec, this->libre);
+                const NVGcolor c = cabe ? p.verde : this->coral(p);
+                const float ocupado = p.der(der, by + 12.0f, fmt::format(cabe ? "menus/ports/usa_de"_i18n : "menus/ports/hay_de"_i18n, tamano(va), tamano(de)), 14.0f, p.claro, ew * 0.6f);
+                p.izq(ex, by + 12.0f, cabe ? "menus/ports/cabe_sd"_i18n : fmt::format("menus/ports/faltan_sd"_i18n, tamano(nec - this->libre)), 16.0f, c, ew - ocupado - 14.0f);
+                p.rect(ex, by + 30.0f, ew, 12.0f, 6.0f, vista::Pincel::suave(oqb::velo(40), p.alfa));
+                if (de > 0) p.rect(ex, by + 30.0f, std::max(12.0f, ew * (float)((double)va / de)), 12.0f, 6.0f, c);
+            }
+        }
+
+        void pintarFicha(const vista::Pincel& p, size_t i, float x, float y, float w, float h)
+        {
+            const Ficha& f = this->fichas[i];
+            const std::string id = "ficha" + std::to_string(i);
+            const bool con = this->con(id);
+            const float arriba = y + h * 0.35f, abajo = y + h * 0.71f, medio = y + h / 2 + 1.0f;
+            float der = x + w - 20.0f;
+            p.caja(x, y, w, h, con);
+            const NVGcolor titulo = con ? p.acento : p.texto;
+
+            if (f.tipo == Ficha::Requisitos) {
+                const bool corto = ports::firmwareCorto(this->port);
+                std::string r;
+                if (!this->port.reqFirmware.empty()) r = fmt::format("menus/ports/req_firmware"_i18n, this->port.reqFirmware);
+                if (this->port.reqOverclock) r += (r.empty() ? "" : " · ") + "menus/ports/req_overclock"_i18n;
+                p.izq(x + 20.0f, arriba, r, 19.0f, titulo, w - 40.0f);
+                p.izq(x + 20.0f, abajo, corto ? "menus/ports/req_corto"_i18n : this->port.reqFirmware.empty() ? "" : "menus/ports/req_bien"_i18n, 15.0f, corto ? p.rojo : p.tenue, w - 40.0f);
+                return;
+            }
+
+            const size_t cual = f.tipo == Ficha::Grupo ? this->elegidaDe(f) : 0;
+            const int sec = f.secciones[cual], n = this->port.partesDe(sec), si = this->port.instaladasDe(sec);
+            const long long pesa = this->port.totalDe(sec);
+            std::string detalle = n > 1 ? fmt::format("menus/ports/n_partes"_i18n, n) : "";
+            if (pesa > 0) detalle += (detalle.empty() ? "" : "  ·  ") + tamano(pesa);
+            bool nueva = false;
+            for (const auto& pt : this->port.partes) nueva = nueva || (pt.seccion == sec && pt.nueva);
+            const std::string estado = nueva    ? "menus/ports/estado_nueva"_i18n
+                                       : si == n ? "menus/ports/completo"_i18n
+                                       : si > 0  ? fmt::format("menus/ports/sec_de"_i18n, si, n)
+                                                 : "";
+            const NVGcolor color = nueva ? vista::Pincel::suave(celesteVersion(), p.alfa) : si < n ? this->coral(p) : p.verde;
+
+            if (f.tipo == Ficha::Grupo) {
+                const auto& nombreGrupo = this->port.secciones[sec].grupo;
+                // El selector, si los nombres entran; si no, el elegido y cuantos hay.
+                std::vector<float> anchos;
+                float suma = 6.0f;
+                for (int s : f.secciones) {
+                    anchos.push_back(p.mide(this->port.secciones[s].nombre, 16.0f) + 44.0f);
+                    suma += anchos.back();
+                }
+                const bool entra = suma < w * 0.62f;
+                const float queda = w - 40.0f - (entra ? suma + 14.0f : 90.0f);
+                if (entra) {
+                    if (!estado.empty()) detalle = estado + (detalle.empty() ? "" : "  ·  " + detalle);
+                    p.izq(x + 20.0f, arriba, nombreGrupo, 19.0f, titulo, queda);
+                    p.izq(x + 20.0f, abajo, detalle, 15.0f, p.tenue, queda);
+                    float sx = der - suma;
+                    p.rect(sx, medio - 21.0f, suma, 40.0f, 20.0f, vista::Pincel::suave(oqb::velo(26), p.alfa));
+                    sx += 3.0f;
+                    for (size_t k = 0; k < f.secciones.size(); ++k) {
+                        if (k == cual) p.rect(sx, medio - 18.0f, anchos[k], 34.0f, 17.0f, p.fuerte);
+                        p.centro(sx + anchos[k] / 2, medio, this->port.secciones[f.secciones[k]].nombre, 16.0f, k == cual ? p.sobreAcento : p.tenue, anchos[k]);
+                        sx += anchos[k];
+                    }
+                    sx = der - suma + 3.0f;
+                    this->toque(x, y, w, h, [this, id] { this->tocarZona(id); });
+                    for (size_t k = 0; k < f.secciones.size(); ++k) {
+                        this->toque(sx, medio - 21.0f, anchos[k], 40.0f, [this, i, k, id] {
+                            this->elegida = id;
+                            this->poner(i, k);
+                        });
+                        sx += anchos[k];
+                    }
+                }
+                else {
+                    p.izq(x + 20.0f, arriba, nombreGrupo + ": " + this->port.secciones[sec].nombre, 19.0f, titulo, queda);
+                    p.izq(x + 20.0f, abajo, detalle, 15.0f, p.tenue, queda);
+                    p.der(der, medio, fmt::format("{} / {}", cual + 1, f.secciones.size()), 16.0f, p.acento, 80.0f);
+                    this->toque(x, y, w, h, [this, id] { this->tocarZona(id); });
+                }
+                return;
+            }
+
+            const std::string nombre = f.tipo == Ficha::Todo ? (this->port.actualizacion ? "menus/ports/actualizacion"_i18n : "menus/ports/juego_completo"_i18n)
+                                                              : this->port.secciones[sec].nombre;
+            p.izq(x + 20.0f, arriba, nombre, 19.0f, titulo, w * 0.55f);
+            if (f.tipo == Ficha::Opcional) {
+                if (!estado.empty()) detalle = estado + (detalle.empty() ? "" : "  ·  " + detalle);
+                p.izq(x + 20.0f, abajo, detalle, 15.0f, p.tenue, w - 110.0f);
+                p.interruptor(der, medio, this->marcada[sec]);
+                this->toque(x, y, w, h, [this, id] { this->tocarZona(id); });
+                return;
+            }
+            p.izq(x + 20.0f, abajo, detalle, 15.0f, p.tenue, w * 0.55f);
+            if (this->conPartes(f)) {
+                // La flecha: se abre la lista de partes.
+                nvgBeginPath(p.vg);
+                nvgMoveTo(p.vg, der - 6.0f, medio - 8.0f);
+                nvgLineTo(p.vg, der + 2.0f, medio - 1.0f);
+                nvgLineTo(p.vg, der - 6.0f, medio + 6.0f);
+                nvgStrokeColor(p.vg, con ? p.acento : p.tenue);
+                nvgStrokeWidth(p.vg, 2.2f);
+                nvgLineCap(p.vg, NVG_ROUND);
+                nvgLineJoin(p.vg, NVG_ROUND);
+                nvgStroke(p.vg);
+                der -= 24.0f;
+                this->toque(x, y, w, h, [this, id] { this->tocarZona(id); });
+            }
+            const float ocupa = p.der(der, medio, estado.empty() ? "menus/ports/incluido"_i18n : estado, 16.0f, estado.empty() ? p.tenue : color, w * 0.4f);
+            // En varias partes: un tramo por parte, los instalados llenos.
+            if (n > 1) {
+                const float bx = x + (w < 600.0f ? 250.0f : 340.0f), bw = der - ocupa - 26.0f - bx, tramo = (bw - 6.0f * (n - 1)) / n;
+                int k = 0;
+                for (const auto& pt : this->port.partes)
+                    if (pt.seccion == sec && tramo > 2.0f) p.rect(bx + k++ * (tramo + 6.0f), medio - 5.0f, tramo, 8.0f, 4.0f, pt.instalada ? p.verde : pt.nueva ? color : vista::Pincel::suave(oqb::velo(40), p.alfa));
+            }
+        }
+
+        // Instala lo elegido (o todo de nuevo), si entra.
+        void instalar()
+        {
+            const std::vector<int> partes = this->seleccion();
+            if (partes.empty() || this->avisarFirmware()) return;
+            const long long nec = this->espacio();
+            if (nec > 0 && this->libre >= 0 && nec > this->libre) {
+                VentanaAviso* d = new VentanaAviso(fmt::format("menus/ports/sin_espacio"_i18n, tamano(nec), tamano(this->libre)));
+                d->addButton("menus/common/ok"_i18n, [d](brls::View*) { d->close(); });
+                d->open();
+                return;
+            }
+            brls::Application::popView(brls::ViewAnimation::FADE, [nx = this->nxlinks, p = this->copia(), partes] { ports::instalar(nx, p, partes); });
+        }
+
         /* Firmware mas viejo que el que pide el port: se avisa una vez antes de
            bajarlo (A otra vez instala igual). */
         bool avisarFirmware()
@@ -637,405 +1107,84 @@ namespace {
             char ver[16];
             const u32 h = hosversionGet();
             std::snprintf(ver, sizeof(ver), "%u.%u.%u", HOSVER_MAJOR(h), HOSVER_MINOR(h), HOSVER_MICRO(h));
-            brls::Dialog* d = new DialogoCentrado(fmt::format("menus/ports/firmware_corto"_i18n, this->port.reqFirmware, ver), 400);
+            VentanaAviso* d = new VentanaAviso(fmt::format("menus/ports/firmware_corto"_i18n, this->port.reqFirmware, ver));
             d->addButton("menus/common/ok"_i18n, [d](brls::View*) { d->close(); });
             d->open();
             return true;
         }
-        bool firmwareAvisado = false;
 
-        ~PortDetalle() override
+        // El port sin su textura, que es de esta ficha.
+        ports::Port copia() const
         {
-            if (this->port.imagen > 0) nvgDeleteImage(brls::Application::getNVGContext(), this->port.imagen);
-        }
-        brls::View* getDefaultFocus() override { return this; }
-        void layout(NVGcontext* vg, brls::Style* style, brls::FontStash* stash) override {}
-        // Sin el marco de foco alrededor de toda la ficha.
-        void onFocusGained() override { this->focused = true; }
-        void onFocusLost() override { this->focused = false; }
-
-        void draw(NVGcontext* vg, int x, int y, unsigned width, unsigned height, brls::Style* style, brls::FrameContext* ctx) override
-        {
-            this->touchZones.clear();
-            const NVGcolor texto = this->a(ctx->theme->textColor);
-            const NVGcolor tenue = this->a(ctx->theme->descriptionColor);
-            const NVGcolor fondo = this->a(oqb::tarjeta());
-            nvgFontFaceId(vg, ctx->fontStash->regular);
-            if (this->port.imagen < 0) this->port.imagen = crearPortada(vg, this->nxlinks, this->port);
-
-            const float m = 48.0f, lado = 200.0f;
-            const float px = x + m, py = y + 30.0f;
-            nvgBeginPath(vg);
-            nvgRoundedRect(vg, px, py, lado, lado, 20.0f);
-            if (this->port.imagen > 0)
-                nvgFillPaint(vg, nvgImagePattern(vg, px, py, lado, lado, 0, this->port.imagen, this->getAlpha()));
-            else
-                nvgFillColor(vg, this->a(oqb::velo(30)));
-            nvgFill(vg);
-
-            // Debajo de la portada: tamano y estado.
-            float dy = py + lado + 26.0f;
-            const int est = this->port.estado();
-            const std::string meta = this->port.partesDe(0) > 1 && this->port.totalDe(0) > 0
-                                         ? fmt::format("menus/ports/meta_partes"_i18n, tamano(this->port.totalDe(0)), this->port.partesDe(0))
-                                         : tamano(this->port.totalDe(0));
-            nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
-            if (!meta.empty()) {
-                nvgFontSize(vg, 16.0f);
-                nvgFillColor(vg, texto);
-                nvgBeginPath(vg);
-                nvgText(vg, px, dy, meta.c_str(), nullptr);
-                dy += 28.0f;
-            }
-            nvgFontSize(vg, 15.0f);
-            const bool nueva = this->port.versionNueva();
-            nvgFillColor(vg, nueva ? this->a(nvgRGB(143, 211, 240)) : est == 1 ? this->a(oqb::verdeTexto()) : est == 2 ? this->a(oqb::doradoTexto()) : tenue);
-            nvgBeginPath(vg);
-            const std::string estNueva = this->port.bytesActualizacion() > 0
-                                             ? "menus/ports/estado_nueva"_i18n + " · " + tamano(this->port.bytesActualizacion())
-                                             : "menus/ports/estado_nueva"_i18n;
-            nvgText(vg, px, dy, (nueva ? estNueva : est == 1 ? "menus/ports/estado_si"_i18n : est == 2 ? "menus/ports/estado_medias"_i18n : "menus/ports/estado_no"_i18n).c_str(), nullptr);
-            nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
-            // Su version, si se actualizo hace poco, y quien hizo el port.
-            {
-                std::string c;
-                if (!this->port.version.empty()) c = fmt::format("menus/ports/version"_i18n, this->port.version);
-                if (this->port.recienActualizado()) c += (c.empty() ? "" : " · ") + "menus/ports/actualizado"_i18n;
-                if (!this->port.creditos.empty()) c += (c.empty() ? "" : "\n") + fmt::format("menus/ports/creditos"_i18n, this->port.creditos);
-                if (!c.empty()) {
-                    nvgFontSize(vg, 14.0f);
-                    nvgTextLineHeight(vg, 1.35f);
-                    nvgFillColor(vg, tenue);
-                    nvgBeginPath(vg);
-                    nvgTextBox(vg, px, dy + 22.0f, lado, c.c_str(), nullptr);
-                }
-            }
-
-            // A la derecha: nombre, explicacion, partes, espacio y boton.
-            const float rx = px + lado + 40.0f, rw = x + width - m - rx;
-            float ry = py;
-            nvgFontSize(vg, 30.0f);
-            nvgTextLineHeight(vg, 1.1f);
-            nvgFillColor(vg, texto);
-            float caja[4];
-            nvgTextBoxBounds(vg, rx, ry, rw, this->port.nombre.c_str(), nullptr, caja);
-            nvgBeginPath(vg);
-            nvgTextBox(vg, rx, ry, rw, this->port.nombre.c_str(), nullptr);
-            ry = caja[3] + 14.0f;
-
-            if (this->port.partesDe(0) > 1 || this->port.actualizacion) {
-                const std::string t = this->port.actualizacion ? "menus/ports/actualizacion"_i18n : fmt::format("menus/ports/partes"_i18n, this->port.partesDe(0));
-                pildora(vg, rx, ry + 12.0f, t, 13.0f, this->a(this->port.actualizacion ? nvgRGBA(143, 211, 240, 40) : nvgRGBA(242, 209, 107, 36)),
-                        this->a(this->port.actualizacion ? nvgRGB(143, 211, 240) : oqb::doradoTexto()));
-                ry += 38.0f;
-            }
-
-            const std::string explica = this->port.conSecciones() ? "menus/ports/explica_secciones"_i18n
-                                        : this->port.actualizacion ? "menus/ports/explica_actualizacion"_i18n
-                                        : this->port.versionNueva() ? "menus/ports/explica_nueva"_i18n
-                                        : est == 2               ? "menus/ports/explica_medias"_i18n
-                                        : this->port.partes.size() > 1 ? fmt::format("menus/ports/explica_partes"_i18n, this->port.partes.size())
-                                                                       : "menus/ports/explica_una"_i18n;
-            nvgFontSize(vg, 16.0f);
-            nvgTextLineHeight(vg, 1.4f);
-            nvgFillColor(vg, this->a(oqb::grisTexto()));
-            nvgTextBoxBounds(vg, rx, ry, rw, explica.c_str(), nullptr, caja);
-            nvgBeginPath(vg);
-            nvgTextBox(vg, rx, ry, rw, explica.c_str(), nullptr);
-            ry = caja[3] + 16.0f;
-            // "nota" del catalogo: como abrirlo para que corra bien (acceso del HOME, dos arranques...).
-            if (!this->port.nota.empty()) {
-                nvgFontSize(vg, 15.0f);
-                nvgTextLineHeight(vg, 1.35f);
-                nvgFillColor(vg, this->a(oqb::doradoTexto()));
-                nvgTextBoxBounds(vg, rx, ry, rw, this->port.nota.c_str(), nullptr, caja);
-                nvgBeginPath(vg);
-                nvgTextBox(vg, rx, ry, rw, this->port.nota.c_str(), nullptr);
-                ry = caja[3] + 16.0f;
-            }
-
-            // Requisitos (6.1.0): en rojo si la consola no llega al firmware.
-            if (!this->port.reqFirmware.empty() || this->port.reqOverclock) {
-                std::string r;
-                if (!this->port.reqFirmware.empty()) r = fmt::format("menus/ports/req_firmware"_i18n, this->port.reqFirmware);
-                if (this->port.reqOverclock) r += (r.empty() ? "" : " · ") + "menus/ports/req_overclock"_i18n;
-                const bool corto = ports::firmwareCorto(this->port);
-                if (corto) r += "\n" + "menus/ports/req_corto"_i18n;
-                nvgFontSize(vg, 15.0f);
-                nvgTextLineHeight(vg, 1.35f);
-                nvgFillColor(vg, this->a(corto ? nvgRGB(240, 120, 110) : oqb::grisTexto()));
-                nvgTextBoxBounds(vg, rx, ry, rw, r.c_str(), nullptr, caja);
-                nvgBeginPath(vg);
-                nvgTextBox(vg, rx, ry, rw, r.c_str(), nullptr);
-                ry = caja[3] + 16.0f;
-            }
-
-            // Con secciones: una fila por seccion, con su casilla.
-            if (this->port.conSecciones()) {
-                const float fh = 52.0f;
-                for (int sec = 0; sec < (int)this->port.secciones.size(); ++sec) {
-                    const ports::Seccion& sc = this->port.secciones[sec];
-                    const int n = this->port.partesDe(sec);
-                    if (n == 0) continue;
-                    const int si = this->port.instaladasDe(sec);
-                    const bool va = this->marcada[sec];
-                    const bool fija = sc.grupo.empty() && !sc.opcional;
-                    this->touchZone(rx, ry, rw, fh - 6.0f, [this, sec] {
-                        this->cursor = sec;
-                        this->tocar(sec);
-                        this->actualizarHint();
-                    });
-                    nvgBeginPath(vg);
-                    nvgRoundedRect(vg, rx, ry, rw, fh - 6.0f, 11.0f);
-                    nvgFillColor(vg, fondo);
-                    nvgFill(vg);
-                    if (this->cursor == sec) {
-                        nvgBeginPath(vg);
-                        nvgRoundedRect(vg, rx + 1.0f, ry + 1.0f, rw - 2.0f, fh - 8.0f, 10.0f);
-                        nvgStrokeColor(vg, this->a(oqb::esmeralda()));
-                        nvgStrokeWidth(vg, 2.5f);
-                        nvgStroke(vg);
-                    }
-                    const float cy = ry + (fh - 6.0f) / 2, cx = rx + 26.0f;
-                    // Casilla (opcional u obligatoria) o circulo (una de un grupo).
-                    nvgBeginPath(vg);
-                    if (sc.grupo.empty())
-                        nvgRoundedRect(vg, cx - 11.0f, cy - 11.0f, 22.0f, 22.0f, 6.0f);
-                    else
-                        nvgCircle(vg, cx, cy, 11.5f);
-                    if (va) {
-                        nvgFillColor(vg, this->a(fija ? oqb::velo(40) : oqb::esmeralda()));
-                        nvgFill(vg);
-                        if (sc.grupo.empty())
-                            check(vg, cx, cy, 11.0f, this->a(nvgRGBA(0, 0, 0, 0)), this->a(fija ? texto : oqb::sobreAcento()));
-                        else {
-                            nvgBeginPath(vg);
-                            nvgCircle(vg, cx, cy, 4.5f);
-                            nvgFillColor(vg, this->a(oqb::sobreAcento()));
-                            nvgFill(vg);
-                        }
-                    }
-                    else {
-                        nvgStrokeColor(vg, this->a(oqb::velo(60)));
-                        nvgStrokeWidth(vg, 2.0f);
-                        nvgStroke(vg);
-                    }
-                    nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
-                    nvgFontSize(vg, 17.0f);
-                    nvgFillColor(vg, va ? texto : tenue);
-                    nvgBeginPath(vg);
-                    std::string izq = sc.grupo.empty() ? sc.nombre : sc.grupo + ": " + sc.nombre;
-                    if (n > 1) izq = fmt::format("menus/ports/sec_partes"_i18n, izq, n);
-                    nvgText(vg, rx + 52.0f, cy, izq.c_str(), nullptr);
-                    const long long t = this->port.totalDe(sec);
-                    const std::string est = si == n ? "menus/ports/instalada"_i18n
-                                            : si > 0 ? fmt::format("menus/ports/sec_de"_i18n, si, n)
-                                            : va     ? "menus/ports/falta"_i18n
-                                                     : "menus/ports/no_elegida"_i18n;
-                    const std::string der = est + (t > 0 ? "  ·  " + tamano(t) : "");
-                    nvgTextAlign(vg, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
-                    nvgFontSize(vg, 16.0f);
-                    nvgFillColor(vg, si == n ? this->a(oqb::verdeTexto()) : va ? texto : tenue);
-                    nvgBeginPath(vg);
-                    nvgText(vg, rx + rw - 16.0f, cy, der.c_str(), nullptr);
-                    nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
-                    ry += fh;
-                }
-                ry += 8.0f;
-            }
-            // Las partes.
-            else if (this->port.partes.size() > 1) {
-                /* Muchas partes (God of War, 10+): en columnas, para que el
-                   espacio y el boton sigan dentro de la pantalla. */
-                const int np = (int)this->port.partes.size();
-                const float disp = std::max(120.0f, y + height - 190.0f - ry);
-                float fh = 46.0f;
-                int cols = 1;
-                while (cols < 3 && ((np + cols - 1) / cols) * fh > disp) ++cols;
-                const int filas = (np + cols - 1) / cols;
-                if (filas * fh > disp) fh = std::max(34.0f, disp / filas);
-                const float gap = 10.0f, cw = (rw - gap * (cols - 1)) / cols;
-                const float ry0 = ry, rx0 = rx;
-                for (int i = 0; i < np; ++i) {
-                    const ports::Parte& p = this->port.partes[i];
-                    const float rx = rx0 + (i / filas) * (cw + gap);
-                    const float rw = cw;
-                    ry = ry0 + (i % filas) * fh;
-                    nvgBeginPath(vg);
-                    nvgRoundedRect(vg, rx, ry, rw, fh - 6.0f, 11.0f);
-                    nvgFillColor(vg, fondo);
-                    nvgFill(vg);
-                    const float cy = ry + (fh - 6.0f) / 2;
-                    if (p.instalada)
-                        check(vg, rx + 26.0f, cy, 13.0f, this->a(oqb::esmeralda()), this->a(oqb::sobreAcento()));
-                    else {
-                        nvgBeginPath(vg);
-                        nvgCircle(vg, rx + 26.0f, cy, 13.0f);
-                        nvgFillColor(vg, this->a(oqb::velo(22)));
-                        nvgFill(vg);
-                        nvgFontSize(vg, 14.0f);
-                        nvgFillColor(vg, texto);
-                        nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
-                        nvgBeginPath(vg);
-                        nvgText(vg, rx + 26.0f, cy + 1, std::to_string(i + 1).c_str(), nullptr);
-                    }
-                    nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
-                    nvgFontSize(vg, 16.0f);
-                    nvgFillColor(vg, texto);
-                    nvgBeginPath(vg);
-                    nvgText(vg, rx + 52.0f, cy, fmt::format("menus/ports/parte"_i18n, i + 1).c_str(), nullptr);
-                    nvgTextAlign(vg, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
-                    /* Una actualizacion por archivos se muestra con lo que de verdad se
-                       baja, no con lo que pesa la parte entera. */
-                    const long long pesa = p.soloParche ? p.parcheBytes : p.bytes;
-                    const std::string der = (p.instalada ? "menus/ports/instalada"_i18n : p.soloParche ? "menus/ports/actualizacion"_i18n : "menus/ports/falta"_i18n) +
-                                            (pesa > 0 && cols < 3 ? "  ·  " + tamano(pesa) : "");
-                    nvgFillColor(vg, p.instalada ? this->a(oqb::verdeTexto()) : texto);
-                    nvgBeginPath(vg);
-                    nvgText(vg, rx + rw - 16.0f, cy, der.c_str(), nullptr);
-                    nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
-                }
-                ry = ry0 + filas * fh + 8.0f;
-            }
-
-            // El espacio (con secciones, el de lo marcado).
-            const long long necesita = this->port.conSecciones() ? this->necesitaSeleccion() : this->necesita;
-            if (necesita > 0 && this->libre >= 0) {
-                const bool alcanza = necesita <= this->libre;
-                const std::string t = alcanza ? fmt::format("menus/ports/espacio_ok"_i18n, tamano(necesita), tamano(this->libre))
-                                              : fmt::format("menus/ports/espacio_no"_i18n, tamano(necesita), tamano(this->libre), tamano(necesita - this->libre));
-                nvgFontSize(vg, 15.0f);
-                nvgTextLineHeight(vg, 1.35f);
-                nvgTextBoxBounds(vg, rx + 44.0f, ry + 14.0f, rw - 60.0f, t.c_str(), nullptr, caja);
-                const float bh = caja[3] - (ry + 14.0f) + 28.0f;
-                nvgBeginPath(vg);
-                nvgRoundedRect(vg, rx, ry, rw, bh, 12.0f);
-                nvgFillColor(vg, this->a(alcanza ? nvgRGBA(52, 213, 131, 26) : nvgRGBA(230, 185, 92, 34)));
-                nvgFill(vg);
-                if (alcanza)
-                    check(vg, rx + 22.0f, ry + 24.0f, 10.0f, this->a(nvgRGBA(0, 0, 0, 0)), this->a(oqb::verdeTexto()));
-                nvgFillColor(vg, this->a(alcanza ? oqb::verdeTexto() : oqb::doradoTexto()));
-                nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
-                nvgBeginPath(vg);
-                nvgTextBox(vg, rx + 44.0f, ry + 14.0f, rw - 60.0f, t.c_str(), nullptr);
-                ry += bh + 16.0f;
-            }
-
-            // El boton (lo hace A).
-            const std::string boton = this->textoBoton();
-            nvgFontSize(vg, 19.0f);
-            const float bw = nvgTextBounds(vg, 0, 0, boton.c_str(), nullptr, nullptr) + 90.0f, bh = 54.0f;
-            this->touchZone(rx, ry, bw, bh, [this] {
-                if (this->port.conSecciones()) this->cursor = this->port.secciones.size();
-                pulsar(GLFW_GAMEPAD_BUTTON_A);
-            });
-            nvgBeginPath(vg);
-            nvgRoundedRect(vg, rx, ry, bw, bh, 14.0f);
-            nvgFillColor(vg, this->a(oqb::esmeralda()));
-            nvgFill(vg);
-            if (this->port.conSecciones() && this->cursor == (int)this->port.secciones.size()) {
-                nvgBeginPath(vg);
-                nvgRoundedRect(vg, rx - 5.0f, ry - 5.0f, bw + 10.0f, bh + 10.0f, 18.0f);
-                nvgStrokeColor(vg, this->a(oqb::esmeralda()));
-                nvgStrokeWidth(vg, 2.5f);
-                nvgStroke(vg);
-            }
-            const NVGcolor sobre = this->a(oqb::oscuro() ? oqb::sobreAcento() : nvgRGB(255, 255, 255));
-            nvgBeginPath(vg);
-            nvgCircle(vg, rx + 30.0f, ry + bh / 2, 12.0f);
-            nvgFillColor(vg, sobre);
-            nvgFill(vg);
-            nvgFontSize(vg, 14.0f);
-            nvgFillColor(vg, this->a(oqb::esmeralda()));
-            nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
-            nvgBeginPath(vg);
-            nvgText(vg, rx + 30.0f, ry + bh / 2 + 1, "A", nullptr);
-            nvgFontSize(vg, 19.0f);
-            nvgFillColor(vg, sobre);
-            nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
-            nvgBeginPath(vg);
-            nvgText(vg, rx + 54.0f, ry + bh / 2 + 1, boton.c_str(), nullptr);
-            // Instalado (aunque sea a medias): al lado, el boton rojo de X para eliminar.
-            float finBotones = rx + bw;
-            bool algoInstalado = false;
-            for (const auto& pt : this->port.partes) algoInstalado = algoInstalado || pt.instalada;
-            if (algoInstalado) {
-                const std::string elim = "menus/ports/eliminar"_i18n;
-                nvgFontSize(vg, 19.0f);
-                const float ex = rx + bw + 16.0f, ew = nvgTextBounds(vg, 0, 0, elim.c_str(), nullptr, nullptr) + 90.0f;
-                const NVGcolor rojo = this->a(nvgRGB(214, 48, 49)), blanco = this->a(nvgRGB(255, 255, 255));
-                this->touchZone(ex, ry, ew, bh, [] { pulsar(GLFW_GAMEPAD_BUTTON_X); });
-                nvgBeginPath(vg);
-                nvgRoundedRect(vg, ex, ry, ew, bh, 14.0f);
-                nvgFillColor(vg, rojo);
-                nvgFill(vg);
-                nvgBeginPath(vg);
-                nvgCircle(vg, ex + 30.0f, ry + bh / 2, 12.0f);
-                nvgFillColor(vg, blanco);
-                nvgFill(vg);
-                nvgFontSize(vg, 14.0f);
-                nvgFillColor(vg, rojo);
-                nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
-                nvgBeginPath(vg);
-                nvgText(vg, ex + 30.0f, ry + bh / 2 + 1, "X", nullptr);
-                nvgFontSize(vg, 19.0f);
-                nvgFillColor(vg, blanco);
-                nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
-                nvgBeginPath(vg);
-                nvgText(vg, ex + 54.0f, ry + bh / 2 + 1, elim.c_str(), nullptr);
-                finBotones = ex + ew;
-            }
-            if (this->port.partes.size() > 1 && !algoInstalado) {
-                nvgFontSize(vg, 14.0f);
-                nvgFillColor(vg, tenue);
-                nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
-                nvgBeginPath(vg);
-                nvgText(vg, finBotones + 18.0f, ry + bh / 2, "menus/ports/cancelar_nota"_i18n.c_str(), nullptr);
-            }
-            bool conNsp = false;
-            for (const auto& pt : this->port.partes) conNsp = conNsp || nspInstaller::isNspUrl(pt.url);
-            if (est == 1 && (conNsp || !this->port.nro.empty())) {
-                nvgFontSize(vg, 15.0f);
-                nvgTextLineHeight(vg, 1.35f);
-                nvgFillColor(vg, tenue);
-                nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
-                nvgBeginPath(vg);
-                nvgTextBox(vg, rx, ry + bh + 18.0f, rw, (conNsp ? "menus/ports/acceso_directo_nota_nsp"_i18n : "menus/ports/acceso_directo_nota"_i18n).c_str(), nullptr);
-            }
+            ports::Port p = this->port;
+            p.imagen = -1;
+            return p;
         }
 
-    private:
-        brls::StagedAppletFrame* frame;
-        nlohmann::ordered_json nxlinks;
-        ports::Port port;
-        std::vector<int> aInstalar;
-        long long necesita, libre;
-        std::vector<bool> marcada;
-        int cursor = 0;
-
-        // Marca o desmarca (en un grupo: elige esa). Lo obligatorio no cambia.
-        void tocar(int sec)
+        // Instalado (aunque sea a medias): se elimina, con confirmacion.
+        void prepararEliminar()
         {
-            const auto& s = this->port.secciones[sec];
-            if (!s.grupo.empty()) {
-                for (int k = 0; k < (int)this->port.secciones.size(); ++k)
-                    if (this->port.secciones[k].grupo == s.grupo) this->marcada[k] = k == sec;
-            }
-            else if (s.opcional)
-                this->marcada[sec] = !this->marcada[sec];
-            this->actualizarHint();
+            this->eliminarPort = [nx = this->nxlinks, p = this->copia()] {
+                VentanaAviso* d = new VentanaAviso(fmt::format("menus/ports/eliminar_pregunta"_i18n, p.nombre));
+                d->addButton("menus/common/cancel"_i18n, [d](brls::View*) { d->close(); });
+                d->addButton("menus/ports/eliminar"_i18n, [d, nx, p](brls::View*) {
+                    d->close([nx, p] { brls::Application::popView(brls::ViewAnimation::FADE, [nx, p] { ports::eliminar(nx, p); }); });
+                });
+                d->peligro(1);
+                d->open();
+            };
         }
 
-        void actualizarHint()
+        /* ¿No abre? (6.1.0): revisar los archivos (los compara con sus zips y baja otra
+           vez lo que falte o este cortado) o mandar un reporte con los registros.
+           Dos botones (se cancela con B): el Dialog de borealis con tres dañaba la
+           memoria y la app se cerraba al elegir (20-dic-2026). */
+        void prepararNoAbre(bool zips)
         {
-            if (!this->port.conSecciones()) return;
-            const bool enFila = this->cursor < (int)this->port.secciones.size();
-            this->updateActionHint(brls::Key::A, enFila ? "menus/ports/marcar"_i18n : this->textoBoton());
+            this->noAbre = [nx = this->nxlinks, p = this->copia(), zips] {
+                if (!zips) {
+                    ports::reportar(nx, p);
+                    return;
+                }
+                VentanaAviso* d = new VentanaAviso(fmt::format("menus/ports/no_abre_pregunta"_i18n, p.nombre));
+                d->addButton("menus/ports/revisar"_i18n, [d, nx, p](brls::View*) {
+                    d->close([nx, p] { brls::Application::popView(brls::ViewAnimation::FADE, [nx, p] { ports::revisar(nx, p); }); });
+                });
+                d->addButton("menus/ports/reportar"_i18n, [d, nx, p](brls::View*) {
+                    d->close([nx, p] { ports::reportar(nx, p); });
+                });
+                d->setCancelable(true);
+                d->open();
+            };
+        }
+
+        /* Vuelve a poner su entrada en el menu HOME. Con su propio NSP (5.4.5) se
+           instala solo ese; si no, se crea el acceso directo. El juego no se baja. */
+        void prepararAcceso(bool traeNsp)
+        {
+            if (traeNsp) {
+                std::vector<int> nsps;
+                for (int i = 0; i < (int)this->port.partes.size(); ++i)
+                    if (nspInstaller::isNspUrl(this->port.partes[i].url)) nsps.push_back(i);
+                this->acceso = [nx = this->nxlinks, p = this->copia(), nsps] { ports::instalar(nx, p, nsps); };
+                return;
+            }
+            const std::vector<std::string> nros = !this->port.accesos.empty() ? this->port.accesos
+                                                  : !this->port.nro.empty()   ? std::vector<std::string>{this->port.nro}
+                                                                              : std::vector<std::string>{};
+            if (nros.empty()) return;
+            this->acceso = [nros, nombre = this->port.nombre] {
+                brls::StagedAppletFrame* frame = new MarcoEtapas();
+                frame->setTitle(nombre);
+                ListDownloadTab::addForwarderStages(frame, nros);
+                brls::Application::pushView(frame);
+            };
         }
 
         // Las partes a instalar: de lo marcado, lo que falta; si ya esta todo, todo de nuevo.
         std::vector<int> seleccion() const
         {
+            if (!this->port.conSecciones()) return this->aInstalar;
             std::vector<int> faltan, todas;
             for (int i = 0; i < (int)this->port.partes.size(); ++i) {
                 if (!this->marcada[this->port.partes[i].seccion]) continue;
@@ -1045,8 +1194,10 @@ namespace {
             return faltan.empty() ? todas : faltan;
         }
 
-        long long necesitaSeleccion() const
+        // Lo que ocupa en la SD lo que se va a instalar (0 si no se sabe).
+        long long espacio() const
         {
+            if (!this->port.conSecciones()) return this->necesita;
             long long n = 0;
             for (int i : this->seleccion()) {
                 const auto& p = this->port.partes[i];
@@ -1058,9 +1209,36 @@ namespace {
             return n;
         }
 
+        // Lo que se baja (0 si no se sabe).
+        long long pesoBajar() const
+        {
+            long long n = 0;
+            for (int i : this->seleccion()) {
+                const auto& p = this->port.partes[i];
+                const long long b = p.soloParche ? p.parcheBytes : p.bytes;
+                if (b <= 0) return 0;
+                n += b;
+            }
+            return n;
+        }
+
+        // Todo lo marcado (0 si no se sabe).
+        long long pesoTotal() const
+        {
+            if (!this->port.conSecciones()) return this->port.totalDe(0);
+            long long n = 0;
+            for (const auto& p : this->port.partes) {
+                if (!this->marcada[p.seccion]) continue;
+                if (p.bytes <= 0) return 0;
+                n += p.bytes;
+            }
+            return n;
+        }
+
         // Lo marcado: 0 nada instalado, 1 todo, 2 a medias.
         int estadoMarcado() const
         {
+            if (!this->port.conSecciones()) return this->port.estado();
             int n = 0, si = 0;
             for (const auto& p : this->port.partes)
                 if (this->marcada[p.seccion]) {
@@ -1070,20 +1248,33 @@ namespace {
             return si == 0 ? 0 : (si == n ? 1 : 2);
         }
 
+        // Falta algo de lo elegido: la carta lleva el boton.
+        bool conBoton() const { return this->estadoMarcado() != 1; }
+
         std::string textoBoton() const
         {
-            if (this->port.conSecciones()) {
-                const int e = this->estadoMarcado();
-                if (e == 2 && this->port.versionNueva()) return "menus/ports/boton_actualizar"_i18n;
-                return e == 1 ? "menus/ports/boton_reinstalar_marcado"_i18n : e == 2 ? "menus/ports/boton_faltan"_i18n : "menus/ports/boton_marcado"_i18n;
-            }
-            const int est = this->port.estado();
-            if (est == 2 && this->port.versionNueva()) return "menus/ports/boton_actualizar"_i18n;
-            if (est == 1) return "menus/ports/boton_reinstalar"_i18n;
-            if (est == 2) return "menus/ports/boton_faltan"_i18n;
-            if (this->port.partes.size() > 1) return fmt::format("menus/ports/boton_todas"_i18n, this->port.partes.size());
-            return "menus/ports/boton_una"_i18n;
+            const int e = this->estadoMarcado();
+            const long long baja = this->pesoBajar();
+            const std::string t = e != 1 && this->port.versionNueva() ? "menus/ports/boton_actualizar"_i18n
+                                  : e == 2                           ? "menus/ports/boton_faltan"_i18n
+                                                                     : "menus/ports/boton_una"_i18n;
+            return baja > 0 ? t + " · " + tamano(baja) : t;
         }
+
+        const nlohmann::ordered_json nxlinks;
+        ports::Port port;
+        const std::vector<int> aInstalar;
+        const long long necesita, libre;
+        long long ocupa = 0;
+        int fondoCarta = 0;
+        bool firmwareAvisado = false;
+        std::vector<bool> marcada;
+        std::vector<Ficha> fichas;
+        std::vector<Opcion> opciones;
+        std::vector<Zona> zonas;
+        std::string elegida;
+        int primera = 0;  // la primera fila del contenido que se ve
+        std::function<void()> eliminarPort, acceso, noAbre;
     };
 
 }  // namespace
@@ -1332,11 +1523,11 @@ namespace ports {
         // Lo que ya esta en la cola va a ocupar su parte (5.0.0).
         if (libre >= 0) libre = std::max<s64>(0, libre - cola::reservado());
 
-        brls::StagedAppletFrame* frame = new brls::StagedAppletFrame();
-        frame->setTitle(port.nombre);
+        brls::StagedAppletFrame* frame = new MarcoEtapas();
+        frame->setTitle("menus/ports/ficha"_i18n);
         Port copia = port;
         copia.imagen = -1;  // la ficha crea su propia textura
-        frame->addStage(new PortDetalle(frame, nxlinks, copia, aInstalar, necesita, libre));
+        frame->addStage(new PortDetalle(nxlinks, copia, aInstalar, necesita, libre));
         brls::Application::pushView(frame);
     }
 
@@ -1388,7 +1579,7 @@ namespace ports {
 
     void eliminar(const nlohmann::ordered_json& nxlinks, const Port& port)
     {
-        brls::StagedAppletFrame* frame = new brls::StagedAppletFrame();
+        brls::StagedAppletFrame* frame = new MarcoEtapas();
         frame->setTitle(port.nombre);
         auto resultado = std::make_shared<std::string>();
         frame->addStage(new WorkerPage(frame, "menus/ports/eliminando"_i18n, [nxlinks, port, resultado]() {
@@ -1776,7 +1967,7 @@ namespace ports {
             progress.setStep(progress.getMax());
         }});
         const std::string trabajo = fmt::format("menus/ports/revisar_cola"_i18n, nombre);
-        brls::StagedAppletFrame* frame = new brls::StagedAppletFrame();
+        brls::StagedAppletFrame* frame = new MarcoEtapas();
         frame->setTitle(nombre);
         frame->addStage(WorkerPage::deCola(frame, [trabajo, pasos]() {
             if (const int ya = cola::idDe(trabajo)) return ya;
@@ -1821,7 +2012,7 @@ namespace ports {
     {
         /* A la cola (5.0.0): su pantalla de siempre, y con B se sigue usando la
            app. El acceso directo se ofrece al terminar (main.cpp, siguienteOferta). */
-        brls::StagedAppletFrame* frame = new brls::StagedAppletFrame();
+        brls::StagedAppletFrame* frame = new MarcoEtapas();
         frame->setTitle(port.nombre);
         frame->addStage(WorkerPage::deCola(frame, trabajoDe(nxlinks, port, aInstalar), true));
         frame->addStage((new ConfirmPage_Done(frame, "menus/common/all_done"_i18n))->returnToList());
@@ -2001,6 +2192,8 @@ PortsPage::~PortsPage()
     NVGcontext* vg = brls::Application::getNVGContext();
     for (auto& p : this->todos)
         if (p.imagen > 0) nvgDeleteImage(vg, p.imagen);
+    for (const auto& [nombre, id] : this->fondos)
+        if (id > 0) nvgDeleteImage(vg, id);
 }
 
 void PortsPage::actualizarTodos()
@@ -2020,12 +2213,13 @@ void PortsPage::actualizarTodos()
     const std::string texto = medido ? fmt::format("menus/ports/actualizar_todos_pregunta_pesa"_i18n, lista.size(), tamano(pesa))
                                      : fmt::format("menus/ports/actualizar_todos_pregunta"_i18n, lista.size());
     const nlohmann::ordered_json nx = this->nxlinks;
-    brls::Dialog* d = new DialogoCentrado(texto, 360);
+    VentanaAviso* d = new VentanaAviso(texto);
     d->addButton("menus/common/cancel"_i18n, [d](brls::View*) { d->close(); });
     d->addButton("menus/ports/actualizar_todos"_i18n, [d, nx, lista](brls::View*) {
         for (const auto& p : lista) ports::encolar(nx, p, p.partesActualizacion());
         d->close([n = lista.size()] { brls::Application::notify(fmt::format("menus/ports/actualizar_todos_listo"_i18n, n)); });
     });
+    d->principal(1);
     d->open();
 }
 
@@ -2254,6 +2448,13 @@ int PortsPage::portada(NVGcontext* vg, ports::Port& p)
     return p.imagen;
 }
 
+int PortsPage::fondoDe(NVGcontext* vg, const ports::Port& p)
+{
+    const auto it = this->fondos.find(p.nombre);
+    if (it != this->fondos.end()) return it->second;
+    return this->fondos[p.nombre] = crearFondo(vg, this->nxlinks, p);
+}
+
 bool PortsPage::onTouchDrag(float dx, float dy, bool fin)
 {
     // Con el panel abierto, el dedo mueve el panel y no la grilla de atras.
@@ -2377,16 +2578,16 @@ void PortsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
         nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
         this->touchZone(lx + lw - ow0 - 16.0f, ly + 38.0f, ow0 + 32.0f, 40.0f, [] { pulsar(GLFW_GAMEPAD_BUTTON_Y); });
     }
-    ly += 84.0f;
+    ly += 78.0f;
 
     /* Desplazamiento suave: el carrusel y la grilla se mueven juntos en pixeles (con inercia
        al soltar el dedo); el buscador y los chips se quedan pegados arriba al pasar el carrusel. */
     const float zonaTop = ly, zonaBot = y + height;
     const bool conCarrusel = this->hayCarrusel() && !dest.empty();
-    const float altoCarr = conCarrusel ? 150.0f + 30.0f : 0.0f, altoChips = 60.0f;
+    const float altoCarr = conCarrusel ? 168.0f + 30.0f : 0.0f, altoChips = 52.0f;
     const float gapG = 18.0f;
     const float celdaG = (lw - (this->columnas - 1) * gapG) / this->columnas;
-    const float filaHG = std::min(celdaG, 150.0f) + 54.0f;
+    const float filaHG = std::min(celdaG, 150.0f) + 58.0f;
     {
         const auto vis = this->visibles();
         const int filasG = ((int)vis.size() + this->columnas - 1) / this->columnas;
@@ -2406,6 +2607,15 @@ void PortsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
             this->elegido = std::min((int)vis.size() - 1, f * this->columnas + this->elegido % this->columnas);
         }
     }
+    const NVGcolor celeste = this->a(oqb::oscuro() ? nvgRGB(143, 211, 240) : nvgRGB(20, 90, 125));
+    const NVGcolor coral = this->a(OpenPakTab::colorAviso());
+    // Lo que se sabe del port en la consola, con su color.
+    const auto estadoDe = [&](const ports::Port& p, NVGcolor& c) {
+        const int e = p.estado();
+        const bool nueva = p.versionNueva();
+        c = nueva ? celeste : e == 1 ? this->a(oqb::verdeTexto()) : e == 2 ? coral : tenue;
+        return i18n::getStr(nueva ? "menus/ports/estado_nueva" : e == 1 ? "menus/ports/estado_si" : e == 2 ? "menus/ports/estado_medias" : "menus/ports/estado_no");
+    };
     const float chipsY = std::max(zonaTop, zonaTop + altoCarr - this->desliz.pos);
 
     // Carrusel de destacados: se va con la lista al bajar.
@@ -2413,7 +2623,7 @@ void PortsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
         nvgSave(vg);
         nvgScissor(vg, x, zonaTop - 8.0f, width, chipsY - zonaTop + 8.0f);
         ly = zonaTop - this->desliz.pos;
-        const float alto = 150.0f, gap = 14.0f;
+        const float alto = 168.0f, gap = 14.0f;
         const float grandeW = lw * 0.52f;
         const float chicoW = (lw - grandeW - 2 * gap) / 2;
         const int n = dest.size();
@@ -2427,56 +2637,90 @@ void PortsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
                 this->carrCambio = ahora();
                 pulsar(GLFW_GAMEPAD_BUTTON_A);
             });
+            // La portada difuminada de fondo, oscurecida para que se lea encima.
+            const int img = this->portada(vg, p), detras = this->fondoDe(vg, p);
             nvgBeginPath(vg);
-            nvgRoundedRect(vg, cx, ly, w, alto, 16.0f);
-            nvgFillColor(vg, k == 0 ? this->a(oqb::tarjetaFila()) : fondo);
+            nvgRoundedRect(vg, cx, ly, w, alto, 18.0f);
+            if (detras > 0) {
+                nvgFillPaint(vg, nvgImagePattern(vg, cx, ly - (w - alto) * 0.45f, w, w, 0, detras, this->getAlpha()));
+                nvgFill(vg);
+                nvgFillColor(vg, this->a(oqb::oscuro() ? nvgRGBA(8, 8, 12, 153) : nvgRGBA(252, 252, 254, 175)));
+            }
+            else
+                nvgFillColor(vg, k == 0 ? this->a(oqb::tarjetaFila()) : fondo);
             nvgFill(vg);
+            nvgStrokeColor(vg, this->a(oqb::velo(75)));
+            nvgStrokeWidth(vg, 1.5f);
+            nvgStroke(vg);
             if (k == 0 && this->enCarrusel && conFoco) {
                 nvgBeginPath(vg);
-                nvgRoundedRect(vg, cx - 5.0f, ly - 5.0f, w + 10.0f, alto + 10.0f, 20.0f);
+                nvgRoundedRect(vg, cx - 5.0f, ly - 5.0f, w + 10.0f, alto + 10.0f, 22.0f);
                 nvgStrokeColor(vg, foco);
                 nvgStrokeWidth(vg, 3.0f);
                 nvgStroke(vg);
             }
-            const float lado = alto - 24.0f;
-            const int img = this->portada(vg, p);
+            const float lado = k == 0 ? 140.0f : 100.0f;
+            const float ix = k == 0 ? cx + 14.0f : cx + (w - lado) / 2, iy = ly + (k == 0 ? 14.0f : 10.0f);
             nvgBeginPath(vg);
-            nvgRoundedRect(vg, cx + 12.0f, ly + 12.0f, lado, lado, 12.0f);
+            nvgRoundedRect(vg, ix, iy, lado, lado, k == 0 ? 14.0f : 12.0f);
             if (img > 0)
-                nvgFillPaint(vg, nvgImagePattern(vg, cx + 12.0f, ly + 12.0f, lado, lado, 0, img, this->getAlpha()));
+                nvgFillPaint(vg, nvgImagePattern(vg, ix, iy, lado, lado, 0, img, this->getAlpha()));
             else
                 nvgFillColor(vg, this->a(oqb::velo(30)));
             nvgFill(vg);
-            const float tx = cx + lado + 26.0f, tw = w - lado - 40.0f;
-            if (tw < 40.0f) continue;
-            if (k == 0) {
-                nvgFontSize(vg, 13.0f);
-                nvgFillColor(vg, this->a(oqb::doradoTexto()));
-                nvgBeginPath(vg);
-                nvgText(vg, tx, ly + 30.0f, "menus/ports/destacado"_i18n.c_str(), nullptr);
-                nvgFontSize(vg, 22.0f);
-                nvgFillColor(vg, texto);
-                nvgBeginPath(vg);
-                nvgText(vg, tx, ly + 60.0f, cortar(vg, p.nombre, tw).c_str(), nullptr);
-                const std::string meta = p.partesDe(0) > 1 ? (p.totalDe(0) > 0 ? fmt::format("menus/ports/meta_partes"_i18n, tamano(p.totalDe(0)), p.partesDe(0))
-                                                                                : fmt::format("menus/ports/partes"_i18n, p.partesDe(0)))
-                                                             : tamano(p.total());
-                nvgFontSize(vg, 14.0f);
-                nvgFillColor(vg, tenue);
-                nvgBeginPath(vg);
-                nvgText(vg, tx, ly + 90.0f, cortar(vg, meta, tw).c_str(), nullptr);
-                const int e = p.estado();
-                const bool nueva = p.versionNueva();
-                const char* clave = nueva ? "menus/ports/estado_nueva" : e == 1 ? "menus/ports/estado_si" : (e == 2 ? "menus/ports/estado_medias" : "menus/ports/estado_no");
-                nvgFillColor(vg, nueva ? this->a(nvgRGB(143, 211, 240)) : e == 1 ? this->a(oqb::esmeralda()) : (e == 2 ? this->a(oqb::doradoTexto()) : tenue));
-                nvgBeginPath(vg);
-                nvgText(vg, tx, ly + 114.0f, i18n::getStr(clave).c_str(), nullptr);
-            }
-            else {
+            NVGcolor color;
+            const std::string estado = estadoDe(p, color);
+            if (k > 0) {
+                nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
                 nvgFontSize(vg, 15.0f);
                 nvgFillColor(vg, texto);
                 nvgBeginPath(vg);
-                nvgText(vg, tx, ly + alto / 2, cortar(vg, p.nombre, tw).c_str(), nullptr);
+                nvgText(vg, cx + w / 2, ly + 128.0f, cortar(vg, p.nombre, w - 24.0f).c_str(), nullptr);
+                nvgFontSize(vg, 13.0f);
+                nvgFillColor(vg, color);
+                nvgBeginPath(vg);
+                nvgText(vg, cx + w / 2, ly + 149.0f, estado.c_str(), nullptr);
+                nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+                continue;
+            }
+            const float tx = ix + lado + 18.0f, tw = cx + w - 18.0f - tx;
+            nvgFontSize(vg, 14.0f);
+            nvgFillColor(vg, this->a(oqb::acentoClaro()));
+            nvgBeginPath(vg);
+            nvgText(vg, tx, ly + 30.0f, "menus/ports/destacado"_i18n.c_str(), nullptr);
+            // El nombre: se achica si no entra, y al final se corta.
+            const int grande = vista::letraGrande(vg);
+            nvgFontFaceId(vg, grande >= 0 ? grande : regular);
+            const float tam = grande >= 0 ? 38.0f : 24.0f;
+            nvgFontSize(vg, tam);
+            if (const float mide = nvgTextBounds(vg, 0, 0, p.nombre.c_str(), nullptr, nullptr); mide > tw) nvgFontSize(vg, std::max(tam * 0.62f, tam * tw / mide));
+            nvgFillColor(vg, texto);
+            nvgBeginPath(vg);
+            nvgText(vg, tx, ly + 63.0f, cortar(vg, p.nombre, tw + 1.0f).c_str(), nullptr);
+            nvgFontFaceId(vg, regular);
+            float dx = tx;
+            const long long pesa = p.partesDe(0) > 1 ? p.totalDe(0) : p.total();
+            for (const auto& [dato, c] : {std::pair<std::string, NVGcolor>{estado, p.estado() == 0 ? texto : color}, {pesa > 0 ? tamano(pesa) : "", texto}}) {
+                if (dato.empty()) continue;
+                nvgFontSize(vg, 14.0f);
+                const float dw = nvgTextBounds(vg, 0, 0, dato.c_str(), nullptr, nullptr) + 24.0f;
+                nvgBeginPath(vg);
+                nvgRoundedRect(vg, dx, ly + 90.0f, dw, 28.0f, 14.0f);
+                nvgFillColor(vg, this->a(oqb::oscuro() ? nvgRGBA(20, 20, 24, 150) : nvgRGBA(255, 255, 255, 170)));
+                nvgFill(vg);
+                nvgStrokeColor(vg, this->a(oqb::velo(55)));
+                nvgStrokeWidth(vg, 1.0f);
+                nvgStroke(vg);
+                nvgFillColor(vg, c);
+                nvgBeginPath(vg);
+                nvgText(vg, dx + 12.0f, ly + 105.0f, dato.c_str(), nullptr);
+                dx += dw + 8.0f;
+            }
+            if (!p.nota.empty()) {
+                nvgFontSize(vg, 14.0f);
+                nvgFillColor(vg, coral);
+                nvgBeginPath(vg);
+                nvgText(vg, tx, ly + 138.0f, cortar(vg, p.nota, tw).c_str(), nullptr);
             }
         }
         // Puntos: cual se ve de cuantos.
@@ -2486,7 +2730,7 @@ void PortsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
             for (int k = 0; k < n; ++k) {
                 const bool sel = k == this->carr;
                 nvgBeginPath(vg);
-                nvgRoundedRect(vg, px, ly + alto + 10.0f, sel ? larga : pw, pw, pw / 2);
+                nvgRoundedRect(vg, px, ly + alto + 12.0f, sel ? larga : pw, pw, pw / 2);
                 nvgFillColor(vg, sel ? foco : borde);
                 nvgFill(vg);
                 px += (sel ? larga : pw) + sep;
@@ -2517,10 +2761,10 @@ void PortsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
         brls::Application::getGlobalHintsUpdateEvent()->fire();
     }
     {
-        const float bw = 250.0f;
+        const float bw = 218.0f;
         this->touchZone(lx, ly, bw, 40.0f, [] { pulsar(GLFW_GAMEPAD_BUTTON_X); });
         nvgBeginPath(vg);
-        nvgRoundedRect(vg, lx, ly, bw, 40.0f, 12.0f);
+        nvgRoundedRect(vg, lx, ly, bw, 38.0f, 19.0f);
         nvgFillColor(vg, fondo);
         nvgFill(vg);
         nvgStrokeColor(vg, borde);
@@ -2530,7 +2774,7 @@ void PortsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
         nvgFillColor(vg, this->filtro.empty() ? tenue : texto);
         nvgBeginPath(vg);
         const std::string b = this->filtro.empty() ? fmt::format("menus/ports/buscar"_i18n, enCat) : fmt::format("menus/ports/buscando"_i18n, this->filtro);
-        nvgText(vg, lx + 14.0f, ly + 20.0f, cortar(vg, b, bw - 28.0f).c_str(), nullptr);
+        nvgText(vg, lx + 20.0f, ly + 20.0f, cortar(vg, b, bw - 38.0f).c_str(), nullptr);
 
         const std::string chips[5] = {fmt::format("menus/ports/chip_todos"_i18n, enCat), fmt::format("menus/ports/chip_instalados"_i18n, instalados),
                                       fmt::format("menus/ports/chip_medias"_i18n, aMedias), fmt::format("menus/ports/chip_partes"_i18n, enPartes),
@@ -2540,7 +2784,7 @@ void PortsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
         for (const int i : this->chipsVisibles()) {
             const float w = nvgTextBounds(vg, 0, 0, chips[i].c_str(), nullptr, nullptr) + 26.0f;
             const bool sel = i == this->chip;
-            const bool ambar = i == 2 && aMedias > 0;
+            const bool falta = i == 2 && aMedias > 0;
             const bool azul = i == 4;
             this->touchZone(cx, ly, w, 40.0f, [this, i] {
                 this->chip = i;
@@ -2549,35 +2793,26 @@ void PortsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
         this->desliz.arriba();
             });
             nvgBeginPath(vg);
-            nvgRoundedRect(vg, cx, ly + 4.0f, w, 32.0f, 16.0f);
+            nvgRoundedRect(vg, cx, ly + 2.0f, w, 34.0f, 17.0f);
             if (sel) {
                 nvgFillColor(vg, texto);
                 nvgFill(vg);
             }
-            else if (ambar) {
-                nvgFillColor(vg, this->a(nvgRGBA(230, 185, 92, oqb::oscuro() ? 40 : 70)));
-                nvgFill(vg);
-            }
-            else if (azul) {
-                nvgFillColor(vg, this->a(nvgRGBA(143, 211, 240, oqb::oscuro() ? 40 : 70)));
-                nvgFill(vg);
-            }
             else {
+                nvgFillColor(vg, fondo);
+                nvgFill(vg);
                 nvgStrokeColor(vg, borde);
                 nvgStrokeWidth(vg, 1.0f);
                 nvgStroke(vg);
             }
-            nvgFillColor(vg, sel ? this->a(ctx->theme->backgroundColorRGB)
-                                 : ambar ? this->a(oqb::doradoTexto())
-                                 : azul  ? this->a(oqb::oscuro() ? nvgRGB(143, 211, 240) : nvgRGB(20, 90, 125))
-                                         : tenue);
+            nvgFillColor(vg, sel ? this->a(ctx->theme->backgroundColorRGB) : falta ? coral : azul ? celeste : texto);
             nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
             nvgBeginPath(vg);
-            nvgText(vg, cx + w / 2, ly + 21.0f, chips[i].c_str(), nullptr);
+            nvgText(vg, cx + w / 2, ly + 20.0f, chips[i].c_str(), nullptr);
             nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
             cx += w + 8.0f;
         }
-        ly += 60.0f;
+        ly += altoChips;
     }
 
     // La grilla.
@@ -2612,65 +2847,63 @@ void PortsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
         else
             nvgFillColor(vg, this->a(oqb::velo(30)));
         nvgFill(vg);
-        if (idx == this->elegido && conFoco) {
+        if (idx == this->elegido && conFoco && !this->enCarrusel) {
             nvgBeginPath(vg);
             nvgRoundedRect(vg, cx - 5.0f, cy - 5.0f, lado + 10.0f, lado + 10.0f, 18.0f);
             nvgStrokeColor(vg, foco);
             nvgStrokeWidth(vg, 3.0f);
             nvgStroke(vg);
         }
-        // Marcas sobre la portada.
+        /* Sobre la portada, solo lo que toca a esta consola: instalado, con una
+           version nueva o sin terminar. */
         const bool nueva = p.versionNueva();
-        if (nueva)
-            pildora(vg, cx + 7.0f, cy + 17.0f, "menus/ports/pildora_nueva"_i18n, 11.0f, this->a(nvgRGBA(10, 10, 8, 210)), this->a(nvgRGB(143, 211, 240)), 20.0f);
-        else if (p.recienActualizado())
-            pildora(vg, cx + 7.0f, cy + 17.0f, "menus/ports/pildora_actualizado"_i18n, 11.0f, this->a(nvgRGBA(10, 10, 8, 210)), this->a(nvgRGB(157, 234, 154)), 20.0f);
-        else if (p.actualizacion)
-            pildora(vg, cx + 7.0f, cy + 17.0f, "menus/ports/actualizacion"_i18n, 11.0f, this->a(nvgRGBA(10, 10, 8, 210)), this->a(nvgRGB(143, 211, 240)), 20.0f);
-        else if (p.partesDe(0) > 1)
-            pildora(vg, cx + 7.0f, cy + 17.0f, fmt::format("menus/ports/partes"_i18n, p.partesDe(0)), 11.0f, this->a(nvgRGBA(10, 10, 8, 210)), this->a(nvgRGB(242, 209, 107)), 20.0f);
         const int e = p.estado();
-        if (e == 1) check(vg, cx + lado - 20.0f, cy + lado - 20.0f, 13.0f, this->a(oqb::esmeralda()), this->a(oqb::sobreAcento()));
-        if (nueva) {
+        if (p.actualizacion)
+            pildora(vg, cx + 7.0f, cy + 17.0f, "menus/ports/actualizacion"_i18n, 11.0f, this->a(nvgRGBA(10, 10, 8, 210)), this->a(nvgRGB(143, 211, 240)), 20.0f);
+        if (e == 1 && !nueva) check(vg, cx + lado - 20.0f, cy + lado - 20.0f, 13.0f, this->a(oqb::esmeralda()), this->a(oqb::sobreAcento()));
+        if (nueva || e == 2) {
+            std::string banda;
+            if (nueva) {
+                const long long pesa = p.bytesActualizacion();
+                banda = pesa > 0 ? fmt::format("menus/ports/banda_actualizar_pesa"_i18n, tamano(pesa)) : "menus/ports/banda_actualizar"_i18n;
+            }
+            else {
+                const int faltan = p.partesDe(0) - p.instaladas();
+                banda = faltan < 1 ? "menus/ports/estado_medias"_i18n : faltan == 1 ? "menus/ports/falta_una"_i18n : fmt::format("menus/ports/faltan"_i18n, faltan);
+            }
             nvgBeginPath(vg);
-            nvgRoundedRectVarying(vg, cx, cy + lado - 26.0f, lado, 26.0f, 0, 0, 14.0f, 14.0f);
-            nvgFillColor(vg, this->a(nvgRGBA(143, 211, 240, 235)));
+            nvgRoundedRectVarying(vg, cx, cy + lado - 28.0f, lado, 28.0f, 0, 0, 14.0f, 14.0f);
+            nvgFillColor(vg, this->a(nvgRGBA(18, 20, 26, 238)));
             nvgFill(vg);
-            nvgFontSize(vg, 12.0f);
-            nvgFillColor(vg, this->a(nvgRGB(6, 30, 44)));
+            // Sobre fondo oscuro en los dos temas: los colores claros.
+            nvgFontSize(vg, 12.5f);
+            nvgFillColor(vg, this->a(nueva ? nvgRGB(143, 211, 240) : nvgRGB(255, 158, 102)));
             nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
             nvgBeginPath(vg);
-            const long long pesa = p.bytesActualizacion();
-            const std::string banda = pesa > 0 ? fmt::format("menus/ports/banda_actualizar_pesa"_i18n, tamano(pesa)) : "menus/ports/banda_actualizar"_i18n;
-            nvgText(vg, cx + lado / 2, cy + lado - 12.0f, banda.c_str(), nullptr);
+            nvgText(vg, cx + lado / 2, cy + lado - 13.0f, cortar(vg, banda, lado - 8.0f).c_str(), nullptr);
             nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
         }
-        if (e == 2 && !nueva) {
-            const int faltan = p.partesDe(0) - p.instaladas();
-            nvgBeginPath(vg);
-            nvgRoundedRectVarying(vg, cx, cy + lado - 26.0f, lado, 26.0f, 0, 0, 14.0f, 14.0f);
-            nvgFillColor(vg, this->a(nvgRGBA(230, 185, 92, 235)));
-            nvgFill(vg);
-            nvgFontSize(vg, 12.0f);
-            nvgFillColor(vg, this->a(nvgRGB(29, 20, 4)));
-            nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
-            nvgBeginPath(vg);
-            const std::string t = faltan == 1 ? "menus/ports/falta_una"_i18n : fmt::format("menus/ports/faltan"_i18n, faltan);
-            nvgText(vg, cx + lado / 2, cy + lado - 12.0f, t.c_str(), nullptr);
-            nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
-        }
-        // Nombre y tamano.
+        // Nombre y tamano, y si se actualizo hace poco en el catalogo.
         nvgFontSize(vg, 15.0f);
         nvgFillColor(vg, texto);
         nvgBeginPath(vg);
-        nvgText(vg, cx, cy + lado + 16.0f, cortar(vg, p.nombre, lado).c_str(), nullptr);
-        const std::string meta = p.partesDe(0) > 1 ? (p.totalDe(0) > 0 ? fmt::format("menus/ports/meta_partes"_i18n, tamano(p.totalDe(0)), p.partesDe(0))
-                                                                        : fmt::format("menus/ports/partes"_i18n, p.partesDe(0)))
-                                                     : tamano(p.total());
+        nvgText(vg, cx, cy + lado + 17.0f, cortar(vg, p.nombre, lado).c_str(), nullptr);
+        const long long total = p.partesDe(0) > 1 ? p.totalDe(0) : p.total();
+        const std::string meta = total > 0 ? tamano(total) : p.partesDe(0) > 1 ? fmt::format("menus/ports/n_partes"_i18n, p.partesDe(0)) : "";
         nvgFontSize(vg, 13.0f);
         nvgFillColor(vg, tenue);
         nvgBeginPath(vg);
-        nvgText(vg, cx, cy + lado + 36.0f, meta.c_str(), nullptr);
+        float mx = nvgText(vg, cx, cy + lado + 38.0f, meta.c_str(), nullptr);
+        if (p.recienActualizado()) {
+            const NVGcolor verde = this->a(oqb::verdeTexto());
+            if (!meta.empty()) mx += 8.0f;
+            nvgBeginPath(vg);
+            nvgCircle(vg, mx + 3.0f, cy + lado + 37.0f, 3.0f);
+            nvgFillColor(vg, verde);
+            nvgFill(vg);
+            nvgBeginPath(vg);
+            nvgText(vg, mx + 11.0f, cy + lado + 38.0f, cortar(vg, "menus/ports/nuevo"_i18n, cx + lado - mx - 11.0f).c_str(), nullptr);
+        }
     }
     // La barra del recorrido rapido: donde va y en que grupo.
     if (t < this->barraHasta && v.size() > 1) {

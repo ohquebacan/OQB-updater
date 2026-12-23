@@ -2,269 +2,174 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 
 #include "constants.hpp"
 #include "fs.hpp"
-#include "qrcodegen.h"
+#include "paginas_comunes.hpp"
 
 namespace i18n = brls::i18n;
 using namespace i18n::literals;
 
 namespace {
 
-    // Segundos antes de poder cerrarla.
+    // Segundos antes de poder cerrarla, para que alcance a leerse.
     constexpr long ESPERA = 4;
 
     constexpr const char APERTURAS_PATH[] = "/config/aio-switch-updater/aperturas.json";
 
+    class Cafe : public vista::Vista
+    {
+    public:
+        explicit Cafe(const std::string& url) : qr(url)
+        {
+            this->accion("menus/donar/later"_i18n, brls::Key::A, [this] { this->cerrar(); });
+            this->accion("brls/hints/back"_i18n, brls::Key::B, [this] { this->cerrar(); });
+        }
+
+    protected:
+        void pintar(const vista::Pincel& p) override
+        {
+            constexpr float ALTO = 430.0f, Y = 152.0f, ARTE_X = 60.0f, ARTE_W = 320.0f;
+            constexpr float TX = ARTE_X + ARTE_W + 44.0f, QR = 292.0f, QX = 1220.0f - QR, TW = QX - 44.0f - TX;
+
+            p.rect(ARTE_X, Y, ARTE_W, ALTO, 24.0f, vista::Pincel::suave(p.fuerte, 0.13f));
+            this->taza(p, ARTE_X + ARTE_W / 2 - 12.0f, Y + 214.0f);
+
+            nvgSave(p.vg);
+            const int letra = vista::letraTitulos(p.vg);
+            if (letra >= 0) nvgFontFaceId(p.vg, letra);
+            float y = p.parrafo(TX, Y + 30.0f, mayusculas("menus/donar/title"_i18n), 40.0f, p.texto, 300.0f, 44.0f);
+            nvgRestore(p.vg);
+            y = p.parrafo(TX, y + 16.0f, "menus/donar/corto"_i18n, 22.0f, p.claro, TW, 30.0f);
+            p.visto(TX + 12.0f, y + 30.0f, 12.0f);
+            p.izq(TX + 34.0f, y + 30.0f, "menus/donar/voluntario"_i18n, 18.0f, p.verde, TW - 34.0f);
+
+            const long falta = this->falta();
+            const float by = Y + ALTO - 36.0f;
+            p.boton(TX + 160.0f, by, falta > 0 ? fmt::format("{} ({})", "menus/donar/later"_i18n, falta) : "menus/donar/later"_i18n, falta <= 0, 320.0f);
+            this->toque(TX, by - 28.0f, 320.0f, 56.0f, [this] { this->cerrar(); });
+
+            this->qr.dibujar(p, QX, Y + 46.0f, QR);
+            p.centro(QX + QR / 2, Y + 46.0f + QR + 26.0f, "menus/donar/escanea"_i18n, 17.0f, p.tenue, QR);
+        }
+
+    private:
+        static std::string mayusculas(std::string t)
+        {
+            for (size_t i = 0; i < t.size(); ++i) {
+                unsigned char c = t[i];
+                if (c >= 'a' && c <= 'z') t[i] = c - 0x20;
+                // Las vocales con tilde y la enie (U+00E0 a U+00FE).
+                else if (c == 0xC3 && i + 1 < t.size()) {
+                    c = t[++i];
+                    if (c >= 0xA0 && c <= 0xBE && c != 0xB7) t[i] = c - 0x20;
+                }
+            }
+            return t;
+        }
+
+        /* La taza de las apps de OQB; en esta se llena como una descarga: caen
+           flechas, sube el porcentaje, sale el visto y vuelve a empezar. */
+        void taza(const vista::Pincel& p, float cx, float top) const
+        {
+            NVGcontext* vg = p.vg;
+            auto tono = [&p](unsigned char r, unsigned char g, unsigned char b) { return nvgRGBAf(r / 255.0f, g / 255.0f, b / 255.0f, p.alfa); };
+            const NVGcolor crema = tono(250, 244, 232), sombra = tono(222, 209, 188), marron = tono(92, 56, 34);
+            constexpr float W = 148.0f, H = 120.0f, LLENAR = 4.6f, LLENA = 1.6f, VACIAR = 0.8f;
+            const float izq = cx - W / 2, der = cx + W / 2;
+            const float t = std::chrono::duration<float>(std::chrono::steady_clock::now() - this->desde).count();
+            const float f = std::fmod(t, LLENAR + LLENA + VACIAR);
+            const float nivel = f < LLENAR ? f / LLENAR : f < LLENAR + LLENA ? 1.0f : 1.0f - (f - LLENAR - LLENA) / VACIAR;
+
+            nvgSave(vg);
+            nvgLineCap(vg, NVG_ROUND);
+            nvgLineJoin(vg, NVG_ROUND);
+            nvgStrokeWidth(vg, 7.0f);
+            if (f < LLENAR) {
+                for (int i = 0; i < 3; ++i) {
+                    const float k = std::fmod(t / 1.7f + i / 3.0f, 1.0f);
+                    const float x = cx + (i - 1) * 36.0f, y = top - 150.0f + k * 150.0f;
+                    nvgBeginPath(vg);
+                    nvgMoveTo(vg, x, y - 20.0f);
+                    nvgLineTo(vg, x, y + 14.0f);
+                    nvgMoveTo(vg, x - 12.0f, y + 3.0f);
+                    nvgLineTo(vg, x, y + 15.0f);
+                    nvgLineTo(vg, x + 12.0f, y + 3.0f);
+                    nvgStrokeColor(vg, vista::Pincel::suave(i == 1 ? p.fuerte : p.acento, std::clamp(std::min(k * 5.0f, (1.0f - k) * 5.0f), 0.0f, 1.0f)));
+                    nvgStroke(vg);
+                }
+            }
+            else {
+                const float ve = std::clamp(std::min((f - LLENAR) * 4.0f, 1.0f - (f - LLENAR - LLENA) * 3.0f), 0.0f, 1.0f);
+                const float y = top - 74.0f;
+                p.punto(cx, y, 30.0f, vista::Pincel::suave(p.fuerte, ve));
+                nvgBeginPath(vg);
+                nvgMoveTo(vg, cx - 13.0f, y);
+                nvgLineTo(vg, cx - 4.0f, y + 10.0f);
+                nvgLineTo(vg, cx + 14.0f, y - 10.0f);
+                nvgStrokeWidth(vg, 7.0f);
+                nvgStrokeColor(vg, vista::Pincel::suave(p.sobreAcento, ve));
+                nvgStroke(vg);
+            }
+
+            // Plato, asa y taza.
+            p.rect(cx - 108.0f, top + H + 9.0f, 216.0f, 14.0f, 7.0f, sombra);
+            nvgBeginPath(vg);
+            nvgEllipse(vg, der + 4.0f, top + 48.0f, 27.0f, 29.0f);
+            nvgStrokeWidth(vg, 14.0f);
+            nvgStrokeColor(vg, sombra);
+            nvgStroke(vg);
+            nvgBeginPath(vg);
+            nvgRoundedRectVarying(vg, izq, top, W, H, 10.0f, 10.0f, 50.0f, 50.0f);
+            nvgFillPaint(vg, nvgLinearGradient(vg, izq + W * 0.45f, top, der, top, crema, sombra));
+            nvgFill(vg);
+
+            // El hueco y, recortado a su altura, el cafe con una ola suave.
+            const float hx = izq + 13.0f, hy = top + 12.0f, hw = W - 26.0f, hh = H - 25.0f;
+            auto hueco = [&](NVGcolor c) {
+                nvgBeginPath(vg);
+                nvgRoundedRectVarying(vg, hx, hy, hw, hh, 6.0f, 6.0f, 39.0f, 39.0f);
+                nvgFillColor(vg, c);
+                nvgFill(vg);
+            };
+            hueco(vista::Pincel::suave(marron, 0.16f));
+            const float sup = hy + hh - (hh - 5.0f) * nivel;
+            auto cafe = [&](auto dibujar) {
+                // En franjas, para que la ola siga la forma del hueco.
+                for (float x = 0.0f; x < hw; x += 4.0f) {
+                    const float y = sup + std::sin(x * 0.07f + t * 4.0f) * 2.2f * std::min(1.0f, nivel * 4.0f);
+                    nvgSave(vg);
+                    nvgIntersectScissor(vg, hx + x, y, std::min(4.0f, hw - x), std::max(0.0f, hy + hh - y));
+                    dibujar();
+                    nvgRestore(vg);
+                }
+            };
+            cafe([&] { hueco(marron); });
+
+            // El porcentaje: marron fuera del cafe y crema dentro.
+            const int letra = vista::letraTitulos(vg);
+            if (letra >= 0) nvgFontFaceId(vg, letra);
+            const std::string pct = fmt::format("{}%", static_cast<int>(std::lround(nivel * 100.0f)));
+            p.centro(cx, top + 62.0f, pct, 30.0f, marron, hw);
+            cafe([&] { p.centro(cx, top + 62.0f, pct, 30.0f, crema, hw); });
+            nvgRestore(vg);
+        }
+
+        long falta() const { return ESPERA - (long)std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - this->desde).count(); }
+        void cerrar()
+        {
+            if (this->falta() <= 0) brls::Application::popView();
+        }
+        const vista::Qr qr;
+        const std::chrono::steady_clock::time_point desde = std::chrono::steady_clock::now();
+    };
+
 }  // namespace
 
-QrCodeView::QrCodeView(const std::string& text) : qr(qrcodegen_BUFFER_LEN_MAX)
-{
-    std::vector<uint8_t> temp(qrcodegen_BUFFER_LEN_MAX);
-    if (qrcodegen_encodeText(text.c_str(), temp.data(), this->qr.data(), qrcodegen_Ecc_LOW,
-                             qrcodegen_VERSION_MIN, qrcodegen_VERSION_MAX, qrcodegen_Mask_AUTO, true))
-        this->size = qrcodegen_getSize(this->qr.data());
-}
-
-void QrCodeView::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned height, brls::Style* style, brls::FrameContext* ctx)
-{
-    if (this->size <= 0)
-        return;
-    const int margen = 4;
-    const int side = std::min(width, height);
-    const float celda = static_cast<float>(side) / (this->size + 2 * margen);
-    const float ox = x + (static_cast<int>(width) - side) / 2.f, oy = y + (static_cast<int>(height) - side) / 2.f;
-    nvgBeginPath(vg);
-    /* Se desvanece junto con su ventana. Con el mismo alfa que el texto, un cuadro
-       blanco sobre fondo oscuro se sigue viendo cuando el resto ya casi no: con el
-       alfa al cuadrado se apaga al mismo ritmo a la vista. */
-    const float al = this->getAlpha();
-    const unsigned char k = static_cast<unsigned char>(std::clamp(al * al, 0.0f, 1.0f) * 255.0f);
-    nvgFillColor(vg, nvgRGBA(255, 255, 255, k));
-    nvgRect(vg, ox, oy, side, side);
-    nvgFill(vg);
-    nvgBeginPath(vg);
-    nvgFillColor(vg, nvgRGBA(0, 0, 0, k));
-    for (int fy = 0; fy < this->size; fy++)
-        for (int fx = 0; fx < this->size; fx++)
-            if (qrcodegen_getModule(this->qr.data(), fx, fy))
-                nvgRect(vg, ox + (fx + margen) * celda, oy + (fy + margen) * celda, celda + 0.5f, celda + 0.5f);
-    nvgFill(vg);
-}
-
-QrFilaView::QrFilaView(const std::string& url, const std::string& texto) : qr(new QrCodeView(url)), texto(texto)
-{
-    this->qr->setParent(this);
-    this->setHeight(280);
-}
-
-QrFilaView::~QrFilaView()
-{
-    delete this->qr;
-}
-
-void QrFilaView::layout(NVGcontext* vg, brls::Style* style, brls::FontStash* stash)
-{
-    const int margen = 20;
-    const int lado = this->height - margen * 2;
-    this->qr->setBoundaries(this->x + margen, this->y + margen, lado, lado);
-}
-
-void QrFilaView::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned height, brls::Style* style, brls::FrameContext* ctx)
-{
-    this->qr->frame(ctx);
-    const int margen = 20;
-    const int lado = height - margen * 2;
-    const float tx = x + margen + lado + 36;
-    const float ancho = width - (tx - x) - margen;
-    nvgFontFaceId(vg, ctx->fontStash->regular);
-    nvgFontSize(vg, style->Label.regularFontSize);
-    nvgTextLineHeight(vg, 1.4f);
-    nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
-    nvgFillColor(vg, this->a(ctx->theme->textColor));
-    float caja[4];
-    nvgTextBoxBounds(vg, 0, 0, ancho, this->texto.c_str(), nullptr, caja);
-    nvgBeginPath(vg);
-    nvgTextBox(vg, tx, y + (height - (caja[3] - caja[1])) / 2.0f, ancho, this->texto.c_str(), nullptr);
-}
-
-DonarPage::DonarPage(const std::string& url)
-{
-    this->qr = new QrCodeView(url);
-    this->qr->setParent(this);
-
-    this->title = new brls::Label(brls::LabelStyle::DIALOG, "menus/donar/title"_i18n, true);
-    this->title->setHorizontalAlign(NVG_ALIGN_LEFT);
-    this->title->setParent(this);
-
-    this->label = new brls::Label(brls::LabelStyle::REGULAR, "menus/donar/text"_i18n, true);
-    this->label->setHorizontalAlign(NVG_ALIGN_LEFT);
-    this->label->setParent(this);
-
-    this->button = (new brls::Button(brls::ButtonStyle::REGULAR))->setLabel("menus/donar/later"_i18n);
-    this->button->setParent(this);
-    this->button->getClickEvent()->subscribe([](View* view) { brls::Application::popView(); });
-
-    // Solo se cierra con el boton, cuando termina la cuenta.
-    this->registerAction("", brls::Key::B, [] { return true; });
-}
-
-void DonarPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned height, brls::Style* style, brls::FrameContext* ctx)
-{
-    const auto now = std::chrono::high_resolution_clock::now();
-    const long missing = std::max(ESPERA - std::chrono::duration_cast<std::chrono::seconds>(now - start).count(), 0l);
-    const std::string text = "menus/donar/later"_i18n;
-    if (missing > 0) {
-        this->button->setLabel(fmt::format("{} ({})", text, missing));
-        this->button->setState(brls::ButtonState::DISABLED);
-    }
-    else {
-        this->button->setLabel(text);
-        this->button->setState(brls::ButtonState::ENABLED);
-    }
-    this->button->invalidate();
-
-    // Fondo atenuado y el panel, con los colores de los dialogos del sistema.
-    nvgBeginPath(vg);
-    nvgFillColor(vg, this->a(ctx->theme->dialogBackdrop));
-    nvgRect(vg, x, y, width, height);
-    nvgFill(vg);
-    nvgBeginPath(vg);
-    nvgFillColor(vg, this->a(ctx->theme->dialogColor));
-    nvgRoundedRect(vg, this->panelX, this->panelY, this->panelW, this->panelH, style->Dialog.cornerRadius);
-    nvgFill(vg);
-
-    this->qr->frame(ctx);
-    this->title->frame(ctx);
-    this->label->frame(ctx);
-    this->button->frame(ctx);
-}
-
-brls::View* DonarPage::getDefaultFocus()
-{
-    return this->button;
-}
-
-void DonarPage::layout(NVGcontext* vg, brls::Style* style, brls::FontStash* stash)
-{
-    // El QR a la izquierda y el texto a su derecha, centrados en la pantalla.
-    const int qrSide = std::min<int>(this->height * 0.5f, 340);
-    const int gap = 60;
-    const int textWidth = std::min<int>(this->width * 0.45f, 560);
-    const int left = this->x + (this->width - (qrSide + gap + textWidth)) / 2;
-    const int area = this->height - style->CrashFrame.buttonHeight * 3;
-
-    this->title->setWidth(textWidth);
-    this->title->invalidate(true);
-    this->label->setWidth(textWidth);
-    this->label->invalidate(true);
-    const int textHeight = this->title->getHeight() + 24 + this->label->getHeight();
-    const int top = this->y + (area - std::max(textHeight, qrSide)) / 2;
-
-    this->qr->setBoundaries(left, top + (std::max(textHeight, qrSide) - qrSide) / 2, qrSide, qrSide);
-
-    const int textTop = top + (std::max(textHeight, qrSide) - textHeight) / 2;
-    this->title->setBoundaries(left + qrSide + gap, textTop, textWidth, this->title->getHeight());
-    this->label->setBoundaries(left + qrSide + gap, textTop + this->title->getHeight() + 24, textWidth, this->label->getHeight());
-
-    // El boton, debajo del contenido; y el panel, alrededor de todo.
-    const int margen = 40;
-    const int contenidoAlto = std::max(textHeight, qrSide);
-    const int botonY = top + contenidoAlto + margen;
-    this->button->setBoundaries(
-        this->x + this->width / 2 - style->CrashFrame.buttonWidth / 2,
-        botonY,
-        style->CrashFrame.buttonWidth,
-        style->CrashFrame.buttonHeight);
-    this->button->invalidate();
-
-    this->panelX = left - margen;
-    this->panelY = top - margen;
-    this->panelW = qrSide + gap + textWidth + margen * 2;
-    this->panelH = (botonY + style->CrashFrame.buttonHeight + margen) - this->panelY;
-
-    start = std::chrono::high_resolution_clock::now() + std::chrono::milliseconds(150);
-}
-
-DonarPage::~DonarPage()
-{
-    delete this->qr;
-    delete this->title;
-    delete this->label;
-    delete this->button;
-}
-
-QrStagePage::QrStagePage(brls::StagedAppletFrame* frame, const std::string& title, const std::string& text, const std::string& url) : frame(frame)
-{
-    this->qr = new QrCodeView(url);
-    this->qr->setParent(this);
-    this->title = new brls::Label(brls::LabelStyle::DIALOG, title, true);
-    this->title->setHorizontalAlign(NVG_ALIGN_LEFT);
-    this->title->setParent(this);
-    this->label = new brls::Label(brls::LabelStyle::REGULAR, text, true);
-    this->label->setHorizontalAlign(NVG_ALIGN_LEFT);
-    this->label->setParent(this);
-    this->button = (new brls::Button(brls::ButtonStyle::PRIMARY))->setLabel("menus/common/continue"_i18n);
-    this->button->setParent(this);
-    this->button->getClickEvent()->subscribe([this](View* view) {
-        if (!this->frame->isLastStage())
-            this->frame->nextStage();
-    });
-}
-
-void QrStagePage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned height, brls::Style* style, brls::FrameContext* ctx)
-{
-    this->qr->frame(ctx);
-    this->title->frame(ctx);
-    this->label->frame(ctx);
-    this->button->frame(ctx);
-}
-
-brls::View* QrStagePage::getDefaultFocus()
-{
-    return this->button;
-}
-
-void QrStagePage::layout(NVGcontext* vg, brls::Style* style, brls::FontStash* stash)
-{
-    // Igual que la invitacion a donar: QR a la izquierda, texto a la derecha.
-    const int qrSide = std::min<int>(this->height * 0.5f, 300);
-    const int gap = 50;
-    const int textWidth = std::min<int>(this->width * 0.5f, 560);
-    const int left = this->x + (this->width - (qrSide + gap + textWidth)) / 2;
-    const int area = this->height - style->CrashFrame.buttonHeight * 3;
-
-    this->title->setWidth(textWidth);
-    this->title->invalidate(true);
-    this->label->setWidth(textWidth);
-    this->label->invalidate(true);
-    const int textHeight = this->title->getHeight() + 24 + this->label->getHeight();
-    const int alto = std::max(textHeight, qrSide);
-    const int top = this->y + (area - alto) / 2;
-
-    this->qr->setBoundaries(left, top + (alto - qrSide) / 2, qrSide, qrSide);
-    const int textTop = top + (alto - textHeight) / 2;
-    this->title->setBoundaries(left + qrSide + gap, textTop, textWidth, this->title->getHeight());
-    this->label->setBoundaries(left + qrSide + gap, textTop + this->title->getHeight() + 24, textWidth, this->label->getHeight());
-
-    this->button->setBoundaries(
-        this->x + this->width / 2 - style->CrashFrame.buttonWidth / 2,
-        this->y + (this->height - style->CrashFrame.buttonHeight * 2),
-        style->CrashFrame.buttonWidth,
-        style->CrashFrame.buttonHeight);
-    this->button->invalidate();
-}
-
-QrStagePage::~QrStagePage()
-{
-    delete this->qr;
-    delete this->title;
-    delete this->label;
-    delete this->button;
-}
-
 namespace donar {
+
+    void abrir(const std::string& url) { vista::abrir("menus/donar/support_title"_i18n, new Cafe(url)); }
 
     void showIfDue(const std::string& url)
     {
@@ -287,7 +192,7 @@ namespace donar {
             return;
         registro["ultima_donar"] = ahora;
         fs::writeJsonToFile(registro, APERTURAS_PATH);
-        brls::Application::pushView(new DonarPage(url));
+        abrir(url);
     }
 
 }  // namespace donar

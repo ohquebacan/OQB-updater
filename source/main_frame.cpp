@@ -15,8 +15,7 @@
 #include <cctype>
 #include <thread>
 
-#include "about_tab.hpp"
-#include "dialogo_centrado.hpp"
+#include "ventana_aviso.hpp"
 #include "current_cfw.hpp"
 #include "iconos_oqb.hpp"
 #include "inicio_tab.hpp"
@@ -40,7 +39,6 @@
 #include "progress_event.hpp"
 #include <filesystem>
 #include "extract.hpp"
-#include "language_tab.hpp"
 #include "list_download_tab.hpp"
 #include "openpak_tab.hpp"
 #include "ports_page.hpp"
@@ -270,7 +268,7 @@ MainFrame::MainFrame() : TabFrame()
     std::string tag = conectado ? tagGuardado : "";
     this->latestTag = tag;
     this->pieBase = fmt::format("menus/main/footer_text"_i18n,
-                                (!tag.empty() && tag != AppVersion) ? AppVersion + "menus/main/new_update"_i18n : AppVersion,
+                                appUpdate::isAvailable(tag) ? AppVersion + "menus/main/new_update"_i18n : AppVersion,
                                 R_SUCCEEDED(fs::getFreeStorageSD(freeStorage)) ? (float)freeStorage / 0x40000000 : -1);
     this->pieActual = this->pieBase;
     this->setFooterText(this->pieBase);
@@ -513,7 +511,7 @@ MainFrame::MainFrame() : TabFrame()
         auto ir = [this, tag, donar, copia, conBacan, packNuevo, appNueva, clavePack, llavesEstado, firmwareConsola, esErista, wbVersion, wbUrl, links](InicioTab::Destino d) {
             switch (d) {
                 case InicioTab::Destino::Memoria:
-                    brls::PopupFrame::open("menus/memoria/titulo"_i18n, new MemoriaPage(), "menus/memoria/sub"_i18n, "");
+                    memoria::abrir();
                     return;
                 case InicioTab::Destino::Estado: {
                     // Rediseno: protecciones, Cliente OQB y apoyo (los datos de la consola ya estan en Inicio).
@@ -554,7 +552,7 @@ MainFrame::MainFrame() : TabFrame()
                     /* Con el flujo de siempre (pantallas de progreso), no desde los
                        botones de un Dialog: hacerlo ahi mientras el Dialog se cerraba
                        y abrir otro encima botaba la app (crash 10-nov 04:16). */
-                    brls::StagedAppletFrame* frame = new brls::StagedAppletFrame();
+                    brls::StagedAppletFrame* frame = new MarcoEtapas();
                     frame->setTitle(fmt::format("Warmboot {}", wbVersion));
                     ConfirmPage* explica = new ConfirmPage(frame, fmt::format("menus/inicio/wb_explica"_i18n, wbVersion, wbVersion));
                     explica->explicacion();
@@ -588,7 +586,7 @@ MainFrame::MainFrame() : TabFrame()
                     else if (llavesEstado == 1) texto = fmt::format("menus/inicio/llaves_explica_viejas"_i18n, firmwareConsola);
                     else texto = "menus/inicio/llaves_explica_ok"_i18n;
                     if (!util::existeEnSd(payload)) {
-                        brls::Dialog* d = new brls::Dialog(texto + "\n\n" + "menus/inicio/llaves_sin_payload"_i18n);
+                        VentanaAviso* d = new VentanaAviso(texto + "\n\n" + "menus/inicio/llaves_sin_payload"_i18n);
                         d->addButton("menus/common/ok"_i18n, [d](brls::View*) { d->close(); });
                         d->setCancelable(true);
                         d->open();
@@ -596,7 +594,7 @@ MainFrame::MainFrame() : TabFrame()
                     }
                     /* En Mariko (con chip) no se puede reiniciar directo a un payload:
                        la consola vuelve a hekate y Lockpick se elige en Payloads. */
-                    brls::Dialog* d = new DialogoCentrado(texto + "\n\n" + (esErista ? "menus/inicio/llaves_pasos"_i18n : "menus/inicio/llaves_pasos_mariko"_i18n), 460);
+                    VentanaAviso* d = new VentanaAviso(texto + "\n\n" + (esErista ? "menus/inicio/llaves_pasos"_i18n : "menus/inicio/llaves_pasos_mariko"_i18n));
                     d->addButton("menus/inicio/llaves_ahora_no"_i18n, [d](brls::View*) { d->close(); });
                     d->addButton(esErista ? "menus/inicio/llaves_reiniciar"_i18n : "menus/inicio/llaves_reiniciar_hekate"_i18n, [d, payload, esErista](brls::View*) {
                         d->close();
@@ -604,6 +602,7 @@ MainFrame::MainFrame() : TabFrame()
                         else util::shutDown(true);
                     });
                     d->setCancelable(true);
+                    d->principal(1, false);
                     d->open();
                     return;
                 }
@@ -681,7 +680,9 @@ MainFrame::MainFrame() : TabFrame()
     if (conNextendo) {
         PaginaOqb::Opciones op;
         op.forma = PaginaOqb::Forma::Secciones;
-        this->addTab("OpenPak", vistaNextendo = new PaginaOqb("OPENPAK", "menus/inicio/sub_openpak"_i18n, new OpenPakTab(nxlinks), op));
+        op.compacta = 2;
+        op.colorTitulos = OpenPakTab::colorTitulos;
+        this->addTab("OpenPak", vistaNextendo = new PaginaOqb("OPENPAK", "menus/inicio/sub_openpak"_i18n, new OpenPakTab(nxlinks, tag), op));
         this->itemNextendo = entrada(iconos::Icono::Nextendo);
         arranque::marca("ventana: pestaña openpak");
         this->nextendoFunciona = datos.nextendoFunciona;
@@ -692,6 +693,8 @@ MainFrame::MainFrame() : TabFrame()
     if (NexusTab::available(nxlinks)) {
         PaginaOqb::Opciones op;
         op.forma = PaginaOqb::Forma::Secciones;
+        op.compacta = 1;
+        op.colorTitulos = NexusTab::colorTitulos;
         auto reinstalar = [this](const std::string& clave) { return this->tabPacks && this->tabPacks->instalarPorClave(clave); };
         this->addTab("Nexus USB", new PaginaOqb("NEXUS BACÁN", NexusTab::subtitulo(), new NexusTab(nxlinks, packsGuardado, reinstalar), op));
         this->itemNexus = entrada(iconos::Icono::Usb);
@@ -708,10 +711,7 @@ MainFrame::MainFrame() : TabFrame()
 
     if (!util::getBoolValue(hideStatus, "tools")) {
         linea();
-        PaginaOqb::Opciones op;
-        op.forma = PaginaOqb::Forma::Grupos;
-        this->addTab("menus/main/tools"_i18n, new PaginaOqb("menus/inicio/titulo_tools"_i18n, "menus/inicio/sub_tools"_i18n,
-                                                         new ToolsTab(tag, util::getValueFromKey(nxlinks, "payloads"), erista, hideStatus, nxlinks), op));
+        this->addTab("menus/main/tools"_i18n, new ToolsTab(tag, erista, hideStatus, nxlinks));
         entrada(iconos::Icono::Herramientas);
     }
     arranque::marca("ventana: pestaña ajustes");
@@ -902,7 +902,26 @@ void MainFrame::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
        lento. Otro color y otro ritmo que el aviso verde de las apps, para que
        se lea como una invitacion y no como algo pendiente. */
     /* Encendido y quieto cuando Nextendo esta funcionando: se ve que esta activo. */
-    if (this->nextendoItem && (!OpenPakTab::seen() || this->nextendoFunciona)) {
+    /* Coral y latiendo si en OpenPak falta algo (reiniciar, reaplicar). */
+    if (this->itemNextendo && OpenPakTab::necesita()) {
+        static const auto inicioO = std::chrono::steady_clock::now();
+        const float t = std::chrono::duration<float>(std::chrono::steady_clock::now() - inicioO).count();
+        const float respiro = 0.5f + 0.5f * std::sin(t * 1.8f);
+        brls::View* item = this->itemNextendo;
+        const float cy = item->getY() + item->getHeight() / 2.0f;
+        const float cx = item->getX() + item->getWidth() - style->Sidebar.Item.padding - 16.0f;
+        nvgBeginPath(vg);
+        nvgCircle(vg, cx, cy, 9.0f + 3.0f * respiro);
+        NVGcolor halo = OpenPakTab::colorAviso();
+        halo.a = (30 + 40 * respiro) / 255.0f;
+        nvgFillColor(vg, this->a(halo));
+        nvgFill(vg);
+        nvgBeginPath(vg);
+        nvgCircle(vg, cx, cy, 5.0f);
+        nvgFillColor(vg, this->a(OpenPakTab::colorAviso()));
+        nvgFill(vg);
+    }
+    else if (this->nextendoItem && (!OpenPakTab::seen() || this->nextendoFunciona)) {
         static const auto inicioN = std::chrono::steady_clock::now();
         const float t = std::chrono::duration<float>(std::chrono::steady_clock::now() - inicioN).count();
         const float respiro = this->nextendoFunciona ? 1.0f : 0.5f + 0.5f * std::sin(t * 1.4f);

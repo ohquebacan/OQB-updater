@@ -2,23 +2,27 @@
 
 #include <switch.h>
 
+#include <algorithm>
 #include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <functional>
 #include <memory>
 
+#include "app_update.hpp"
 #include "confirm_page.hpp"
-#include "donar_page.hpp"
 #include "fs.hpp"
 #include "hora.hpp"
 #include "openpak_oqb.hpp"
 #include "oqb_theme.hpp"
 #include "pagina_oqb.hpp"
+#include "paginas_comunes.hpp"
 #include "pack_list_item.hpp"
 #include "progress_event.hpp"
 #include "utils.hpp"
+#include "vista_oqb.hpp"
 #include "worker_page.hpp"
+#include "ventana_aviso.hpp"
 
 namespace i18n = brls::i18n;
 using namespace i18n::literals;
@@ -26,7 +30,6 @@ using namespace i18n::literals;
 namespace {
 
     constexpr const char VISTO_PATH[] = "/config/aio-switch-updater/openpak_visto";
-    constexpr const char CONFIRMADOS_PATH[] = "/config/aio-switch-updater/openpak_checklist.json";
     constexpr const char WEB[] = "https://openpak.org";
     constexpr const char DISCORD[] = "https://discord.gg/dmztkueT5u";  // el de openpak.org y su documentación
 
@@ -39,63 +42,11 @@ namespace {
     // Para probar sin publicar: un zip en la SD gana a la descarga.
     constexpr const char ZIP_LOCAL[] = "/config/aio-switch-updater/openpak/";
     int visto = -1;
+    bool algoPendiente = false;
+    constexpr const char WEB_ESTADO[] = "https://status.openpak.org";
 
     // El error del último paso, para decirlo al volver a la sección.
     std::string pendiente;
-
-    // Un párrafo que puede tener el foco sin mostrar el marco.
-    class Parrafo : public brls::Label
-    {
-    public:
-        using brls::Label::Label;
-        brls::View* getDefaultFocus() override { return this; }
-        void onFocusGained() override
-        {
-            this->focused = true;
-            this->getFocusEvent()->fire(this);
-            if (this->hasParent()) this->getParent()->onChildFocusGained(this);
-        }
-    };
-
-    void abrirDetalle(const std::string& titulo, const std::string& cuerpo, const std::string& qr,
-                      std::function<void(bool)> alResponder = nullptr)
-    {
-        brls::List* l = new brls::List();
-        Parrafo* texto = new Parrafo(brls::LabelStyle::REGULAR, cuerpo, true);
-        texto->setFontSize(brls::Application::getStyle()->Label.descriptionFontSize + 2);
-        l->addView(texto);
-        if (!qr.empty()) l->addView(new QrFilaView(qr, "menus/openpak/scan"_i18n));
-        if (alResponder) {
-            brls::ListItem* si = new brls::ListItem("menus/openpak/done_yes"_i18n);
-            si->getClickEvent()->subscribe([alResponder](brls::View*) { alResponder(true); brls::Application::popView(); });
-            l->addView(si);
-            brls::ListItem* no = new brls::ListItem("menus/openpak/done_no"_i18n);
-            no->getClickEvent()->subscribe([alResponder](brls::View*) { alResponder(false); brls::Application::popView(); });
-            l->addView(no);
-        }
-        else {
-            brls::ListItem* volver = new brls::ListItem("menus/common/back"_i18n);
-            volver->getClickEvent()->subscribe([](brls::View*) { brls::Application::popView(); });
-            l->addView(volver);
-        }
-        brls::AppletFrame* frame = new brls::AppletFrame(true, true);
-        frame->setContentView(l);
-        brls::PopupFrame::open(titulo, frame, "", "");
-    }
-
-    bool confirmado(const std::string& clave)
-    {
-        const nlohmann::ordered_json j = fs::parseJsonFile(CONFIRMADOS_PATH);
-        return j.is_object() && j.contains(clave) && j[clave].is_boolean() && j[clave].get<bool>();
-    }
-
-    void guardarConfirmado(const std::string& clave, bool valor)
-    {
-        nlohmann::ordered_json j = fs::parseJsonFile(CONFIRMADOS_PATH);
-        if (!j.is_object()) j = nlohmann::ordered_json::object();
-        j[clave] = valor;
-        fs::writeJsonToFile(j, CONFIRMADOS_PATH);
-    }
 
     std::string otraNand(const openpakOqb::Estado& e) { return e.emummc == 0 ? "emuMMC" : "sysMMC"; }
     std::string aquiNand(const openpakOqb::Estado& e) { return e.emummc == 0 ? "sysMMC" : "emuMMC"; }
@@ -109,14 +60,12 @@ namespace {
 
     /* Un flujo de pasos: explicación, el trabajo y el final. `reiniciar`: el
        final ofrece reiniciar (lo que cambia se aplica al arrancar). */
-    void flujo(const std::string& titulo, const std::string& explica, std::function<void()> trabajo, const std::string& final, bool reiniciar)
+    void flujo(const std::string& titulo, std::function<brls::View*(brls::StagedAppletFrame*)> explica, std::function<void()> trabajo, const std::string& final, bool reiniciar)
     {
         pendiente.clear();
-        brls::StagedAppletFrame* frame = new brls::StagedAppletFrame();
+        brls::StagedAppletFrame* frame = new MarcoEtapas();
         frame->setTitle(titulo);
-        ConfirmPage* c = new ConfirmPage(frame, explica);
-        c->explicacion();
-        frame->addStage(c);
+        frame->addStage(explica(frame));
         frame->addStage(new WorkerPage(frame, "menus/openpak/working"_i18n, [trabajo]() {
             trabajo();
             pendiente = openpakOqb::ultimoError();
@@ -127,6 +76,15 @@ namespace {
         else
             frame->addStage(new ConfirmPage_Done(frame, final));
         brls::Application::pushView(frame);
+    }
+
+    void flujo(const std::string& titulo, const std::string& explica, std::function<void()> trabajo, const std::string& final, bool reiniciar)
+    {
+        flujo(titulo, [explica](brls::StagedAppletFrame* frame) -> brls::View* {
+            ConfirmPage* c = new ConfirmPage(frame, explica);
+            c->explicacion();
+            return c;
+        }, trabajo, final, reiniciar);
     }
 
     std::string t(const std::string& clave) { return i18n::getStr("menus/openpak/" + clave); }
@@ -211,84 +169,37 @@ namespace {
         }
     }
 
-    /* El resultado: arriba la conclusión en una franja, y las 9 pruebas en dos
-       columnas, cada una con su valor en verde, dorado o gris. */
-    class ResultadoDiag : public ConfirmPage_Done
+    // El resultado: arriba la conclusión y las 9 pruebas en dos columnas.
+    vista::Comprobacion::Datos resumirDiag(const diagnostics& r)
     {
-        std::shared_ptr<diagnostics> d;
-
-    public:
-        ResultadoDiag(brls::StagedAppletFrame* frame, std::shared_ptr<diagnostics> d) : ConfirmPage_Done(frame, ""), d(std::move(d)) {}
-
-        void draw(NVGcontext* vg, int x, int y, unsigned width, unsigned height, brls::Style* style, brls::FrameContext* ctx) override
-        {
-            ConfirmPage_Done::draw(vg, x, y, width, height, style, ctx);
-            static const char* const filas[] = {"diag_hosts", "diag_cert", "diag_dns", "diag_profile", "diag_auth",
-                                                "diag_udp1", "diag_udp2", "diag_nat", "diag_reboot"};
-            const diagnostics& r = *this->d;
-            const float m = 90.0f, ancho = width - 2 * m, x0 = x + m;
-            nvgFontFaceId(vg, ctx->fontStash->regular);
-
-            // La conclusión.
-            const std::string consejo = consejoDiag(r);
-            const bool bien = consejo == t("diag_tip_ok");
-            NVGcolor c = bien ? oqb::verdeTexto() : oqb::doradoTexto(), fondo = c, borde = c;
-            fondo.a = 0.10f;
-            borde.a = 0.45f;
-            caja(vg, x0, y + 20, ancho, 70, this->a(fondo), this->a(borde));
-            nvgFontSize(vg, 18.0f);
-            nvgTextLineHeight(vg, 1.25f);
-            nvgFillColor(vg, this->a(c));
-            nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
-            float b[4];
-            nvgTextBoxBounds(vg, 0, 0, ancho - 40, consejo.c_str(), nullptr, b);
-            nvgBeginPath(vg);
-            nvgTextBox(vg, x0 + 20, y + 55 - (b[3] - b[1]) / 2 + 11, ancho - 40, consejo.c_str(), nullptr);
-
-            // Las pruebas: 5 a la izquierda y 4 a la derecha.
-            const float gap = 16.0f, cw = (ancho - gap) / 2, fh = 46.0f, y0 = y + 106;
-            for (int i = 0; i < 9; i++) {
-                const int col = i < 5 ? 0 : 1, fila = i < 5 ? i : i - 5;
-                const float fx = x0 + col * (cw + gap), fy = y0 + fila * (fh + 8);
-                nvgBeginPath(vg);
-                nvgRoundedRect(vg, fx, fy, cw, fh, 10.0f);
-                nvgFillColor(vg, this->a(oqb::tarjeta()));
-                nvgFill(vg);
-                nvgFontSize(vg, 16.0f);
-                nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
-                nvgFillColor(vg, this->a(ctx->theme->textColor));
-                nvgBeginPath(vg);
-                nvgText(vg, fx + 16, fy + fh / 2, t(filas[i]).c_str(), nullptr);
-                const int tono = tonoDiag(r, i);
-                const std::string v = valorDiag(r, i);
-                nvgFontSize(vg, 14.0f);
-                const float pw = nvgTextBounds(vg, 0, 0, v.c_str(), nullptr, nullptr) + 20;
-                NVGcolor tc = tono == 2 ? oqb::verdeTexto() : tono == 1 ? oqb::doradoTexto() : oqb::grisTexto(), pf = tc;
-                pf.a = 0.14f;
-                nvgBeginPath(vg);
-                nvgRoundedRect(vg, fx + cw - 12 - pw, fy + 10, pw, fh - 20, 8.0f);
-                nvgFillColor(vg, this->a(pf));
-                nvgFill(vg);
-                nvgFillColor(vg, this->a(tc));
-                nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
-                nvgBeginPath(vg);
-                nvgText(vg, fx + cw - 12 - pw / 2, fy + fh / 2 + 1, v.c_str(), nullptr);
-            }
-            nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
+        using Estado = vista::Comprobacion::Estado;
+        static const char* const filas[] = {"diag_hosts", "diag_cert", "diag_dns", "diag_profile", "diag_auth",
+                                            "diag_udp1", "diag_udp2", "diag_nat", "diag_reboot"};
+        vista::Comprobacion::Datos d;
+        const std::string consejo = consejoDiag(r);
+        const bool bien = consejo == t("diag_tip_ok");
+        d.estado = bien ? Estado::Bien : Estado::Revisar;
+        d.titulo = bien ? t("di_bien") : t("di_mal");
+        d.sub = bien ? t("di_bien_sub") : consejo;
+        d.dosColumnas = true;
+        for (int i = 0; i < 9; ++i) {
+            const int tono = tonoDiag(r, i);
+            d.pruebas.push_back({t(filas[i]), "", valorDiag(r, i), tono == 2 ? Estado::Bien : tono == 1 ? Estado::Revisar : Estado::SinDatos});
         }
-    };
+        return d;
+    }
 
     void diagnostico(const nlohmann::ordered_json& nxlinks)
     {
         const openpakOqb::Estado e = openpakOqb::leer(nxlinks);
         auto resultado = std::make_shared<diagnostics>();
-        brls::StagedAppletFrame* frame = new brls::StagedAppletFrame();
-        frame->setTitle(t("diag"));
+        brls::StagedAppletFrame* frame = new MarcoEtapas();
+        frame->setTitle(t("diag_ventana"));
         frame->addStage(new WorkerPage(frame, t("diag_working"), [e, resultado]() {
             *resultado = openpakOqb::diagnosticar(e);
             ProgressEvent::instance().setStep(ProgressEvent::instance().getMax());
         }));
-        frame->addStage(new ResultadoDiag(frame, resultado));
+        frame->addStage(new vista::Comprobacion([resultado] { return resumirDiag(*resultado); }, [] { brls::Application::popView(); }));
         brls::Application::pushView(frame);
     }
 
@@ -309,8 +220,28 @@ bool OpenPakTab::working(const nlohmann::ordered_json& nxlinks)
     return e.activo && e.atmosphereEnUso;
 }
 
+bool OpenPakTab::necesita() { return algoPendiente; }
+
+NVGcolor OpenPakTab::colorTitulos() { return oqb::oscuro() ? nvgRGB(84, 214, 196) : nvgRGB(10, 116, 104); }
+NVGcolor OpenPakTab::colorAviso() { return oqb::oscuro() ? nvgRGB(255, 158, 102) : nvgRGB(178, 78, 20); }
+
+std::string OpenPakTab::firmaTodo(const openpakOqb::Estado& e) const
+{
+    std::string s = firmaDe(e) + "|" + this->servicio + (this->juegos.hay ? "1" : "0") + std::to_string(this->juegos.funcionan) + "," +
+                    std::to_string(this->juegos.beta) + "," + std::to_string(this->juegos.cambios) + "," + std::to_string(this->juegos.caratulas.size());
+    for (const auto& a : openpakOqb::avisos(e)) s += "|" + a.clave + a.dato;
+    return s;
+}
+
 void OpenPakTab::willAppear(bool resetState)
 {
+    // El servicio y los juegos, como mucho cada 10 minutos (el catálogo, una vez al día).
+    const auto ahora = std::chrono::steady_clock::now();
+    if (!this->consulta && (this->ultimaConsulta.time_since_epoch().count() == 0 || ahora - this->ultimaConsulta > std::chrono::minutes(10))) {
+        this->ultimaConsulta = ahora;
+        this->visitas = openpakJuegos::visitas();
+        this->consulta = std::make_unique<openpakJuegos::Consulta>();
+    }
     if (!seen()) {
         visto = 1;
         std::ofstream(VISTO_PATH).put('1');
@@ -318,7 +249,8 @@ void OpenPakTab::willAppear(bool resetState)
     brls::List::willAppear(resetState);
 }
 
-OpenPakTab::OpenPakTab(const nlohmann::ordered_json& nxlinks) : brls::List(), nxlinks(nxlinks)
+OpenPakTab::OpenPakTab(const nlohmann::ordered_json& nxlinks, const std::string& ultimaVersion)
+    : brls::List(), nxlinks(nxlinks), ultimaVersion(ultimaVersion)
 {
     this->armar();
 }
@@ -330,7 +262,14 @@ bool OpenPakTab::recargar()
         pendiente.clear();
         util::showDialogBoxInfo(fmt::format("menus/openpak/failed"_i18n, e));
     }
-    const std::string ahora = firmaDe(openpakOqb::leer(this->nxlinks));
+    if (this->novedad()) {
+        this->juegos = this->consulta->resumen;
+        this->servicio = this->consulta->servicio;
+        this->consulta.reset();
+    }
+    // Se cerró la página de juegos: sus cambios ya se vieron.
+    if (this->visitas != openpakJuegos::visitas()) this->juegos.cambios = 0;
+    const std::string ahora = this->firmaTodo(openpakOqb::leer(this->nxlinks));
     if (ahora == this->firma) return false;
     this->clear(true);
     this->armar();
@@ -347,92 +286,290 @@ namespace {
     }
 
 
-    /* Arriba de todo: su logo, cómo está OpenPak en una frase y la variante,
-       dónde corre y el firmware. A la derecha, la acción que toca (la entrada
-       que la sigue, la dibuja PaginaOqb). */
-    class Tarjeta : public brls::View, public ConBoton
+    // Texto en renglones de `alto`; devuelve cuántos hicieron falta (hasta `maximo` se dibujan).
+    int renglones(NVGcontext* vg, float x, float y, float ancho, float alto, int maximo, const std::string& t, bool dibujar)
     {
-        std::string estado;
-        bool bien;
-        std::vector<std::string> chips;
+        const char *p = t.c_str(), *fin = p + t.size();
+        NVGtextRow fila;
+        int n = 0;
+        while (p < fin && nvgTextBreakLines(vg, p, fin, ancho, &fila, 1) > 0) {
+            if (dibujar && n < maximo) {
+                nvgBeginPath(vg);
+                nvgText(vg, x, y + n * alto, fila.start, fila.end);
+            }
+            p = fila.next;
+            ++n;
+        }
+        return n;
+    }
 
+    /* Arriba de todo: cómo está OpenPak, en grande, con lo que toca hacer (la entrada
+       que la sigue) y a la derecha sus tres pasos, que también se eligen. El logo va
+       de fondo. */
+    class Carta : public brls::View, public ConBoton
+    {
     public:
-        Tarjeta(std::string estado, bool bien, std::vector<std::string> chips)
-            : estado(std::move(estado)), bien(bien), chips(std::move(chips))
+        struct Paso {
+            std::string titulo, detalle, estado;
+            bool listo;
+        };
+        Carta(std::string titulo, std::string mensaje, bool conAccion, std::vector<Paso> pasos)
+            : titulo(std::move(titulo)), mensaje(std::move(mensaje)), conAccion(conAccion), pasos(std::move(pasos))
         {
-            this->setHeight(172);
+            this->redondos = true;
+            this->setHeight(214);
+        }
+        int botones() const override { return (int)this->conAccion + (int)this->pasos.size(); }
+        bool dibujado(int i) const override { return !this->conAccion || i > 0; }
+        void lugarBoton(int i, float ancho, float, float& x, float& y, float& w, float& h) const override
+        {
+            if (!this->dibujado(i)) {
+                x = 32.0f;
+                y = 142.0f;
+                w = 270.0f;
+                h = 52.0f;
+                return;
+            }
+            w = PASO;
+            h = 60.0f;
+            x = ancho - 18.0f - w;
+            y = 9.0f + (i - (int)this->conAccion) * 68.0f;
         }
         void layout(NVGcontext*, brls::Style*, brls::FontStash*) override {}
-        void draw(NVGcontext* vg, int x, int y, unsigned width, unsigned height, brls::Style*, brls::FrameContext* ctx) override
+        void draw(NVGcontext* vg, int ix, int iy, unsigned width, unsigned height, brls::Style*, brls::FrameContext* ctx) override
         {
-            caja(vg, x, y, width, height, this->a(oqb::tarjeta()), this->a(ctx->theme->sidebarSeparatorColor));
-            const float lado = 96.0f, ly = y + (height - lado) / 2;
+            const float x = ix, y = iy, w = width, h = height;
+            const int regular = ctx->fontStash->regular;
+            const bool oscuro = oqb::oscuro();
+            const NVGcolor texto = this->a(ctx->theme->textColor), tenue = this->a(ctx->theme->descriptionColor);
+            const NVGcolor aviso = OpenPakTab::colorAviso();
+
+            nvgBeginPath(vg);
+            nvgRoundedRect(vg, x, y, w, h, 20.0f);
+            nvgFillPaint(vg, nvgLinearGradient(vg, x, y, x + w * 0.9f, y + h * 0.6f, this->a(oscuro ? nvgRGB(20, 98, 91) : nvgRGB(176, 230, 222)),
+                                               this->a(oscuro ? nvgRGB(13, 26, 28) : nvgRGB(234, 247, 245))));
+            nvgFill(vg);
+            // El logo, grande y tenue, recortado por la carta.
             if (const int id = logo(vg); id > 0) {
-                nvgBeginPath(vg);
-                nvgRect(vg, x + 24, ly, lado, lado);
-                nvgFillPaint(vg, nvgImagePattern(vg, x + 24, ly, lado, lado, 0, id, this->getAlpha()));
+                constexpr float LADO = 396.0f;
+                NVGpaint tinta = nvgImagePattern(vg, x + 328.0f - LADO / 2, y + 112.0f - LADO / 2, LADO, LADO, 0, id, 1.0f);
+                tinta.innerColor = tinta.outerColor = this->a(oscuro ? nvgRGBAf(0.47f, 1.0f, 0.94f, 0.17f) : nvgRGBAf(0.05f, 0.50f, 0.45f, 0.13f));
+                nvgFillPaint(vg, tinta);
                 nvgFill(vg);
             }
-            const float tx = x + 24 + lado + 22;
-            nvgFontFaceId(vg, ctx->fontStash->regular);
+            NVGcolor borde = OpenPakTab::colorTitulos();
+            borde.a = 0.75f;
+            nvgStrokeColor(vg, this->a(borde));
+            nvgStrokeWidth(vg, 2.0f);
+            nvgStroke(vg);
+
+            const float tx = x + 32.0f, tw = w - PASO - 18.0f - 32.0f - 22.0f;
+            const int grande = vista::letraGrande(vg);
+            nvgFontFaceId(vg, grande >= 0 ? grande : regular);
+            nvgFontSize(vg, 62.0f);
+            if (const float mide = nvgTextBounds(vg, 0, 0, this->titulo.c_str(), nullptr, nullptr); mide > tw) nvgFontSize(vg, 62.0f * tw / mide);
+            nvgFillColor(vg, texto);
+            nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+            nvgBeginPath(vg);
+            nvgText(vg, tx, y + 45.0f, this->titulo.c_str(), nullptr);
+            nvgFontFaceId(vg, regular);
+            // Dos renglones; los avisos con más detalle, más chico y en tres.
             nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
-            nvgFontSize(vg, 30.0f);
-            nvgFillColor(vg, this->a(ctx->theme->textColor));
-            nvgBeginPath(vg);
-            nvgText(vg, tx, y + 20, "OpenPak", nullptr);
-            /* Hasta dos líneas; las píldoras van abajo, siempre debajo del texto. */
-            nvgFontSize(vg, 18.0f);
-            nvgTextLineHeight(vg, 1.2f);
-            nvgFillColor(vg, this->a(this->bien ? oqb::verdeTexto() : oqb::doradoTexto()));
-            nvgBeginPath(vg);
-            nvgTextBox(vg, tx, y + 58, width - (tx - x) - 24 - this->reservaDerecha, this->estado.c_str(), nullptr);
             nvgTextLineHeight(vg, 1.0f);
-            const float py = y + height - 44;
-            // Las pildoras: variante, dónde corre y firmware.
-            float cx = tx;
-            nvgFontSize(vg, 15.0f);
-            for (const auto& c : this->chips) {
-                const float w = nvgTextBounds(vg, 0, 0, c.c_str(), nullptr, nullptr) + 20.0f;
-                nvgBeginPath(vg);
-                nvgRoundedRect(vg, cx, py, w, 26, 8.0f);
-                nvgFillColor(vg, this->a(oqb::tarjetaFila()));
-                nvgFill(vg);
-                nvgFillColor(vg, this->a(ctx->theme->descriptionColor));
-                nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
-                nvgBeginPath(vg);
-                nvgText(vg, cx + w / 2, py + 13, c.c_str(), nullptr);
-                nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
-                cx += w + 8;
+            nvgFontSize(vg, 18.0f);
+            if (renglones(vg, 0, 0, tw, 0, 0, this->mensaje, false) <= 2) renglones(vg, tx, y + 78.0f, tw, 25.0f, 2, this->mensaje, true);
+            else {
+                nvgFontSize(vg, 15.0f);
+                renglones(vg, tx, y + 75.0f, tw, 19.0f, 3, this->mensaje, true);
             }
+
+            for (size_t i = 0; i < this->pasos.size(); ++i) {
+                const Paso& p = this->pasos[i];
+                const float px = x + w - 18.0f - PASO, py = y + 9.0f + i * 68.0f, cy = py + 30.0f;
+                nvgBeginPath(vg);
+                nvgRoundedRect(vg, px, py, PASO, 60.0f, 14.0f);
+                nvgFillColor(vg, this->a(oscuro ? nvgRGB(24, 33, 36) : nvgRGB(250, 253, 253)));
+                nvgFill(vg);
+                NVGcolor c = p.listo ? oqb::verdeTexto() : aviso;
+                if (!p.listo) {
+                    NVGcolor orilla = c;
+                    orilla.a = 0.45f;
+                    nvgStrokeColor(vg, this->a(orilla));
+                    nvgStrokeWidth(vg, 1.0f);
+                    nvgStroke(vg);
+                }
+                nvgBeginPath(vg);
+                nvgCircle(vg, px + 30.0f, cy, 14.0f);
+                NVGcolor relleno = c;
+                if (!p.listo) relleno.a = 0.18f;
+                nvgFillColor(vg, this->a(relleno));
+                nvgFill(vg);
+                if (p.listo) {
+                    nvgBeginPath(vg);
+                    nvgMoveTo(vg, px + 23.5f, cy + 0.5f);
+                    nvgLineTo(vg, px + 28.0f, cy + 5.0f);
+                    nvgLineTo(vg, px + 36.5f, cy - 4.5f);
+                    nvgLineCap(vg, NVG_ROUND);
+                    nvgLineJoin(vg, NVG_ROUND);
+                    nvgStrokeColor(vg, this->a(oscuro ? nvgRGB(16, 26, 26) : nvgRGB(255, 255, 255)));
+                    nvgStrokeWidth(vg, 3.0f);
+                    nvgStroke(vg);
+                }
+                else {
+                    nvgStrokeColor(vg, this->a(c));
+                    nvgStrokeWidth(vg, 1.5f);
+                    nvgStroke(vg);
+                    nvgFontSize(vg, 17.0f);
+                    nvgFillColor(vg, this->a(c));
+                    nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+                    nvgBeginPath(vg);
+                    nvgText(vg, px + 30.0f, cy + 1.0f, std::to_string(i + 1).c_str(), nullptr);
+                }
+                nvgFontSize(vg, 17.0f);
+                nvgFillColor(vg, this->a(c));
+                nvgTextAlign(vg, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
+                nvgBeginPath(vg);
+                nvgText(vg, px + PASO - 18.0f, cy + 1.0f, p.estado.c_str(), nullptr);
+                nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+                nvgFontSize(vg, 18.0f);
+                nvgFillColor(vg, texto);
+                nvgBeginPath(vg);
+                nvgText(vg, px + 58.0f, cy - 10.0f, p.titulo.c_str(), nullptr);
+                nvgFontSize(vg, 14.0f);
+                nvgFillColor(vg, tenue);
+                nvgBeginPath(vg);
+                nvgText(vg, px + 58.0f, cy + 13.0f, p.detalle.c_str(), nullptr);
+            }
+            nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
         }
+
+    private:
+        static constexpr float PASO = 428.0f;
+        const std::string titulo, mensaje;
+        const bool conAccion;
+        const std::vector<Paso> pasos;
     };
 
-    // Un aviso como franja dorada: la frase en claro y el detalle debajo.
-    class Franja : public brls::View
+    // Dónde corre, en píldoras; la del servicio, con un punto de su color.
+    class Lugar : public brls::View
     {
-        std::string titulo, detalle;
-
     public:
-        Franja(std::string titulo, std::string detalle) : titulo(std::move(titulo)), detalle(std::move(detalle)) { this->setHeight(84); }
+        Lugar(std::vector<std::string> chips, std::string servicio) : chips(std::move(chips)), servicio(std::move(servicio)) { this->setHeight(40); }
         void layout(NVGcontext*, brls::Style*, brls::FontStash*) override {}
         void draw(NVGcontext* vg, int x, int y, unsigned width, unsigned height, brls::Style*, brls::FrameContext* ctx) override
         {
-            NVGcolor fondo = oqb::doradoTexto(), borde = oqb::doradoTexto();
-            fondo.a = 0.10f;
-            borde.a = 0.45f;
-            caja(vg, x, y, width, height, this->a(fondo), this->a(borde));
             nvgFontFaceId(vg, ctx->fontStash->regular);
-            nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
-            nvgFontSize(vg, 18.0f);
-            nvgFillColor(vg, this->a(oqb::doradoTexto()));
-            nvgBeginPath(vg);
-            nvgText(vg, x + 20, y + 14, this->titulo.c_str(), nullptr);
             nvgFontSize(vg, 15.0f);
-            nvgTextLineHeight(vg, 1.25f);
+            nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+            const float alto = 32.0f, cy = y + height / 2.0f;
+            float px = x;
+            for (size_t i = 0; i < this->chips.size() + !this->servicio.empty(); ++i) {
+                const bool deServicio = i == this->chips.size();
+                const std::string c = deServicio ? t("servicio_" + this->servicio) : this->chips[i];
+                const float antes = deServicio ? 32.0f : 13.0f, w = antes + nvgTextBounds(vg, 0, 0, c.c_str(), nullptr, nullptr) + 13.0f;
+                NVGcolor tinta = OpenPakTab::colorTitulos();
+                tinta.a = 0.10f;
+                nvgBeginPath(vg);
+                nvgRoundedRect(vg, px, cy - alto / 2, w, alto, alto / 2);
+                nvgFillColor(vg, this->a(tinta));
+                nvgFill(vg);
+                tinta.a = 0.32f;
+                nvgStrokeColor(vg, this->a(tinta));
+                nvgStrokeWidth(vg, 1.0f);
+                nvgStroke(vg);
+                if (deServicio) {
+                    nvgBeginPath(vg);
+                    nvgCircle(vg, px + 19.0f, cy, 5.0f);
+                    nvgFillColor(vg, this->a(this->servicio == "ok" ? oqb::verdeTexto() : this->servicio == "down" ? oqb::rojoTexto() : OpenPakTab::colorAviso()));
+                    nvgFill(vg);
+                }
+                nvgFillColor(vg, this->a(ctx->theme->textColor));
+                nvgBeginPath(vg);
+                nvgText(vg, px + antes, cy + 1.0f, c.c_str(), nullptr);
+                px += w + 9.0f;
+            }
+            nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
+        }
+
+    private:
+        const std::vector<std::string> chips;
+        const std::string servicio;
+    };
+
+    // Tus juegos en OpenPak, con sus carátulas. Toda la ficha es la entrada que la sigue.
+    class FichaJuegos : public brls::View, public ConBoton
+    {
+    public:
+        FichaJuegos(std::string titulo, std::string detalle, std::string cambios, std::vector<std::string> jpgs)
+            : titulo(std::move(titulo)), detalle(std::move(detalle)), cambios(std::move(cambios)), jpgs(std::move(jpgs))
+        {
+            this->setHeight(72);
+        }
+        ~FichaJuegos() override
+        {
+            for (int id : this->imagenes)
+                if (id > 0) nvgDeleteImage(brls::Application::getNVGContext(), id);
+        }
+        bool dibujado(int) const override { return true; }
+        void lugarBoton(int, float ancho, float alto, float& x, float& y, float& w, float& h) const override
+        {
+            x = y = 0.0f;
+            w = ancho;
+            h = alto;
+        }
+        void layout(NVGcontext*, brls::Style*, brls::FontStash*) override {}
+        void draw(NVGcontext* vg, int x, int y, unsigned width, unsigned height, brls::Style*, brls::FrameContext* ctx) override
+        {
+            if (!this->leidas) {
+                this->leidas = true;
+                for (auto& j : this->jpgs) this->imagenes.push_back(nvgCreateImageMem(vg, 0, reinterpret_cast<unsigned char*>(j.data()), (int)j.size()));
+                std::vector<std::string>().swap(this->jpgs);
+            }
+            caja(vg, x, y, width, height, this->a(oqb::tarjeta()), this->a(ctx->theme->sidebarSeparatorColor));
+            const float cy = y + height / 2.0f;
+            nvgFontFaceId(vg, ctx->fontStash->regular);
+            nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+            nvgFontSize(vg, 19.0f);
+            nvgFillColor(vg, this->a(ctx->theme->textColor));
+            nvgBeginPath(vg);
+            nvgText(vg, x + 20, cy - 12.0f, this->titulo.c_str(), nullptr);
+            nvgFontSize(vg, 15.0f);
             nvgFillColor(vg, this->a(ctx->theme->descriptionColor));
             nvgBeginPath(vg);
-            nvgTextBox(vg, x + 20, y + 40, width - 40, this->detalle.c_str(), nullptr);
+            const float fin = nvgText(vg, x + 20, cy + 14.0f, this->detalle.c_str(), nullptr);
+            if (!this->cambios.empty()) {
+                nvgFillColor(vg, this->a(OpenPakTab::colorTitulos()));
+                nvgBeginPath(vg);
+                nvgText(vg, fin, cy + 14.0f, ("  ·  " + this->cambios).c_str(), nullptr);
+            }
+            nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
+
+            nvgStrokeColor(vg, this->a(ctx->theme->descriptionColor));
+            nvgStrokeWidth(vg, 2.2f);
+            nvgLineCap(vg, NVG_ROUND);
+            nvgLineJoin(vg, NVG_ROUND);
+            nvgBeginPath(vg);
+            nvgMoveTo(vg, x + width - 30.0f, cy - 8.0f);
+            nvgLineTo(vg, x + width - 22.0f, cy);
+            nvgLineTo(vg, x + width - 30.0f, cy + 8.0f);
+            nvgStroke(vg);
+            constexpr float LADO = 54.0f;
+            float px = x + width - 48.0f - LADO;
+            for (auto it = this->imagenes.rbegin(); it != this->imagenes.rend(); ++it) {
+                if (*it <= 0) continue;
+                nvgBeginPath(vg);
+                nvgRoundedRect(vg, px, cy - LADO / 2, LADO, LADO, 10.0f);
+                nvgFillPaint(vg, nvgImagePattern(vg, px, cy - LADO / 2, LADO, LADO, 0, *it, this->getAlpha()));
+                nvgFill(vg);
+                px -= LADO + 10.0f;
+            }
         }
+
+    private:
+        const std::string titulo, detalle, cambios;
+        std::vector<std::string> jpgs;
+        std::vector<int> imagenes;
+        bool leidas = false;
     };
 
     std::string nombreVariante(const std::string& v)
@@ -445,7 +582,7 @@ namespace {
 
     void reiniciar()
     {
-        brls::StagedAppletFrame* frame = new brls::StagedAppletFrame();
+        brls::StagedAppletFrame* frame = new MarcoEtapas();
         frame->setTitle("OpenPak");
         frame->addStage(new ConfirmPage_AmsUpdate(frame, t("reboot_explain"), util::isErista()));
         brls::Application::pushView(frame);
@@ -517,7 +654,15 @@ namespace {
 
     void desactivar()
     {
-        flujo(t("turn_off"), t("turn_off_explain"), []() { openpakOqb::desactivar(); }, t("turned_off"), true);
+        flujo(t("turn_off"), [](brls::StagedAppletFrame* frame) -> brls::View* {
+            using vista::Explica;
+            Explica::Datos d;
+            d.titulo = t("de_titulo");
+            d.sub = t("de_sub");
+            d.filas = {{"menus/vista/se_quita"_i18n, Explica::Tono::Mal, t("de_a")}, {t("vuelve"), Explica::Tono::Bien, t("de_b")}, {t("despues"), Explica::Tono::Aviso, t("de_c")}};
+            d.boton = t("de_boton");
+            return new Explica(frame, d);
+        }, []() { openpakOqb::desactivar(); }, t("turned_off"), true);
     }
 
     void volverAms()
@@ -526,10 +671,63 @@ namespace {
               []() { openpakOqb::quitarAtmosphere(); }, "menus/openpak/ams_removed"_i18n, true);
     }
 
+    using vista::PaginaQr;
+
+    // Los tres pasos de la cuenta, con lo que ya está hecho.
+    void abrirCuenta(bool activo, const std::string& vinculado)
+    {
+        const bool si = !vinculado.empty();
+        const auto marca = si ? PaginaQr::Marca::Hecho : PaginaQr::Marca::Numero;
+        PaginaQr::Datos d;
+        d.url = WEB;
+        d.pie = "openpak.org";
+        d.titulo = si ? t("cu_si") : t("cu_no");
+        d.sub = si ? t("cu_si_sub") : activo ? t("cu_no_sub") : t("cu_off_sub");
+        d.etiqueta = si ? vinculado : activo ? t("cu_pendiente") : t("cu_falta");
+        d.etiquetaBien = si;
+        d.pasos = {{t("cu_1"), t("cu_1b"), marca}, {t("cu_2"), t("cu_2b"), marca}, {t("cu_3"), t("cu_3b")}};
+        vista::abrir(t("cu_ventana"), new PaginaQr(d));
+    }
+
+    void abrirDiscord()
+    {
+        PaginaQr::Datos d;
+        d.url = DISCORD;
+        d.pie = "discord.gg/dmztkueT5u";
+        d.titulo = t("di_titulo");
+        d.sub = t("di_sub");
+        d.icono = "romfs:/openpak/discord.png";
+        d.pasos = {{t("di_1"), t("di_1b")}, {t("di_2"), t("di_2b")}, {t("di_3"), t("di_3b")}};
+        vista::abrir(t("di_ventana"), new PaginaQr(d));
+    }
+
+    void abrirServicio()
+    {
+        PaginaQr::Datos d;
+        d.url = WEB_ESTADO;
+        d.pie = "status.openpak.org";
+        d.titulo = t("es_titulo");
+        d.sub = t("es_sub");
+        d.pasos = {{t("di_1"), t("di_1b")}, {t("es_2"), t("es_2b")}, {t("es_3"), t("es_3b")}};
+        vista::abrir(t("es_ventana"), new PaginaQr(d));
+    }
+
+    void abrirCreditos()
+    {
+        const auto nada = PaginaQr::Marca::Nada;
+        PaginaQr::Datos d;
+        d.url = "https://github.com/openpak/openpak-nro";
+        d.pie = "github.com/openpak/openpak-nro";
+        d.titulo = t("cr_titulo");
+        d.sub = t("cr_sub");
+        d.pasos = {{t("cr_a"), "AGPL-3.0", nada}, {t("cr_b"), t("cr_b2"), nada}, {t("cr_c"), t("cr_c2"), nada}};
+        vista::abrir(t("cr_ventana"), new PaginaQr(d));
+    }
+
     // Dos caminos en un diálogo de 2 botones (borealis no aguanta más).
     void elegir(const std::string& pregunta, const std::string& a, std::function<void()> fa, const std::string& b, std::function<void()> fb)
     {
-        brls::Dialog* d = new brls::Dialog(pregunta);
+        VentanaAviso* d = new VentanaAviso(pregunta);
         d->addButton(a, [d, fa](brls::View*) { d->close(fa); });
         d->addButton(b, [d, fb](brls::View*) { d->close(fb); });
         d->setCancelable(true);
@@ -541,41 +739,67 @@ namespace {
 void OpenPakTab::armar()
 {
     const openpakOqb::Estado e = openpakOqb::leer(this->nxlinks);
-    this->firma = firmaDe(e);
+    this->firma = this->firmaTodo(e);
     const std::string variante = e.variante;
     const std::string url = openpakOqb::urlAtmosphere(this->nxlinks, variante);
-    const bool conectado = e.activo && e.atmosphereEnUso && !e.reiniciarRed;
     const int fwFuera = openpakOqb::firmwareFuera(e);
     const std::string firmware = e.firmware;
     const std::string packViejo = e.packViejo ? e.amsEnUso : std::string();
 
-    /* La tarjeta: cómo está y la acción que toca ahora. */
-    std::string estado, accion;
+    /* Un aviso a la vez, el más importante: primero lo que se arregla aquí,
+       después el servicio y al final la versión nueva de la app. */
+    const auto avisos = openpakOqb::avisos(e);
+    const bool porReiniciar = e.aioPendiente || e.reiniciarRed;
+    const bool faltaReaplicar = std::any_of(avisos.begin(), avisos.end(), [](const auto& a) { return a.clave.rfind("aviso_parches", 0) == 0 || a.clave == "aviso_reglas"; });
+    const bool caido = e.activo && this->servicio == "down";
+    const bool appNueva = e.activo && appUpdate::isAvailable(this->ultimaVersion);
+    algoPendiente = porReiniciar || (e.activo && (e.porMover || !avisos.empty()));
+    /* Se ve sola: un usuario con cuenta en línea que responde. Solo con OpenPak activo
+       en esta NAND: si no, la cuenta que responde es la de Nintendo. */
+    const std::string vinculado = e.activo ? openpakOqb::usuarioVinculado() : std::string();
+    std::vector<unsigned long long> parchesDe;
+    for (const auto& j : openpakOqb::juegosConParche(openpakOqb::parchesPendientes(e))) parchesDe.insert(parchesDe.end(), j.ids.begin(), j.ids.end());
+    const auto verJuegos = [this, parchesDe]() { openpakJuegos::abrir(this->nxlinks, parchesDe); };
+
+    /* La carta: cómo está, en grande, qué significa y la acción que toca ahora. */
+    std::string titular = t("ca_casi"), estado, accion;
     std::function<void()> hacer;
     if (e.emummc < 0) {
+        titular = t("ca_nuevo");
         estado = t("nand_unknown");
     }
     else if (!e.activo && fwFuera != 0) {
         /* Firmware que OpenPak no soporta: se dice primero, antes de ofrecer
            el Atmosphère. Más viejo: actualizar pack y sistema. Más nuevo: esperar. */
+        titular = t("ca_fw");
         estado = i18n::getStr(fwFuera < 0 ? "menus/openpak/hero_fw_old" : "menus/openpak/hero_fw_new", firmware);
         accion = fwFuera < 0 ? t("btn_update_fw") : t("btn_fw_why");
         hacer = [fwFuera, firmware]() { avisoFirmware(fwFuera, firmware); };
     }
     else if (!e.activo && !packViejo.empty()) {
         // Pack anterior al Atmosphère de OpenPak: primero el pack completo.
+        titular = t("ca_pack");
         estado = i18n::getStr("menus/openpak/hero_pack_old", packViejo);
         accion = t("btn_update_fw");
         hacer = [packViejo]() { util::showDialogBoxInfo(i18n::getStr("menus/openpak/pack_old_how", packViejo)); };
     }
-    else if (e.aioPendiente || (e.activo && e.reiniciarRed) || (!e.activo && e.reiniciarRed)) {
+    else if (porReiniciar) {
+        titular = t("ca_reinicia");
         estado = e.aioPendiente ? t("hero_reboot_ams") : t("hero_reboot_net");
         accion = t("btn_reboot");
         hacer = []() { reiniciar(); };
     }
+    else if (e.activo && !e.firmwareOk) {
+        // Se actualizó la consola a un firmware sin soporte: lo que se puede hacer es quitarlo.
+        titular = t("ca_fw");
+        estado = i18n::getStr("menus/openpak/hero_fw_on", firmware);
+        accion = t("turn_off");
+        hacer = []() { desactivar(); };
+    }
     else if (!e.atmosphereSd || (e.activo && !e.atmosphereEnUso)) {
-        estado = e.activo ? t("hero_ams_missing") : t("hero_install");
-        accion = t("btn_install");
+        if (!e.activo) titular = t("ca_nuevo");
+        estado = e.activo ? t("m_ams") : t("m_nuevo");
+        accion = e.activo ? t("btn_ams") : t("btn_empezar");
         hacer = [variante, url, fwFuera, firmware, packViejo]() { instalar(variante, url, fwFuera, firmware, packViejo); };
     }
     else if (e.activo && e.porMover) {
@@ -585,12 +809,14 @@ void OpenPakTab::armar()
     }
     else if (!e.activo && e.emummc == 0 && e.sysmmcEnLinea) {
         // En línea oficial: se puede activar igual, con los dos avisos.
+        titular = t("ca_aqui_no");
         estado = e.activoOtra ? t("hero_sysmmc_online_other") : t("hero_sysmmc_online");
         accion = i18n::getStr("menus/openpak/btn_activate_here", "sysMMC");
         hacer = [e]() { activar(e); };
     }
     else if (!e.activo && e.activoOtra) {
         // Activo en la otra NAND: aquí sigue apagado (y conectado a Nintendo).
+        titular = t("ca_aqui_no");
         estado = i18n::getStr("menus/openpak/hero_other", otraNand(e), aquiNand(e));
         accion = i18n::getStr("menus/openpak/btn_activate_here", aquiNand(e));
         hacer = [e]() { activar(e); };
@@ -600,14 +826,60 @@ void OpenPakTab::armar()
         accion = t("btn_activate");
         hacer = [e]() { activar(e); };
     }
-    else {
-        estado = t("hero_on");
-        accion = t("btn_diag");
-        hacer = [this]() { diagnostico(this->nxlinks); };
+    else if (faltaReaplicar) {
+        const auto a = std::find_if(avisos.begin(), avisos.end(), [](const auto& v) { return v.clave.rfind("aviso_parches", 0) == 0; });
+        estado = a == avisos.end() ? t("m_reglas") : i18n::getStr("menus/openpak/" + a->clave + "_sub", a->dato);
+        accion = t("reapply");
+        hacer = []() { reaplicar(); };
     }
+    else if (caido) {
+        titular = t("ca_caido");
+        estado = t("aviso_caido_sub");
+        accion = t("btn_status");
+        hacer = []() { abrirServicio(); };
+    }
+    else if (appNueva) {
+        titular = t("ca_si");
+        estado = i18n::getStr("menus/openpak/aviso_app", this->ultimaVersion);
+        accion = t("btn_update_app");
+        const std::string tag = this->ultimaVersion;
+        hacer = [tag]() { appUpdate::pushFlow(tag, true); };
+    }
+    else if (vinculado.empty()) {
+        estado = t("m_cuenta");
+        accion = t("btn_cuenta");
+        hacer = []() { abrirCuenta(true, ""); };
+    }
+    else {
+        titular = t("ca_si");
+        // Lo que no impide jugar se dice aquí mismo.
+        if (!avisos.empty()) estado = i18n::getStr("menus/openpak/" + avisos.front().clave + "_sub", avisos.front().dato);
+        else if (this->servicio == "partial") estado = t("aviso_parcial_sub");
+        else estado = i18n::getStr("menus/openpak/m_listo", vinculado);
+        accion = t("btn_juegos");
+        hacer = verJuegos;
+    }
+
+    std::vector<Carta::Paso> pasos;
+    pasos.push_back({t("p_ams"), t("step_ams_sub"),
+                     e.atmosphereEnUso      ? t("ready")
+                     : e.aioPendiente       ? "menus/openpak/ams_reboot"_i18n
+                     : fwFuera != 0         ? t("fw_not_supported")
+                     : !packViejo.empty()   ? t("pack_old")
+                                            : t("pending"),
+                     e.atmosphereEnUso});
+    const bool porReaplicar = e.activo && (e.porMover || faltaReaplicar);
+    pasos.push_back({t("p_red"), t("step_net_sub"),
+                     porReaplicar   ? t("reapply")
+                     : e.activo     ? "menus/openpak/on"_i18n
+                     : e.activoOtra ? i18n::getStr("menus/openpak/on_other", otraNand(e))
+                                    : t("pending"),
+                     !porReaplicar && (e.activo || e.activoOtra)});
+    pasos.push_back({t("p_cuenta"), vinculado.empty() ? t("p_cuenta_sub") : vinculado, vinculado.empty() ? t("pending") : t("ready"), !vinculado.empty()});
+
     std::vector<std::string> chips = {nombreVariante(variante), e.emummc == 1 ? "emuMMC" : e.emummc == 0 ? "sysMMC" : "?",
                                       "FW " + (e.firmware.empty() ? std::string("?") : e.firmware)};
-    this->addView(new Tarjeta(estado, conectado || (!e.activo && (e.activoOtra || (e.emummc == 0 && e.sysmmcEnLinea))), chips));
+    this->addView(new Carta(titular, estado, (bool)hacer, pasos));
     if (hacer) {
         PackListItem* boton = new PackListItem(accion);
         boton->setPositiveValue(accion);  // relleno con el acento
@@ -615,19 +887,9 @@ void OpenPakTab::armar()
         this->addView(boton);
     }
 
-    // Avisos, como los que da su app al abrirse.
-    for (const auto& a : openpakOqb::avisos(e))
-        this->addView(new Franja(i18n::getStr("menus/openpak/" + a.clave, a.dato), i18n::getStr("menus/openpak/" + a.clave + "_sub", a.dato)));
-
-    // Los tres pasos, cada uno con su estado.
-    this->addView(new HeaderOqb("menus/openpak/steps"_i18n, 3));
+    // Los tres pasos: los dibuja la carta, aquí va lo que hace cada uno.
     {
-        PackListItem* item = new PackListItem(t("step_ams"), "", t("step_ams_sub"));
-        if (e.atmosphereEnUso) item->setPositiveValue(t("ready"));
-        else if (e.aioPendiente) item->setWarningValue("menus/openpak/ams_reboot"_i18n);
-        else if (fwFuera != 0) item->setWarningValue(t("fw_not_supported"));
-        else if (!packViejo.empty()) item->setWarningValue(t("pack_old"));
-        else item->setWarningValue(t("pending"));
+        PackListItem* item = new PackListItem(t("p_ams"));
         const bool enUso = e.atmosphereEnUso, pendiente = e.aioPendiente;
         item->getClickEvent()->subscribe([variante, url, enUso, pendiente, fwFuera, firmware, packViejo](brls::View*) {
             if (pendiente) reiniciar();
@@ -637,13 +899,9 @@ void OpenPakTab::armar()
         this->addView(item);
     }
     {
-        PackListItem* item = new PackListItem(t("step_net"), "", t("step_net_sub"));
-        if (e.activo && e.porMover) item->setWarningValue(t("needs_reapply"));
-        else if (e.activo) item->setPositiveValue("menus/openpak/on"_i18n);
-        else if (e.activoOtra) item->setPositiveValue(i18n::getStr("menus/openpak/on_other", otraNand(e)));
-        else item->setWarningValue(t("pending"));
-        item->getClickEvent()->subscribe([e](brls::View*) {
-            if (e.activo && e.porMover)
+        PackListItem* item = new PackListItem(t("p_red"));
+        item->getClickEvent()->subscribe([e, faltaReaplicar](brls::View*) {
+            if (e.activo && (e.porMover || faltaReaplicar) && e.firmwareOk)
                 reaplicar();
             else if (e.activo)
                 elegir(t("active_ask"), t("reapply"), []() { reaplicar(); }, t("turn_off"), []() { desactivar(); });
@@ -653,56 +911,40 @@ void OpenPakTab::armar()
         this->addView(item);
     }
     {
-        // Se ve sola: un usuario con cuenta en línea que responde.
-        /* Solo con OpenPak activo en esta NAND: si no, la cuenta que responde
-           es la de Nintendo y no dice nada de OpenPak. */
-        const std::string vinculado = e.activo ? openpakOqb::usuarioVinculado() : std::string();
-        PackListItem* item = new PackListItem(t("step_account"), "",
-                                              vinculado.empty() ? t("step_account_sub") : i18n::getStr("menus/openpak/step_account_linked", vinculado));
-        if (!vinculado.empty()) item->setPositiveValue(t("ready"));
-        else item->setWarningValue(t("pending"));
-        item->getClickEvent()->subscribe([vinculado](brls::View*) {
-            // El QR a la izquierda y los pasos al lado: todo en una pantalla.
-            std::string texto = vinculado.empty() ? "" : i18n::getStr("menus/openpak/step_account_linked", vinculado) + "\n\n";
-            texto += t("account_steps");
-            brls::List* l = new brls::List();
-            l->addView(new QrFilaView(WEB, texto));
-            brls::ListItem* volver = new brls::ListItem("menus/common/back"_i18n);
-            volver->getClickEvent()->subscribe([](brls::View*) { brls::Application::popView(); });
-            l->addView(volver);
-            brls::AppletFrame* frame = new brls::AppletFrame(true, true);
-            frame->setContentView(l);
-            brls::PopupFrame::open(t("step_account"), frame, "", "");
-        });
+        PackListItem* item = new PackListItem(t("p_cuenta"));
+        const bool activo = e.activo;
+        item->getClickEvent()->subscribe([activo, vinculado](brls::View*) { abrirCuenta(activo, vinculado); });
         this->addView(item);
     }
 
-    // Lo demás, en una lista corta.
-    this->addView(new HeaderOqb(t("more"), 2));
+    this->addView(new Lugar(chips, this->servicio));
+
+    // Qué juegos funcionan, y si alguno de los instalados cambió.
     {
-        PackListItem* item = new PackListItem(t("diag"), "", t("diag_sub"));
+        const bool mios = this->juegos.hay && this->juegos.funcionan + this->juegos.beta > 0;
+        const std::string cambios = this->juegos.cambios <= 0   ? ""
+                                    : this->juegos.cambios == 1 ? t("compat_change")
+                                                                : i18n::getStr("menus/openpak/compat_changes", std::to_string(this->juegos.cambios));
+        this->addView(new FichaJuegos(mios ? t("tus_juegos") : t("compat"),
+                                      mios ? i18n::getStr("menus/openpak/tus_juegos_sub", std::to_string(this->juegos.funcionan), std::to_string(this->juegos.beta)) : t("compat_sub"),
+                                      cambios, this->juegos.caratulas));
+        PackListItem* item = new PackListItem(t("compat"));
+        item->getClickEvent()->subscribe([verJuegos](brls::View*) { verJuegos(); });
+        this->addView(item);
+    }
+
+    // Lo demás. Sin nada puesto son cuatro y van en una sola fila.
+    const bool sePuedeQuitar = e.activo || (e.atmosphereSd && e.respaldo);
+    const bool pocas = !e.activo && !sePuedeQuitar;
+    this->addView(new HeaderOqb(t("opciones"), pocas ? 4 : 3));
+    {
+        PackListItem* item = new PackListItem(t("diag"), "", pocas ? t("o_diag_sub2") : t("o_diag_sub"));
         item->getClickEvent()->subscribe([this](brls::View*) { diagnostico(this->nxlinks); });
         this->addView(item);
     }
     if (e.activo) {
-        PackListItem* item = new PackListItem(t("reapply"), "", t("reapply_sub"));
+        PackListItem* item = new PackListItem(t("reapply"), "", t("o_reaplicar_sub"));
         item->getClickEvent()->subscribe([](brls::View*) { reaplicar(); });
-        this->addView(item);
-    }
-    // Su comunidad en Discord: el QR para abrirla en el teléfono.
-    {
-        ItemConIcono* item = new ItemConIcono(t("discord"), "", t("discord_sub"));
-        item->iconoRuta = "romfs:/openpak/discord.png";
-        item->getClickEvent()->subscribe([](brls::View*) {
-            brls::List* l = new brls::List();
-            l->addView(new QrFilaView(DISCORD, t("discord_steps")));
-            brls::ListItem* volver = new brls::ListItem("menus/common/back"_i18n);
-            volver->getClickEvent()->subscribe([](brls::View*) { brls::Application::popView(); });
-            l->addView(volver);
-            brls::AppletFrame* frame = new brls::AppletFrame(true, true);
-            frame->setContentView(l);
-            brls::PopupFrame::open(t("discord"), frame, "", "");
-        });
         this->addView(item);
     }
     // Fecha y hora (antes en Nextendo): mal puesta, rompe la conexión segura.
@@ -712,11 +954,9 @@ void OpenPakTab::armar()
         localtime_r(&ahora, &local);
         char fecha[32];
         std::strftime(fecha, sizeof(fecha), "%d/%m/%Y %H:%M", &local);
-        PackListItem* item = new PackListItem("menus/openpak/clock"_i18n, "", "menus/openpak/clock_sub"_i18n);
-        if (local.tm_year + 1900 < 2026)
-            item->setWarningValue(fecha);
-        else
-            item->setValue(fecha, false, false);
+        const bool mal = local.tm_year + 1900 < 2026;
+        PackListItem* item = new PackListItem("menus/openpak/clock"_i18n, "", mal ? "" : fecha);
+        if (mal) item->setWarningValue(fecha);
         item->getClickEvent()->subscribe([](brls::View*) {
             brls::List* l = new brls::List();
             brls::ListItem* ya = new brls::ListItem("menus/time/sync"_i18n, "", "menus/openpak/clock_sync_sub"_i18n);
@@ -734,24 +974,28 @@ void OpenPakTab::armar()
         });
         this->addView(item);
     }
+    // Su comunidad en Discord: el QR para abrirla en el teléfono.
+    {
+        ItemConIcono* item = new ItemConIcono(pocas ? t("o_discord") : t("discord"), "", t("o_discord_sub"));
+        item->iconoRuta = "romfs:/openpak/discord.png";
+        item->getClickEvent()->subscribe([](brls::View*) { abrirDiscord(); });
+        this->addView(item);
+    }
+    {
+        PackListItem* item = new PackListItem(pocas ? t("o_creditos") : "menus/openpak/credits"_i18n, "", pocas ? "AGPL-3.0" : t("credits_sub"));
+        item->getClickEvent()->subscribe([](brls::View*) { abrirCreditos(); });
+        this->addView(item);
+    }
     // Quitar: desactivar la red, volver al Atmosphère de antes, o las dos cosas en orden.
-    if (e.activo || (e.atmosphereSd && e.respaldo)) {
-        PackListItem* item = new PackListItem(t("remove"), "", t("remove_sub"));
+    if (sePuedeQuitar) {
+        PackListItem* item = new PackListItem(t("remove"), "", t("o_quitar_sub"));
         item->setPeligro(true);
-        const bool activo = e.activo, ams = e.atmosphereSd && e.respaldo;
-        (void)ams;
+        const bool activo = e.activo;
         // Primero la red y después el Atmosphère: con las redirecciones puestas y
         // el Atmosphère de antes, la consola queda sin conexión.
         item->getClickEvent()->subscribe([activo](brls::View*) {
             if (activo) desactivar();
             else volverAms();
-        });
-        this->addView(item);
-    }
-    {
-        PackListItem* item = new PackListItem("menus/openpak/credits"_i18n, "", t("credits_sub"));
-        item->getClickEvent()->subscribe([](brls::View*) {
-            abrirDetalle("menus/openpak/credits"_i18n, "menus/openpak/credits_text"_i18n, "https://github.com/openpak/openpak-nro");
         });
         this->addView(item);
     }

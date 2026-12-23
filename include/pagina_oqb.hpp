@@ -20,9 +20,12 @@ public:
 // ahi, dentro de la misma ficha, la entrada que la sigue (Bacán Shop: instalar).
 struct ConBoton {
     float reservaDerecha = 0.0f;
+    bool redondos = false;  // botones de pildora; el secundario, solo con borde
     virtual ~ConBoton() = default;
     // Cuantas de las entradas que la siguen se dibujan como botones dentro de la vista.
     virtual int botones() const { return 1; }
+    // El boton i lo dibuja la propia vista (los pasos de OpenPak): la pagina solo pone el marco.
+    virtual bool dibujado(int i) const { (void)i; return false; }
     /* Donde va el boton i dentro de la vista (de `ancho` x `alto`). Por defecto,
        uno solo a la derecha y centrado en alto (la ficha de Bacán Shop). */
     virtual void lugarBoton(int i, float ancho, float alto, float& x, float& y, float& w, float& h) const
@@ -41,6 +44,8 @@ struct ConBoton {
 struct Recargable {
     virtual ~Recargable() = default;
     virtual bool recargar() = 0;
+    // true si llegó algo en segundo plano y hay que rearmar sin salir de la página.
+    virtual bool novedad() { return false; }
 };
 
 // Una entrada con icono (las apps sugeridas de Bacán Shop).
@@ -48,6 +53,35 @@ struct ConIcono {
     std::string iconoRuta;               // archivo (cache del catalogo o generico)
     std::vector<uint8_t> iconoBytes;     // o el JPEG del .nro instalado
     int iconoImagen = -1;                // textura, la crea PaginaOqb
+    bool porInstalar = false;            // su valor se dibuja como un boton, no como un estado
+};
+
+/* Una entrada destacada (JKSV BACAN en Bacán Shop): su tarjeta va sola, a todo lo
+   ancho, con el icono grande, lo que hace en etiquetas y su boton a la derecha. */
+struct Destacada {
+    std::string etiqueta;             // junto al titulo ("Hecha por OQB")
+    std::string lema;                 // una frase, debajo del titulo
+    std::vector<std::string> puntos;  // las etiquetas de abajo
+    std::string boton;                // el texto del boton; vacio = el valor de la entrada
+    std::string botonAviso;           // el mismo, si la entrada tiene un aviso
+    NVGcolor colorA, colorB;          // los de su icono, para el fondo
+    bool unColor = false;             // solo colorA, en un tono oscuro parejo
+    /* Una franja al pie con los iconos de unos juegos. Se elige aparte y hace lo
+       que la entrada tenga en X. Sin juegos no hay franja. */
+    std::string franja, franjaBoton;
+    int juegos = 0;
+    std::function<std::vector<uint8_t>(int)> iconoJuego;  // el JPEG del juego i
+    std::vector<int> imagenes;        // sus texturas, las crea PaginaOqb
+    virtual ~Destacada() = default;
+};
+
+/* Dos entradas seguidas que se complementan (bajar mods y activarlos): comparten
+   una tarjeta a todo lo ancho, en dos mitades iguales, cada una con su boton. */
+struct MitadDuo {
+    std::string paso;        // que hace, encima del nombre
+    std::string botonAviso;  // el texto del boton si hay version nueva
+    NVGcolor color;
+    virtual ~MitadDuo() = default;
 };
 
 /* Rediseno: una pagina con titulo, armada a partir de una brls::List que ya
@@ -73,6 +107,8 @@ public:
         std::string botonA;       // texto del boton A en la tarjeta ("Instalar"); vacio = sin botones
         std::string botonAviso;   // el del boton A si la entrada tiene un aviso ("Actualizar")
         std::string hintX;        // texto de X en el pie (y en la tarjeta); vacio = sin X
+        int compacta = 0;         // Secciones: 1 y 2, cada vez menos aire, para que todo entre en una pantalla
+        NVGcolor (*colorTitulos)() = nullptr;  // el de los titulos de seccion; sin el, el verde de siempre
     };
 
     PaginaOqb(const std::string& titulo, const std::string& subtitulo, brls::List* origen, Opciones opciones);
@@ -131,6 +167,7 @@ private:
     brls::ListItem* menosDe = nullptr;
     bool menosLeido = false;
     void actualizarMenos();
+    void soltarImagenes();
     float scroll = 0.0f, scrollObjetivo = 0.0f;
     float altoTactil = 0.0f, vistaTactil = 720.0f, scrollArrastre = -1.0f;
     bool arrastrando = false;

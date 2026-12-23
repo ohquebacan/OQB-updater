@@ -4,6 +4,7 @@ constexpr int ON = 1;
 constexpr int OFF = 0;
 
 #include <curl/curl.h>
+#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <json.hpp>
@@ -18,6 +19,10 @@ namespace download {
 
     long downloadFile(const std::string& url, std::vector<std::uint8_t>& res, const std::string& output = "", int api = OFF);
     long downloadFile(const std::string& url, const std::string& output = "", int api = OFF);
+    /* Baja a un archivo aparte y reemplaza `destino` solo cuando llego entero:
+       si se corta, el que ya estaba queda como estaba. Devuelve el codigo HTTP
+       (0 si no se pudo completar o reemplazar). */
+    long bajarYReemplazar(const std::string& url, const std::string& destino);
     std::vector<std::pair<std::string, std::string>> getLinks(const std::string& url);
     std::vector<std::pair<std::string, std::string>> getLinksFromJson(const nlohmann::ordered_json& json_object);
     std::string fetchTitle(const std::string& url);
@@ -28,6 +33,10 @@ namespace download {
     // curl, sin barra de progreso ni registro: sirve desde cualquier hilo.
     // Devuelve el codigo HTTP (0 si no hubo respuesta completa).
     long textoCorto(const std::string& url, std::string& out, long segundos, size_t maximo = 64u << 10);
+
+    /* Como textoCorto, pero pide la respuesta comprimida y se corta apenas
+       `cancelar` pasa a true (al cerrar la pantalla que la espera). */
+    long textoCancelable(const std::string& url, std::string& out, long segundos, size_t maximo, const std::atomic<bool>& cancelar);
 
     /* Un trozo de un archivo remoto (bytes desde..hasta, inclusive). `total`
        recibe el tamano del archivo entero (de Content-Range). Devuelve el

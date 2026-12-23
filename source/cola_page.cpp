@@ -1,12 +1,14 @@
 #include "cola_page.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 #include "cola.hpp"
 #include "confirm_page.hpp"
+#include "icono_carga.hpp"
 #include "worker_page.hpp"
 #include "oqb_theme.hpp"
-#include "dialogo_centrado.hpp"
+#include "ventana_aviso.hpp"
 
 #include <switch.h>
 #include <fstream>
@@ -34,6 +36,19 @@ namespace {
         nvgTextAlign(vg, alinear | NVG_ALIGN_TOP);
         nvgBeginPath(vg);
         nvgText(vg, x, y, s.c_str(), nullptr);
+    }
+
+    std::string cortar(NVGcontext* vg, const std::string& t, float ancho)
+    {
+        if (nvgTextBounds(vg, 0, 0, t.c_str(), nullptr, nullptr) <= ancho) return t;
+        std::string s = t;
+        while (!s.empty()) {
+            while (!s.empty() && (static_cast<unsigned char>(s.back()) & 0xC0) == 0x80) s.pop_back();
+            if (!s.empty()) s.pop_back();
+            const std::string prueba = s + "…";
+            if (nvgTextBounds(vg, 0, 0, prueba.c_str(), nullptr, nullptr) <= ancho) return prueba;
+        }
+        return "…";
     }
 
     /* Pantalla negra mientras baja un port (como en Bacán Shop): negra con una
@@ -180,7 +195,7 @@ namespace {
             return;
         }
         // La primera vez se pregunta y se recuerda.
-        brls::Dialog* d = new DialogoCentrado("menus/cola/pantalla_pregunta"_i18n, 400);
+        VentanaAviso* d = new VentanaAviso("menus/cola/pantalla_pregunta"_i18n);
         for (const bool apagar : {false, true})
             d->addButton(apagar ? "menus/cola/pantalla_apagada"_i18n : "menus/cola/pantalla_tenue"_i18n, [d, apagar, abrir](brls::View*) {
                 std::ofstream(PREF_PANTALLA) << (apagar ? "apagada" : "tenue");
@@ -195,7 +210,7 @@ namespace {
     {
         const bool apagada = prefPantalla() == "apagada";
         const std::string ahora = apagada ? "menus/cola/pantalla_apagada"_i18n : "menus/cola/pantalla_tenue"_i18n;
-        brls::Dialog* d = new DialogoCentrado(fmt::format("menus/cola/pantalla_cambiar"_i18n, ahora), 420);
+        VentanaAviso* d = new VentanaAviso(fmt::format("menus/cola/pantalla_cambiar"_i18n, ahora));
         for (const bool apagar : {false, true})
             d->addButton(apagar ? "menus/cola/pantalla_apagada"_i18n : "menus/cola/pantalla_tenue"_i18n, [d, apagar](brls::View*) {
                 std::ofstream(PREF_PANTALLA) << (apagar ? "apagada" : "tenue");
@@ -227,7 +242,7 @@ ColaPage::ColaPage()
             nombre = e.espera[this->cursor - 1];
         }
         if (!id) return true;
-        brls::StagedAppletFrame* frame = new brls::StagedAppletFrame();
+        brls::StagedAppletFrame* frame = new MarcoEtapas();
         frame->setTitle(nombre);
         frame->addStage(WorkerPage::deCola(frame, [id]() { return id; }, true));
         frame->addStage((new ConfirmPage_Done(frame, "menus/common/all_done"_i18n))->returnToList());
@@ -259,7 +274,7 @@ ColaPage::ColaPage()
         }
         return true;
     }, true);
-    this->registerAction("menus/cola/limpiar"_i18n, brls::Key::Y, [] {
+    this->registerAction("menus/cola/limpiar_corto"_i18n, brls::Key::Y, [] {
         cola::limpiarHechos();
         return true;
     });
@@ -273,7 +288,7 @@ ColaPage::ColaPage()
             brls::Application::popView();
         return true;
     });
-    this->registerAction("menus/cola/pantalla_como"_i18n, brls::Key::PLUS, [] {
+    this->registerAction("menus/cola/pantalla_corto"_i18n, brls::Key::PLUS, [] {
         elegirPantalla();
         return true;
     });
@@ -287,9 +302,11 @@ void ColaPage::mover(int d)
 
 void ColaPage::abrir()
 {
-    brls::AppletFrame* marco = new brls::AppletFrame(false, false);
+    // A pantalla completa: en una ventana la barra de abajo no cabia y B quedaba cortado.
+    brls::AppletFrame* marco = new brls::AppletFrame(true, true);
+    marco->setTitle("menus/cola/titulo"_i18n);
     marco->setContentView(new ColaPage());
-    brls::PopupFrame::open("menus/cola/titulo"_i18n, marco, "", "");
+    brls::Application::pushView(marco);
 }
 
 void ColaPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned height, brls::Style* style, brls::FrameContext* ctx)
@@ -322,97 +339,162 @@ void ColaPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
             this->setActionAvailable(brls::Key::Y, limpiar);
             this->setActionAvailable(brls::Key::X, quitar);
             this->setActionAvailable(brls::Key::A, ver);
-            this->updateActionHint(brls::Key::Y, limpiar ? "menus/cola/limpiar"_i18n : "");
+            this->updateActionHint(brls::Key::Y, limpiar ? "menus/cola/limpiar_corto"_i18n : "");
             this->updateActionHint(brls::Key::A, ver ? "menus/cola/ver"_i18n : "");
             this->updateActionHint(brls::Key::X, !quitar ? "" : this->cursor == 0 ? "menus/common/cancel"_i18n : "menus/cola/quitar_corto"_i18n);
         }
     }
 
-    const float lx = x + 50.0f, ancho = width - 100.0f;
-    float ly = y + 30.0f;
-    const NVGcolor tinta = this->a(ctx->theme->textColor);
-    const NVGcolor gris = this->a(oqb::grisTexto());
-    const NVGcolor acento = this->a(oqb::acentoFuerte());
-    nvgFontFaceId(vg, ctx->fontStash->regular);
-
+    const NVGcolor tinta = this->a(ctx->theme->textColor), gris = this->a(oqb::grisTexto()), acento = this->a(oqb::acentoFuerte());
+    const int normal = ctx->fontStash->regular;
+    int fuerte = nvgFindFont(vg, "bebas");
+    if (fuerte < 0) fuerte = nvgCreateFont(vg, "bebas", "romfs:/fonts/BebasNeue-Regular.ttf");
+    if (fuerte < 0) fuerte = normal;
     this->touchZones.clear();
-    const auto marco = [&](bool sel, float alto, int fila) {
-        // Táctil: tocar una fila la elige; tocarla otra vez la abre.
-        this->touchZone(lx - 14, ly - 8, ancho + 28, alto, [this, fila] {
+
+    const auto caja = [vg](float cx, float cy, float w, float h, float r, NVGcolor c) {
+        nvgBeginPath(vg);
+        nvgRoundedRect(vg, cx, cy, w, h, r);
+        nvgFillColor(vg, c);
+        nvgFill(vg);
+    };
+    const auto linea = [vg](float tx, float ty, const std::string& t, int fuente, float tam, NVGcolor c, float ancho, int alin = NVG_ALIGN_LEFT) {
+        nvgFontFaceId(vg, fuente);
+        nvgFontSize(vg, tam);
+        nvgTextAlign(vg, alin | NVG_ALIGN_MIDDLE);
+        nvgFillColor(vg, c);
+        nvgBeginPath(vg);
+        nvgText(vg, tx, ty, cortar(vg, t, ancho).c_str(), nullptr);
+    };
+    const auto con = [this](NVGcolor c, float alfa) {
+        c.a = alfa;
+        return this->a(c);
+    };
+    // Una tarjeta que se elige: tocarla la elige; tocarla otra vez la abre.
+    const auto elegible = [&](float cx, float cy, float w, float h, float r, int fila) {
+        const bool sel = this->cursor == fila;
+        caja(cx, cy, w, h, r, this->a(sel ? oqb::tarjetaElegida() : oqb::tarjeta()));
+        if (sel) {
+            nvgBeginPath(vg);
+            nvgRoundedRect(vg, cx + 1.5f, cy + 1.5f, w - 3.0f, h - 3.0f, r - 1.0f);
+            nvgStrokeColor(vg, acento);
+            nvgStrokeWidth(vg, 3.0f);
+            nvgStroke(vg);
+        }
+        this->touchZone(cx, cy, w, h, [this, fila] {
             if (this->cursor == fila) brls::Application::onGamepadButtonPressed(GLFW_GAMEPAD_BUTTON_A, false);
             else this->cursor = fila;
         });
-        if (!sel) return;
-        nvgBeginPath(vg);
-        nvgRoundedRect(vg, lx - 14, ly - 8, ancho + 28, alto, 10.0f);
-        nvgStrokeColor(vg, acento);
-        nvgStrokeWidth(vg, 3.0f);
-        nvgStroke(vg);
     };
+    const float izq = x + 40.0f, total = width - 80.0f, medio = (total - 40.0f) / 2, der = izq + medio + 40.0f;
 
     // Lo de ahora.
-    texto(vg, lx, ly, "menus/cola/ahora"_i18n, 18.0f, gris);
-    ly += 30.0f;
-    if (e.trabajando) {
-        marco(this->cursor == 0, 108.0f, 0);
-        texto(vg, lx, ly, e.actual, 24.0f, tinta);
-        std::string paso = e.paso;
-        if (e.pasos > 1) paso += "  ·  " + std::to_string(e.pasoNum) + "/" + std::to_string(e.pasos);
-        texto(vg, lx + ancho, ly + 4, paso, 18.0f, gris, NVG_ALIGN_RIGHT);
-        ly += 38.0f;
+    {
+        const float cy = y + 20.0f, ch = 196.0f, tx = izq + 164.0f, fin = izq + total - 32.0f;
+        if (e.trabajando) {
+            elegible(izq, cy, total, ch, 20.0f, 0);
+            const float t = std::chrono::duration<float>(std::chrono::steady_clock::now() - this->inicio).count();
+            nvgSave(vg);
+            nvgGlobalAlpha(vg, this->getAlpha());
+            drawIconoCarga(vg, izq + 82.0f, cy + ch / 2, t, 2.7f);
+            nvgRestore(vg);
 
-        double frac = 0;
-        std::string cifras;
-        if (e.total > 0) {
-            frac = e.ahora / e.total;
-            cifras = mb(e.ahora) + " / " + mb(e.total);
-            if (e.velocidad > 0) cifras += "  ·  " + mb(e.velocidad) + "/s";
+            double frac = 0;
+            std::string cifras, resto;
+            if (e.total > 0) {
+                frac = e.ahora / e.total;
+                cifras = fmt::format("menus/worker/va_de"_i18n, mb(e.ahora), mb(e.total));
+                if (e.velocidad > 0) {
+                    const long s = std::max(0L, (long)((e.total - e.ahora) / e.velocidad));
+                    const std::string falta = s >= 3600 ? fmt::format("{}h {}m", s / 3600, s % 3600 / 60) : s >= 60 ? fmt::format("{}m {}s", s / 60, s % 60) : fmt::format("{}s", s);
+                    resto = mb(e.velocidad) + "/s  ·  " + fmt::format("menus/worker/quedan"_i18n, falta);
+                }
+            }
+            else if (e.max > 0)
+                frac = (double)e.step / e.max;
+            frac = std::max(0.0, std::min(1.0, frac));
+
+            linea(fin, cy + 56.0f, std::to_string((int)(frac * 100)) + "%", fuerte, 64.0f, tinta, 160.0f, NVG_ALIGN_RIGHT);
+            linea(tx, cy + 42.0f, e.actual, normal, 30.0f, tinta, fin - tx - 170.0f);
+            std::string paso = e.paso;
+            if (e.pasos > 1) paso += "  ·  " + std::to_string(e.pasoNum) + "/" + std::to_string(e.pasos);
+            linea(tx, cy + 78.0f, paso, normal, 18.0f, gris, fin - tx - 170.0f);
+            caja(tx, cy + 106.0f, fin - tx, 12.0f, 6.0f, this->a(oqb::velo(40)));
+            if (frac > 0) caja(tx, cy + 106.0f, std::max(12.0f, (float)((fin - tx) * frac)), 12.0f, 6.0f, acento);
+            if (!cifras.empty()) linea(tx, cy + 143.0f, cifras, normal, 18.0f, tinta, 420.0f);
+            if (!resto.empty()) linea(fin, cy + 143.0f, resto, normal, 18.0f, gris, 420.0f, NVG_ALIGN_RIGHT);
+            if (!e.detalle.empty()) linea(tx, cy + (cifras.empty() ? 143.0f : 171.0f), e.detalle, normal, 15.0f, gris, fin - tx);
         }
-        else if (e.max > 0)
-            frac = (double)e.step / e.max;
-        frac = std::max(0.0, std::min(1.0, frac));
-        nvgBeginPath(vg);
-        nvgRoundedRect(vg, lx, ly, ancho, 10, 5);
-        nvgFillColor(vg, this->a(oqb::velo(40)));
-        nvgFill(vg);
-        nvgBeginPath(vg);
-        nvgRoundedRect(vg, lx, ly, ancho * frac, 10, 5);
-        nvgFillColor(vg, acento);
-        nvgFill(vg);
-        ly += 20.0f;
-        texto(vg, lx, ly, e.detalle.empty() ? cifras : e.detalle, 16.0f, gris);
-        texto(vg, lx + ancho, ly, std::to_string((int)std::lround(frac * 100)) + " %", 16.0f, gris, NVG_ALIGN_RIGHT);
-        ly += 50.0f;
+        else {
+            caja(izq, cy, total, ch, 20.0f, this->a(oqb::tarjeta()));
+            linea(izq + total / 2, cy + ch / 2, "menus/cola/nada"_i18n, normal, 21.0f, gris, total - 60.0f, NVG_ALIGN_CENTER);
+        }
+    }
+
+    const float titulos = y + 254.0f, filasY = y + 276.0f, alto = 60.0f, paso = 68.0f;
+    const int caben = std::max(1, (int)((y + height - 8.0f - filasY) / paso));
+
+    // A la izquierda, lo que espera.
+    linea(izq + 4.0f, titulos, "menus/cola/espera_titulo"_i18n, fuerte, 28.0f, acento, 300.0f);
+    if (e.espera.empty()) {
+        caja(izq, filasY, medio, 96.0f, 14.0f, this->a(oqb::tarjeta()));
+        linea(izq + medio / 2, filasY + 36.0f, "menus/cola/espera_nada"_i18n, normal, 19.0f, tinta, medio - 40.0f, NVG_ALIGN_CENTER);
+        linea(izq + medio / 2, filasY + 65.0f, "menus/cola/espera_nada_sub"_i18n, normal, 16.0f, gris, medio - 40.0f, NVG_ALIGN_CENTER);
     }
     else {
-        texto(vg, lx, ly, "menus/cola/nada"_i18n, 20.0f, gris);
-        ly += 50.0f;
-    }
-
-    // Lo que espera.
-    texto(vg, lx, ly, fmt::format("menus/cola/en_espera"_i18n, e.espera.size()), 18.0f, gris);
-    ly += 32.0f;
-    for (size_t i = 0; i < e.espera.size() && ly < y + height - 160; ++i) {
-        marco(this->cursor == (int)i + 1, 40.0f, (int)i + 1);
-        texto(vg, lx, ly, std::to_string(i + 1) + ".  " + e.espera[i], 20.0f, tinta);
-        ly += 44.0f;
-    }
-    if (e.espera.empty()) ly += 4.0f;
-    ly += 16.0f;
-
-    // Lo ultimo terminado.
-    if (!e.hechos.empty()) {
-        texto(vg, lx, ly, "menus/cola/terminados"_i18n, 18.0f, gris);
-        ly += 32.0f;
-        for (const auto& h : e.hechos) {
-            if (ly > y + height - 40) break;
-            const bool bien = h.error.empty() && !h.cancelado;
-            const std::string marca;  // la fuente no trae ✓ ni ✗: el color ya lo dice
-            const std::string estado = h.cancelado ? "menus/cola/cancelado"_i18n : h.error;
-            texto(vg, lx, ly, marca + h.nombre, 18.0f, bien ? this->a(oqb::verdeTexto()) : this->a(oqb::rojoTexto()));
-            if (!estado.empty()) texto(vg, lx + ancho, ly, estado, 16.0f, gris, NVG_ALIGN_RIGHT);
-            ly += 30.0f;
+        if (e.espera.size() > 1) linea(izq + medio - 4.0f, titulos + 1.0f, "menus/cola/orden"_i18n, normal, 15.0f, gris, 260.0f, NVG_ALIGN_RIGHT);
+        const int n = e.espera.size();
+        // La lista sigue a lo elegido.
+        const int primera = std::clamp(this->cursor - caben, 0, std::max(0, n - caben));
+        for (int i = primera; i < n && i < primera + caben; ++i) {
+            const float fy = filasY + (i - primera) * paso;
+            elegible(izq, fy, medio, alto, 14.0f, i + 1);
+            nvgBeginPath(vg);
+            nvgCircle(vg, izq + 30.0f, fy + alto / 2, 16.0f);
+            nvgFillColor(vg, con(oqb::acentoFuerte(), 0.18f));
+            nvgFill(vg);
+            linea(izq + 30.0f, fy + alto / 2 + 1.0f, std::to_string(i + 1), normal, 17.0f, acento, 30.0f, NVG_ALIGN_CENTER);
+            linea(izq + 64.0f, fy + alto / 2 + 1.0f, e.espera[i], normal, 20.0f, tinta, medio - 84.0f);
         }
+    }
+
+    // A la derecha, lo ultimo terminado.
+    if (e.hechos.empty()) return;
+    linea(der + 4.0f, titulos, "menus/cola/terminados"_i18n, fuerte, 28.0f, acento, 300.0f);
+    for (int i = 0; i < (int)e.hechos.size() && i < caben; ++i) {
+        const auto& h = e.hechos[i];
+        const float fy = filasY + i * paso, cx = der + 30.0f, cy = fy + alto / 2;
+        const bool bien = h.error.empty() && !h.cancelado;
+        const NVGcolor c = bien ? oqb::verdeTexto() : oqb::rojoTexto();
+        caja(der, fy, medio, alto, 14.0f, this->a(oqb::tarjeta()));
+        nvgBeginPath(vg);
+        nvgCircle(vg, cx, cy, 16.0f);
+        nvgFillColor(vg, con(c, 0.18f));
+        nvgFill(vg);
+        // La fuente no trae ✓ ni ✗: se dibujan.
+        nvgBeginPath(vg);
+        if (bien) {
+            nvgMoveTo(vg, cx - 7.0f, cy);
+            nvgLineTo(vg, cx - 2.0f, cy + 5.5f);
+            nvgLineTo(vg, cx + 7.5f, cy - 5.0f);
+        }
+        else {
+            nvgMoveTo(vg, cx - 5.5f, cy - 5.5f);
+            nvgLineTo(vg, cx + 5.5f, cy + 5.5f);
+            nvgMoveTo(vg, cx + 5.5f, cy - 5.5f);
+            nvgLineTo(vg, cx - 5.5f, cy + 5.5f);
+        }
+        nvgStrokeColor(vg, this->a(c));
+        nvgStrokeWidth(vg, 3.0f);
+        nvgLineCap(vg, NVG_ROUND);
+        nvgLineJoin(vg, NVG_ROUND);
+        nvgStroke(vg);
+        const std::string estado = h.cancelado ? "menus/cola/cancelado"_i18n : bien ? "menus/cola/instalado"_i18n : h.error;
+        nvgFontFaceId(vg, normal);
+        nvgFontSize(vg, 16.0f);
+        const float we = std::min(medio * 0.5f, nvgTextBounds(vg, 0, 0, estado.c_str(), nullptr, nullptr) + 2.0f);
+        linea(der + medio - 18.0f, cy + 1.0f, estado, normal, 16.0f, this->a(c), we, NVG_ALIGN_RIGHT);
+        linea(der + 64.0f, cy + 1.0f, h.nombre, normal, 20.0f, tinta, medio - 64.0f - 34.0f - we);
     }
 }
 

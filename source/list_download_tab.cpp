@@ -13,7 +13,6 @@
 #include "confirm_page.hpp"
 #include "current_cfw.hpp"
 #include "dialogue_page.hpp"
-#include "donar_page.hpp"
 #include "download.hpp"
 #include "extract.hpp"
 #include "forwarder.hpp"
@@ -22,8 +21,11 @@
 #include "pack_version.hpp"
 #include "nsp_installer.hpp"
 #include "progress_event.hpp"
+#include "trucos_descarga.hpp"
+#include "trucos_juego.hpp"
 #include "utils.hpp"
 #include "worker_page.hpp"
+#include "ventana_aviso.hpp"
 
 namespace i18n = brls::i18n;
 using namespace i18n::literals;
@@ -170,81 +172,7 @@ void ListDownloadTab::createList(contentType type)
             }
             std::string text("menus/common/download"_i18n + link.first);
             const bool nueva = type == contentType::apps && appUpdates::hasUpdate(this->nxlinks, instaladas, url);
-            const std::string fecha = type == contentType::apps ? appUpdates::published(this->nxlinks, url) : "";
-            if (nueva) {
-                text += "\n\n" + "menus/apps/new_version_text"_i18n;
-            }
-            // Qué hace cada app, si el catálogo lo trae: un pack viejo no tiene la clave.
-            if (type == contentType::apps) {
-                const auto descs = this->nxlinks.find("apps_descripciones");
-                if (descs != this->nxlinks.end() && descs->is_object()) {
-                    const auto desc = descs->find(title);
-                    if (desc != descs->end() && desc->is_string() && !desc->get<std::string>().empty()) {
-                        text += "\n\n" + desc->get<std::string>();
-                    }
-                }
-            }
-            /* Una etiqueta del catalogo junto al nombre (firmwares_etiquetas de
-               nx-links.json): {"etiqueta", "nota"}. La nota va en la confirmacion. */
-            std::string etiqueta;
-            /* Lo que se ofrece junto con este firmware: una app del catalogo
-               ("app", por su nombre) y un video tutorial ("video", va en QR). */
-            std::string ofertaNombre, ofertaUrl, video;
-            /* "pack_minimo": fecha del primer pack que soporta este firmware. Con un
-               pack anterior en la SD (o ninguno nuestro) no se deja bajarlo: el
-               firmware nuevo con un Atmosphère viejo casi seguro no arranca.
-               "9999" = todavía no hay pack para ese firmware. */
-            std::string bloqueo;
-            if (type == contentType::fw) {
-                const auto etiquetas = this->nxlinks.find("firmwares_etiquetas");
-                if (etiquetas != this->nxlinks.end() && etiquetas->is_object() && etiquetas->contains(title) && (*etiquetas)[title].is_object()) {
-                    const auto& e = (*etiquetas)[title];
-                    if (e.contains("etiqueta") && e["etiqueta"].is_string())
-                        etiqueta = e["etiqueta"].get<std::string>();
-                    if (e.contains("pack_minimo") && e["pack_minimo"].is_string() && !e["pack_minimo"].get<std::string>().empty()) {
-                        const std::string minimo = e["pack_minimo"].get<std::string>();
-                        const std::string actual = packVersion::current();
-                        const std::string fechaPack = actual.empty() ? std::string() : packVersion::installed(actual);
-                        const std::string fw = title.rfind("Firmware ", 0) == 0 ? title.substr(9) : title;
-                        if (minimo.rfind("9999", 0) == 0)
-                            bloqueo = fmt::format("menus/firmware/sin_pack"_i18n, fw);
-                        else if (fechaPack.empty() || fechaPack < minimo) {
-                            // AAAA-MM-DD -> DD/MM/AAAA
-                            const std::string bonita = minimo.size() >= 10 ? minimo.substr(8, 2) + "/" + minimo.substr(5, 2) + "/" + minimo.substr(0, 4) : minimo;
-                            bloqueo = fmt::format("menus/firmware/pack_viejo"_i18n, fw, bonita);
-                        }
-                    }
-                    if (e.contains("nota") && e["nota"].is_string() && !e["nota"].get<std::string>().empty())
-                        text += "\n\n" + e["nota"].get<std::string>();
-                    if (e.contains("video") && e["video"].is_string())
-                        video = e["video"].get<std::string>();
-                    if (e.contains("app") && e["app"].is_string()) {
-                        const std::string nombre = e["app"].get<std::string>();
-                        const auto apps = this->nxlinks.find("apps");
-                        if (apps != this->nxlinks.end() && apps->is_object() && apps->contains(nombre) && (*apps)[nombre].is_string()) {
-                            const std::string u = (*apps)[nombre].get<std::string>();
-                            // Solo un .nro suelto, y si no esta ya en la SD.
-                            if (u.size() > 4 && u.substr(u.size() - 4) == ".nro" && !appUpdates::isInstalled(this->nxlinks, u)) {
-                                ofertaNombre = nombre;
-                                ofertaUrl = u;
-                            }
-                        }
-                    }
-                }
-            }
-            if (!bloqueo.empty()) {
-                PackListItem* item = new PackListItem(link.first);
-                item->setWarningValue("menus/firmware/actualiza_pack"_i18n);
-                listItem = item;
-            }
-            else if (!etiqueta.empty()) {
-                PackListItem* item = new PackListItem(link.first);
-                item->setPositiveValue(etiqueta);
-                listItem = item;
-            }
-            else {
-                listItem = new brls::ListItem(link.first);
-            }
+            listItem = new brls::ListItem(link.first);
             listItem->setHeight(LISTITEM_HEIGHT);
             if (type == contentType::apps) {
                 ListDownloadTab::ponerIcono(listItem, this->nxlinks, url);
@@ -259,46 +187,20 @@ void ListDownloadTab::createList(contentType type)
             if (nueva) {
                 listItem->setValue("menus/apps/new_version"_i18n, false, false);
             }
-            listItem->getClickEvent()->subscribe([this, type, text, url, title, fecha, ofertaNombre, ofertaUrl, video, bloqueo](brls::View* view) {
-                if (type == contentType::apps && bloqueadoPorNexus(url)) return;
-                if (!bloqueo.empty()) {
-                    brls::Dialog* aviso = new brls::Dialog(bloqueo);
-                    aviso->addButton("menus/common/back"_i18n, [aviso](brls::View* v) { aviso->close(); });
-                    aviso->setCancelable(true);
-                    aviso->open();
+            listItem->getClickEvent()->subscribe([this, type, text, url, title](brls::View* view) {
+                // Las apps, por el mismo camino que desde Bacán Shop: con su icono y por la cola.
+                if (type == contentType::apps) {
+                    instalarAppDelCatalogo(this->nxlinks, title, url);
                     return;
                 }
-                brls::StagedAppletFrame* stagedFrame = new brls::StagedAppletFrame();
+                if (type == contentType::cheats && (url == GFX_CHEATS_URL_CONTENTS || url == GFX_CHEATS_URL_TITLES)) {
+                    trucosDescarga::bajarGraficas(false);
+                    return;
+                }
+                brls::StagedAppletFrame* stagedFrame = new MarcoEtapas();
                 stagedFrame->setTitle(fmt::format("menus/main/getting"_i18n, contentTypeNames[(int)type].data()));
                 stagedFrame->addStage(new ConfirmPage(stagedFrame, text));
-                if (type == contentType::fw) {
-                    /* Un tema o un menu alternativo activo: romfs, exefs o exefs.nsp en la
-                       carpeta del menu HOME o de sus applets. Que la carpeta no este vacia no
-                       basta: el pack trae 0100000000001013 con un exefs.nsp1 desactivado, y el
-                       aviso salia siempre, incluso despues de que el pack lo hubiera limpiado.
-                       Un solo aviso aunque haya varias carpetas. */
-                    /* Con un tema activo, el firmware nuevo puede no arrancar el menu HOME:
-                       se avisa y, si sigue, se quita antes de descargar. */
-                    if (util::hayTemaActivo()) {
-                        stagedFrame->addStage(new DialoguePage_confirm(stagedFrame, "menus/main/theme_warning"_i18n));
-                        stagedFrame->addStage(new WorkerPage(stagedFrame, "menus/firmware/quitando_tema"_i18n, []() {
-                            util::quitarTemaActivo();
-                            ProgressEvent::instance().setStep(ProgressEvent::instance().getMax());
-                        }));
-                    }
-                }
-                // Firmware compatible con Nextendo: ofrecer la app de una vez.
-                auto llevarOferta = std::make_shared<bool>(false);
-                if (type == contentType::fw && !ofertaUrl.empty()) {
-                    stagedFrame->addStage(new DialoguePage_optional(stagedFrame, fmt::format("menus/firmware/offer_app"_i18n, ofertaNombre), llevarOferta));
-                }
-                if (type == contentType::apps) {
-                    // Por la cola (5.0.0), con la pantalla de descarga de siempre.
-                    agregarEtapasApp(stagedFrame, this->nxlinks, title, url, fecha);
-                    brls::Application::pushView(stagedFrame);
-                    return;
-                }
-                else if (type != contentType::payloads && type != contentType::hekate_ipl) {
+                if (type != contentType::payloads && type != contentType::hekate_ipl) {
                     /* La base se vuelve a bajar si salio otra, y tambien si la que quedo
                        en la SD no trae trucos (la 2026-09-08 vacia se quedaba para siempre). */
                     if (type != contentType::cheats || (this->newCheatsVer != this->currentCheatsVer && this->newCheatsVer != "offline") ||
@@ -310,42 +212,15 @@ void ListDownloadTab::createList(contentType type)
                 else if (type == contentType::payloads) {
                     fs::createTree(BOOTLOADER_PL_PATH);
                     std::string path = std::string(BOOTLOADER_PL_PATH) + title;
-                    stagedFrame->addStage(new WorkerPage(stagedFrame, "menus/common/downloading"_i18n, [url, path]() { download::downloadFile(url, path, OFF); }));
+                    stagedFrame->addStage(new WorkerPage(stagedFrame, "menus/common/downloading"_i18n, [url, path]() { download::bajarYReemplazar(url, path); }));
                 }
                 else if (type == contentType::hekate_ipl) {
                     fs::createTree(BOOTLOADER_PATH);
                     std::string path = std::string(BOOTLOADER_PATH) + title;
-                    stagedFrame->addStage(new WorkerPage(stagedFrame, "menus/common/downloading"_i18n, [url, path]() { download::downloadFile(url, path, OFF); }));
+                    stagedFrame->addStage(new WorkerPage(stagedFrame, "menus/common/downloading"_i18n, [url, path]() { download::bajarYReemplazar(url, path); }));
                 }
 
-                if (type == contentType::fw && !ofertaUrl.empty()) {
-                    const std::string destino = util::resolveNroDestination(ofertaUrl.substr(ofertaUrl.rfind('/') + 1));
-                    const std::string fechaOferta = appUpdates::published(this->nxlinks, ofertaUrl);
-                    stagedFrame->addStage(new WorkerPage(stagedFrame, "menus/common/downloading"_i18n, [llevarOferta, ofertaUrl, destino, fechaOferta]() {
-                        if (!*llevarOferta)
-                            return;
-                        fs::createTree(destino.substr(0, destino.rfind('/') + 1));
-                        if (download::downloadFile(ofertaUrl, destino, OFF) == 200)
-                            appUpdates::recordInstalled(ofertaUrl, fechaOferta);
-                    }));
-                }
-                if (type == contentType::fw && !video.empty()) {
-                    stagedFrame->addStage(new QrStagePage(stagedFrame, "menus/firmware/tutorial_title"_i18n, "menus/firmware/tutorial_text"_i18n, video));
-                }
-
-                std::string doneMsg = "menus/common/all_done"_i18n;
-                if (type == contentType::fw && std::filesystem::exists(DAYBREAK_PATH)) {
-                    stagedFrame->addStage(new DialoguePage_fw(stagedFrame, doneMsg));
-                }
-                else if (type == contentType::apps) {
-                    stagedFrame->addStage((new ConfirmPage_Done(stagedFrame, doneMsg))->returnToList());
-                }
-                else if (type == contentType::cheats && this->volverATrucos) {
-                    stagedFrame->addStage((new ConfirmPage_Done(stagedFrame, doneMsg))->volverDosAtras("menus/trucos/volver"_i18n));
-                }
-                else {
-                    stagedFrame->addStage(new ConfirmPage_Done(stagedFrame, doneMsg));
-                }
+                stagedFrame->addStage(new ConfirmPage_Done(stagedFrame, "menus/common/all_done"_i18n));
                 brls::Application::pushView(stagedFrame);
             });
             this->addView(listItem);
@@ -552,36 +427,41 @@ void ListDownloadTab::setDescription(contentType type)
     this->addView(description);
 }
 
+void ListDownloadTab::abrirCheatSlips()
+{
+    if (std::filesystem::exists(TOKEN_PATH)) {
+        brls::Application::pushView(new AppPage_CheatSlips());
+    }
+    else {
+        std::string usr, pwd;
+        // Result rc = swkbdCreate(&kbd, 0);
+        brls::Swkbd::openForText([&usr](std::string text) { usr = text; }, "cheatslips.com e-mail", "", 64, "", 0, "Submit", "cheatslips.com e-mail");
+        brls::Swkbd::openForText([&pwd](std::string text) { pwd = text; }, "cheatslips.com password", "", 64, "", 0, "Submit", "cheatslips.com password", true);
+        std::string body = "{\"email\":\"" + std::string(usr) + "\",\"password\":\"" + std::string(pwd) + "\"}";
+        nlohmann::ordered_json token;
+        download::getRequest(CHEATSLIPS_TOKEN_URL, token,
+                             {"Accept: application/json",
+                              "Content-Type: application/json",
+                              "charset: utf-8"},
+                             body);
+        if (token.find("token") != token.end()) {
+            std::ofstream tokenFile(TOKEN_PATH);
+            tokenFile << token.dump();
+            tokenFile.close();
+            brls::Application::pushView(new AppPage_CheatSlips());
+        }
+        else {
+            util::showDialogBoxInfo("menus/cheats/cheatslips_wrong_id"_i18n + "\n" + "menus/cheats/kb_error"_i18n);
+        }
+    }
+}
+
 void ListDownloadTab::createCheatSlipItem()
 {
     brls::ListItem* cheatslipsItem = new brls::ListItem("menus/cheats/get_cheatslips"_i18n);
     cheatslipsItem->setHeight(LISTITEM_HEIGHT);
     cheatslipsItem->getClickEvent()->subscribe([](brls::View* view) {
-        if (std::filesystem::exists(TOKEN_PATH)) {
-            brls::Application::pushView(new AppPage_CheatSlips());
-        }
-        else {
-            std::string usr, pwd;
-            // Result rc = swkbdCreate(&kbd, 0);
-            brls::Swkbd::openForText([&usr](std::string text) { usr = text; }, "cheatslips.com e-mail", "", 64, "", 0, "Submit", "cheatslips.com e-mail");
-            brls::Swkbd::openForText([&pwd](std::string text) { pwd = text; }, "cheatslips.com password", "", 64, "", 0, "Submit", "cheatslips.com password", true);
-            std::string body = "{\"email\":\"" + std::string(usr) + "\",\"password\":\"" + std::string(pwd) + "\"}";
-            nlohmann::ordered_json token;
-            download::getRequest(CHEATSLIPS_TOKEN_URL, token,
-                                 {"Accept: application/json",
-                                  "Content-Type: application/json",
-                                  "charset: utf-8"},
-                                 body);
-            if (token.find("token") != token.end()) {
-                std::ofstream tokenFile(TOKEN_PATH);
-                tokenFile << token.dump();
-                tokenFile.close();
-                brls::Application::pushView(new AppPage_CheatSlips());
-            }
-            else {
-                util::showDialogBoxInfo("menus/cheats/cheatslips_wrong_id"_i18n + "\n" + "menus/cheats/kb_error"_i18n);
-            }
-        }
+        abrirCheatSlips();
         return true;
     });
     this->addView(cheatslipsItem);
@@ -592,7 +472,7 @@ void ListDownloadTab::createGbatempItem()
     brls::ListItem* gbatempItem = new brls::ListItem("menus/cheats/get_gbatemp"_i18n);
     gbatempItem->setHeight(LISTITEM_HEIGHT);
     gbatempItem->getClickEvent()->subscribe([](brls::View* view) {
-        brls::Application::pushView(new AppPage_Gbatemp());
+        trucosJuego::abrir(false);
         return true;
     });
     this->addView(gbatempItem);
@@ -603,7 +483,7 @@ void ListDownloadTab::createGfxItem()
     brls::ListItem* gfxItem = new brls::ListItem("menus/cheats/get_gfx"_i18n);
     gfxItem->setHeight(LISTITEM_HEIGHT);
     gfxItem->getClickEvent()->subscribe([](brls::View* view) {
-        brls::Application::pushView(new AppPage_Gfx());
+        trucosJuego::abrir(true);
         return true;
     });
     this->addView(gfxItem);

@@ -26,8 +26,6 @@ private:
     // construyen, asi que una entrada encontrada por el buscador se baja por el
     // mismo camino que la de la lista completa.
     std::string filter;
-    // Abierta desde Trucos: al bajar la base se vuelve ahi, no al inicio.
-    bool volverATrucos = false;
     bool soloNuevas = false;
     // Las filas de apps con su URL: al terminar una instalacion se vuelve a
     // marcar cada una ("Instalada" / "Version nueva") sin rearmar la lista.
@@ -69,11 +67,8 @@ public:
 
     void draw(NVGcontext* vg, int x, int y, unsigned width, unsigned height, brls::Style* style, brls::FrameContext* ctx) override;
 
-    ListDownloadTab* desdeTrucos()
-    {
-        this->volverATrucos = true;
-        return this;
-    }
+    // Cheat Slips: pide la cuenta la primera vez y abre la lista de juegos.
+    static void abrirCheatSlips();
 
     // soloNuevas: solo las apps con version nueva (Apps > Con actualizacion).
     ListDownloadTab(const contentType type, const nlohmann::ordered_json& nxlinks = nlohmann::ordered_json::object(), const std::string& jsonKey = "", const std::string& filter = "", bool soloNuevas = false);

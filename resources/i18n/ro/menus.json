@@ -19,12 +19,10 @@
     "delete_orphaned": "Șterge codurile orfane de cheat",
     "deleting": "Se șterge...",
     "cheatslips_title": "Trișări Cheat Slips",
-    "gbatemp_title": "Trișări GBAtemp.net",
     "get_gbatemp": "Descărcați coduri individuale de trișări",
     "get_cheatslips": "Descărcați cheat sheets pentru Cheat Slips",
     "cheats_label": "◆ Descărcați coduri individuale de înșelăciune din baza de date GBAtemp.net sau fișe de cheat din Cheat Slips",
     "cheatslips_dl": "Descărcați o selecție de fișe de cheat din Cheat Slips.\nAceste coduri de cheat vor fi adăugate la sfârșitul fișierului de cheat existent.",
-    "delete_file": "Ștergeți fișierul cheat existent",
     "cheatslips_error": "Nu s-au putut prelua codurile de cheat selectate/indicativul nevalid.",
     "quota": "Cota a fost depășită pentru astăzi!\nAccesați 'https://www.cheatslips.com/subscriptions' pentru a vedea cum să o creșteți.",
     "sheet_content": "Conținut cheatsheet",
@@ -40,9 +38,6 @@
     "exclude_all": "Excludeți toate",
     "exclude_none": "Nu excludeți niciunul",
     "dl_all": "Descărcați și extrageți întreaga arhivă de trișări GBAtemp.net",
-    "bid_tid_info": "Aceste trișări vor fi adăugate la sfârșitul fișierului de cheat existent.",
-    "dl_cheatcodes": "Descărcați codul de cheat",
-    "dl_successful": "S-a descărcat cu succes următorul cod de cheat:\n{}",
     "applet_mode_not_supported": "Din cauza constrângerilor de memorie, în modul applet puteți prelua doar coduri de cheat pentru jocul pe care îl jucați în prezent. Lansați AIO-Switch-Updater prin anularea titlului pentru a descărca coduri de cheat pentru orice joc pe care îl dețineți.",
     "cheatfile_label": "Iată codurile de cheat listate în fișierul {}",
     "not_found": "Nu au putut fi găsite coduri de cheat adecvate pentru acest joc",
@@ -53,7 +48,6 @@
     "cheats_not_found": "Nu s-au putut găsi coduri de cheat care se potrivesc cu acest ID de versiune.",
     "old_cheats_found": "Coduri de cheat care se potrivesc BID(e) [ {}] există.",
     "cheatslips_logout": "Deconectați-vă",
-    "gfx_title": "Trucuri de îmbunătățire a graficelor",
     "get_gfx": "Descărcați coduri de cheat pentru îmbunătățirea graficelor individuale"
   },
   "common": {
@@ -70,8 +64,6 @@
     "updating": "Se actualizează aplicația",
     "no": "Nu",
     "yes": "Da",
-    "go_back": "Înapoi",
-    "confirm": "Confirm",
     "cancel": "Anulează",
     "off": "Oprit",
     "selected": "Selectat",
@@ -93,16 +85,13 @@
     "description": "Puteți schimba culoarea internă a Joy-Cons. Asigurați-vă că sunt andocate.\nProfilurile de culoare sunt stocate în '{}'. Accesați '{}' pentru a vă genera propriile profiluri personalizate.",
     "backup": "Fă backup profilului de culoare curent",
     "label": "Schimbator de culori Joy-Con",
-    "backing_up": "Se realizează o copie de rezervă a profilului de culoare curent. Asigurați-vă că Joy-Con-urile sunt andocate. Dacă procesul se blochează, încercați să andocați/dezactivați Joy-Con-urile.",
     "changing": "Se schimbă culoarea. Asigurați-vă că Joy-Con-urile sunt andocate. Dacă procesul se blochează, încercați să andocați/deconectați Joy-Con-urile.",
     "all_done": "Totul este gata! Poate fi necesar să andocați/deconectați Joy-Con-urile pentru ca modificarea să intre în vigoare."
   },
   "pro_con": {
     "title": "Schimbator de culori pentru controler Pro",
     "desc": "Puteți schimba culoarea internă a controlerului dvs. Pro. Asigurați-vă că este setat la player 1.",
-    "warning": "AIO-Switch-Updater nu acceptă în prezent schimbarea culorii prindere a controlerului Pro. Folosiți în schimb Joy-Con Toolkit pe PC.",
     "label": "Schimbator de culori a controlerului Pro",
-    "backing_up": "Se face backup pentru profilul de culoare.",
     "all_done": "Totul este gata! Poate fi necesar să porniți și să opriți controlerul pentru ca modificarea să intre în vigoare.",
     "changing": "Se schimbă culoarea. Asigurați-vă că controlerul Pro este setat la player 1."
   },
@@ -163,9 +152,7 @@
     "batch_copy_config_not_found": "Acest instrument vă permite să copiați automat fișiere în anumite locații. Acest lucru poate fi util în funcție de bootloader/trinket. Luați copy_files.txt de la 'https://git.io/aiosu_copyfiles', editați-l și adăugați-l în folderul de configurare. Acest lucru va fi efectuat și după actualizări.",
     "language": "Schimbați limba aplicației",
     "outdated_titles": "Actualizări ce lipsesc",
-    "latest_version_not_found": "Nu s-au putut găsi informații despre actualizări",
-    "outdated_titles_desc": "Următoarele titluri au actualizări disponibile:",
-    "scanning": "Checking {} of {}... (B to cancel)"
+    "latest_version_not_found": "Nu s-au putut găsi informații despre actualizări"
   },
   "utils": {
     "fw_warning": "Din cauza dimensiunii arhivelor FW, descărcarea firmware-urilor în modul Applet nu este acceptată. Lansați aplicația cu acces complet la RAM.",
@@ -220,13 +207,7 @@
   },
   "forwarders": {
     "create_title": "Create HOME menu shortcut",
-    "create_desc": "Pick a homebrew app already on your SD card to add it to the HOME menu.",
-    "already_created": "Shortcut created",
-    "confirm_create": "Create a HOME menu shortcut for {}?",
-    "manage_title": "Manage shortcuts",
-    "manage_desc": "Shortcuts created by this app. Select one to delete it.",
     "confirm_delete": "Delete the shortcut for {}?",
-    "delete_error": "The shortcut could not be deleted: {}",
-    "removed": "Deleted"
+    "delete_error": "The shortcut could not be deleted: {}"
   }
 }

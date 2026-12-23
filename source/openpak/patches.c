@@ -231,3 +231,48 @@ int openpak_patches_remove(void) {
     }
     return removed;
 }
+
+#ifdef OQB_UPDATER
+static bool same_file(const char *a, const char *b) {
+    FILE *fa = fopen(a, "rb");
+    if (!fa) return true;  // nothing of ours to compare with
+    FILE *fb = fopen(b, "rb");
+    if (!fb) { fclose(fa); return false; }
+    char ba[4096], bb[4096];
+    bool same = true;
+    for (;;) {
+        const size_t na = fread(ba, 1, sizeof(ba), fa), nb = fread(bb, 1, sizeof(bb), fb);
+        if (na != nb || memcmp(ba, bb, na) != 0) { same = false; break; }
+        if (na < sizeof(ba)) break;
+    }
+    fclose(fa);
+    fclose(fb);
+    return same;
+}
+
+/* OQB: cuantos juegos de parches de esta version faltan o son distintos en la SD.
+   Deja en sets los nombres de sus carpetas, separados por comas. */
+int openpak_patches_pending(char *sets, int len) {
+    int pending = 0;
+    if (len > 0) sets[0] = '\0';
+    for (int i = 0; i < patch_set_count; i++) {
+        DIR *d = opendir(patch_sets[i][0]);
+        if (!d) continue;
+        bool same = true;
+        for (struct dirent *e; same && (e = readdir(d)) != NULL;) {
+            const char *dot = strrchr(e->d_name, '.');
+            if (!dot || strcmp(dot, ".ips") != 0) continue;
+            char from[512], to[512];
+            snprintf(from, sizeof(from), "%s/%s", patch_sets[i][0], e->d_name);
+            snprintf(to, sizeof(to), "%s%s/%s", openpak_root, LADO(patch_sets[i][1]), e->d_name);
+            same = same_file(from, to);
+        }
+        closedir(d);
+        if (same) continue;
+        const int n = (int)strlen(sets);
+        snprintf(sets + n, (size_t)(len - n), "%s%s", pending ? "," : "", strrchr(patch_sets[i][1], '/') + 1);
+        pending++;
+    }
+    return pending;
+}
+#endif

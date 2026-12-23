@@ -5,6 +5,7 @@
 
 #include <borealis.hpp>
 #include <algorithm>
+#include <cctype>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -22,6 +23,7 @@
 #include "pack_version.hpp"
 #include "progress_event.hpp"
 #include "utils.hpp"
+#include "vista_oqb.hpp"
 #include "worker_page.hpp"
 #include "zip_vivo.hpp"
 
@@ -131,32 +133,104 @@ namespace revisarConsola {
             return brls::i18n::getStr(claves[p]);
         }
 
-        // «arranque 12 · Hekate 40 · ...», solo las partes que el pack trae.
-        std::string resumen(const int (&cuenta)[N_PARTES])
-        {
-            std::string r;
-            for (int i = 0; i < N_PARTES; ++i) {
-                if (cuenta[i] == 0) continue;
-                if (!r.empty()) r += "  ·  ";
-                r += fmt::format("{} {}", nombreParte(static_cast<Parte>(i)), cuenta[i]);
-            }
-            return r;
-        }
+        /* Como termino la revision. La llena la tarea, en otro hilo, y la lee la
+           pantalla del final. */
+        struct Final {
+            enum Tipo { SinRevisar, Bien, Repuestos, SinRed, NoBajaron } tipo = SinRevisar;
+            std::string motivo;  // por que no se reviso
+            int revisados = 0;
+            int cuenta[N_PARTES] = {};
+            std::vector<std::string> malos;
+        };
 
-        // Una linea por archivo: su nombre y para que sirve. Como mucho 6.
-        std::string detalle(const std::vector<std::string>& malos)
+        class PaginaFinal : public vista::Vista
         {
-            std::string r;
-            const size_t mostrar = std::min<size_t>(malos.size(), 6);
-            for (size_t i = 0; i < mostrar; ++i) {
-                const std::string& n = malos[i];
-                const auto barra = n.rfind('/');
-                const std::string base = barra == std::string::npos ? n : n.substr(barra + 1);
-                r += fmt::format("\n•  {}  ({})", base, nombreParte(parteDe(n)));
+        public:
+            PaginaFinal(std::shared_ptr<Final> f) : f(std::move(f))
+            {
+                this->accion("menus/vista/volver"_i18n, brls::Key::A, [this] { this->aceptar(); });
             }
-            if (malos.size() > mostrar) r += "\n" + fmt::format("menus/consola/y_mas"_i18n, malos.size() - mostrar);
-            return r;
-        }
+
+        protected:
+            void pintar(const vista::Pincel& p) override
+            {
+                const Final& r = *this->f;
+                const int n = (int)r.malos.size();
+                const bool repuestos = r.tipo == Final::Repuestos;
+                this->ayuda(brls::Key::A, repuestos ? "menus/common/reboot"_i18n : "menus/vista/volver"_i18n);
+                std::string titulo, sub;
+                switch (r.tipo) {
+                    case Final::Bien:
+                        titulo = "menus/consola/r_bien"_i18n;
+                        sub = fmt::format("menus/consola/r_bien_sub"_i18n, r.revisados);
+                        break;
+                    case Final::Repuestos:
+                        titulo = n == 1 ? "menus/consola/r_uno"_i18n : fmt::format("menus/consola/r_varios"_i18n, n);
+                        sub = "menus/consola/r_reinicia"_i18n;
+                        break;
+                    case Final::SinRed:
+                    case Final::NoBajaron:
+                        titulo = n == 1 ? "menus/consola/r_mal_uno"_i18n : fmt::format("menus/consola/r_mal"_i18n, n);
+                        sub = r.tipo == Final::SinRed ? "menus/consola/r_mal_red"_i18n : "menus/consola/r_mal_fallo"_i18n;
+                        break;
+                    default: titulo = "menus/consola/r_no"_i18n;
+                }
+                if (r.tipo == Final::Bien) p.visto(158.0f, 142.0f, 28.0f);
+                else p.aviso(158.0f, 142.0f, 28.0f, r.tipo == Final::SinRed || r.tipo == Final::NoBajaron ? p.rojo : p.dorado, n ? std::to_string(n) : "!");
+                p.izq(208.0f, 128.0f, titulo, 26.0f, r.tipo == Final::Bien ? p.verde : repuestos || !n ? p.dorado : p.rojo, 942.0f);
+                p.izq(208.0f, 160.0f, sub, 19.0f, p.claro, 942.0f);
+
+                if (r.tipo == Final::SinRevisar) {
+                    p.parrafo(208.0f, 146.0f, r.motivo, 20.0f, p.claro, 900.0f, 31.0f);
+                    return;
+                }
+                if (r.tipo == Final::Bien) {
+                    int i = 0;
+                    for (int k = 0; k < N_PARTES; ++k) {
+                        if (!r.cuenta[k]) continue;
+                        const float x = 130.0f + (i % 2) * 530.0f, y = 200.0f + (i / 2) * 82.0f;
+                        p.caja(x, y, 490.0f, 68.0f);
+                        p.visto(x + 34.0f, y + 34.0f, 12.0f);
+                        std::string nombre = nombreParte(static_cast<Parte>(k));
+                        if (!nombre.empty() && (unsigned char)nombre[0] < 128) nombre[0] = std::toupper(nombre[0]);
+                        const float w = p.der(x + 468.0f, y + 34.0f, std::to_string(r.cuenta[k]), 22.0f, p.claro, 100.0f);
+                        p.izq(x + 62.0f, y + 34.0f, nombre, 20.0f, p.texto, 390.0f - w);
+                        ++i;
+                    }
+                    p.nota(560.0f, "menus/consola/r_bien_nota"_i18n, p.claro);
+                    return;
+                }
+                float y = 196.0f;
+                const int mostrar = std::min(n, 5);
+                for (int i = 0; i < mostrar; ++i) {
+                    const std::string& m = r.malos[i];
+                    const auto barra = m.rfind('/');
+                    p.raya(130.0f, y, 1020.0f);
+                    p.izq(130.0f, y + 32.0f, barra == std::string::npos ? m : m.substr(barra + 1), 21.0f, p.texto, 540.0f);
+                    p.izq(700.0f, y + 32.0f, nombreParte(parteDe(m)), 18.0f, p.tenue, 280.0f);
+                    p.der(1150.0f, y + 32.0f, repuestos ? "menus/consola/r_repuesto"_i18n : "menus/consola/r_falta"_i18n, 19.0f, repuestos ? p.verde : p.rojo, 160.0f);
+                    y += 64.0f;
+                }
+                p.raya(130.0f, y, 1020.0f);
+                std::string resto = fmt::format("menus/consola/r_resto"_i18n, r.revisados - n);
+                if (n > mostrar) resto = fmt::format("menus/consola/y_mas"_i18n, n - mostrar) + "  ·  " + resto;
+                p.izq(130.0f, y + 26.0f, resto, 19.0f, p.claro);
+                p.nota(560.0f, "menus/consola/r_nota"_i18n, p.claro);
+            }
+
+        private:
+            void aceptar()
+            {
+                if (this->f->tipo != Final::Repuestos) {
+                    brls::Application::popView();
+                    return;
+                }
+                if (util::isErista()) util::rebootToPayload(RCM_PAYLOAD_PATH);
+                else if (util::prepareMarikoPayload()) util::shutDown(true);
+                else util::showDialogBoxInfo("menus/errors/mariko_payload_failed"_i18n);
+            }
+            const std::shared_ptr<Final> f;
+        };
 
         std::string urlDelPack(const nlohmann::ordered_json& nxlinks, const std::string& clave)
         {
@@ -191,7 +265,7 @@ namespace revisarConsola {
         const std::string clave = packVersion::current();
         const std::string fecha = clave.empty() ? "" : packVersion::installed(clave);
         const std::string url = clave.empty() ? "" : urlDelPack(nxlinks, clave);
-        auto resultado = std::make_shared<std::string>();
+        auto resultado = std::make_shared<Final>();
 
         std::vector<cola::Paso> pasos;
         pasos.push_back({"menus/consola/revisando"_i18n, [clave, fecha, url, resultado]() {
@@ -200,7 +274,7 @@ namespace revisarConsola {
             progress.setTotalSteps(3);
             progress.setStep(0);
             if (clave.empty()) {
-                *resultado = "menus/consola/sin_pack"_i18n;
+                resultado->motivo = "menus/consola/sin_pack"_i18n;
                 progress.setStep(progress.getMax());
                 return;
             }
@@ -212,7 +286,7 @@ namespace revisarConsola {
                 for (const auto& e : indice.entradas)
                     if (!e.nombre.empty() && e.nombre.back() != '/') lista.emplace_back(e.nombre, e.descomprimido);
                 if (lista.empty()) {
-                    *resultado = url.empty() ? "menus/consola/sin_url"_i18n : "menus/consola/sin_red"_i18n;
+                    resultado->motivo = url.empty() ? "menus/consola/sin_url"_i18n : "menus/consola/sin_red"_i18n;
                     progress.setStep(progress.getMax());
                     return;
                 }
@@ -222,13 +296,11 @@ namespace revisarConsola {
 
             const Filtro filtro;
             std::vector<std::string> malos;
-            int revisados = 0;
-            int cuenta[N_PARTES] = {};
             for (const auto& [n, tam] : lista) {
                 if (progress.getInterupt()) return;
                 if (!filtro.seRevisa(n)) continue;
-                revisados++;
-                cuenta[parteDe(n)]++;
+                resultado->revisados++;
+                resultado->cuenta[parteDe(n)]++;
                 struct stat st{};
                 const std::string ruta = std::string(ROOT_PATH) + n;
                 // Falta, o quedo vacio (lo tipico de una SD con errores de FAT32).
@@ -236,32 +308,30 @@ namespace revisarConsola {
             }
             progress.incrementStep(1);
 
+            resultado->malos = malos;
             if (malos.empty())
-                *resultado = fmt::format("menus/consola/bien"_i18n, revisados, resumen(cuenta));
+                resultado->tipo = Final::Bien;
             else {
                 brls::Logger::info("consola: faltan {} archivos del pack", malos.size());
                 if (indice.entradas.empty() && !url.empty()) indice = zipvivo::leerIndice(url);
                 if (indice.entradas.empty() || !indice.apto)
-                    *resultado = fmt::format("menus/consola/malos_sin_red"_i18n, malos.size(), detalle(malos));
+                    resultado->tipo = Final::SinRed;
                 else {
                     actividad::paso(fmt::format("menus/consola/reponiendo"_i18n, malos.size()));
-                    if (zipvivo::instalarSolo(url, indice, malos) == 200)
-                        *resultado = fmt::format("menus/consola/repuestos"_i18n, revisados, malos.size(), detalle(malos));
-                    else
-                        *resultado = fmt::format("menus/consola/fallo"_i18n, malos.size(), detalle(malos));
+                    resultado->tipo = zipvivo::instalarSolo(url, indice, malos) == 200 ? Final::Repuestos : Final::NoBajaron;
                 }
             }
             progress.setStep(progress.getMax());
         }});
 
         const std::string trabajo = "menus/consola/titulo"_i18n;
-        brls::StagedAppletFrame* frame = new brls::StagedAppletFrame();
+        brls::StagedAppletFrame* frame = new MarcoEtapas();
         frame->setTitle(trabajo);
         frame->addStage(WorkerPage::deCola(frame, [trabajo, pasos]() {
             if (const int ya = cola::idDe(trabajo)) return ya;
             return cola::agregar(trabajo, pasos);
         }));
-        frame->addStage((new ConfirmPage_Deferred(frame, resultado))->returnToList());
+        frame->addStage(new PaginaFinal(resultado));
         brls::Application::pushView(frame);
     }
 

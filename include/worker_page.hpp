@@ -12,7 +12,6 @@ typedef std::function<void()> worker_func_t;
 class WorkerPage : public brls::View
 {
 private:
-    brls::ProgressDisplay* progressDisp = nullptr;
     brls::StagedAppletFrame* frame;
     brls::Button* button;
     brls::Label* label;
@@ -22,9 +21,11 @@ private:
     std::deque<std::string> cascada;
     std::chrono::steady_clock::time_point cambio {};
     void drawCascada(NVGcontext* vg, float cx, float y, float ancho, brls::FrameContext* ctx);
+    void drawAvance(NVGcontext* vg, const std::string& paso, brls::FrameContext* ctx);
+    void drawTrifuerza(NVGcontext* vg);
     void drawCola(NVGcontext* vg, int x, int y, unsigned width, unsigned height, brls::Style* style, brls::FrameContext* ctx);
     std::string text;
-    int progressValue = 0;
+    float avance = 0.0f;  // 0 a 1
     bool workStarted = false;
     bool exclusiva = false;  // tiene la consola tomada frente a la cola de descargas
     bool esperandoCola = false;

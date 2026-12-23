@@ -19,12 +19,10 @@
     "delete_orphaned": "고아 치트 코드 삭제",
     "deleting": "삭제 중…",
     "cheatslips_title": "Cheat Slips 치트",
-    "gbatemp_title": "GBAtemp.net 치트",
     "get_gbatemp": "개별 치트 코드 다운로드",
     "get_cheatslips": "Cheat Slips 치트 시트 다운로드",
     "cheats_label": "◆ GBAtemp.net 데이터베이스에서 개별 치트 코드를 다운로드하거나 Cheat Slips에서 치트 시트를 다운로드하세요.",
     "cheatslips_dl": "Cheat Slips에서 일부 치트 시트를 다운로드합니다.\n해당 치트 코드는 기존 치트 파일의 끝에 추가됩니다.",
-    "delete_file": "기존 치트 파일 삭제",
     "cheatslips_error": "선택한 치트 코드/잘못된 토큰을 가져올 수 없습니다.",
     "quota": "오늘의 할당량을 초과했습니다!\n'https://www.cheatslips.com/subscriptions'에 방문하여 늘리는 방법을 확인하세요.",
     "sheet_content": "치트시트 내용",
@@ -40,9 +38,6 @@
     "exclude_all": "모두 제외",
     "exclude_none": "제외 없음",
     "dl_all": "전체 GBAtemp.net 치트 아카이브 다운로드 및 추출",
-    "bid_tid_info": "해당 치트는 기존 치트 파일 끝에 추가됩니다.",
-    "dl_cheatcodes": "치트 코드 다운로드",
-    "dl_successful": "다음 치트 코드를 성공적으로 다운로드했습니다:\n{}",
     "applet_mode_not_supported": "메모리 제약으로 인해 애플릿 모드에서는 현재 플레이 중인 게임의 치트 코드만 가져올 수 있습니다. 보유한 게임에 대한 치트 코드를 다운로드하려면 타이틀 리디렉션을 통해 일체형-스위치-업데이터를 실행하세요.",
     "cheatfile_label": "다음은 {} 파일에 나열된 치트 코드입니다.",
     "not_found": "이 게임에 대한 적절한 치트 코드를 찾을 수 없습니다.",
@@ -53,7 +48,6 @@
     "cheats_not_found": "이 빌드 ID와 일치하는 치트 코드를 찾을 수 없습니다.",
     "old_cheats_found": "[ {}] BID(s)와 일치하는 치트 코드가 있습니다.",
     "cheatslips_logout": "로그 아웃",
-    "gfx_title": "치트를 향상시키는 그래픽",
     "get_gfx": "치트 코드를 향상시키는 개별 그래픽 다운로드"
   },
   "common": {
@@ -70,8 +64,6 @@
     "updating": "앱 업데이트 중",
     "no": "아니오",
     "yes": "예",
-    "go_back": "뒤로 가기",
-    "confirm": "확인",
     "cancel": "취소",
     "off": "끔",
     "selected": "선택됨",
@@ -93,16 +85,13 @@
     "description": "조이콘의 내부 색상을 변경할 수 있습니다. 도킹되어 있는지 확인하세요.\n색상 프로파일은 `{}`에 저장됩니다. 커스텀 프로파일을 생성하려면 '{}'로 이동하세요.",
     "backup": "현재 색상 프로파일 백업",
     "label": "조이콘 색상 변환기",
-    "backing_up": "현재 색상 프로파일을 백업합니다. 조이콘이 도킹되어 있는지 확인하세요. 프로세스가 중단되면 조이콘을 도킹/도킹 해제해 보세요.",
     "changing": "색상 변경. 조이콘이 도킹되어 있는지 확인하세요. 프로세스가 중단되면 조이콘을 도킹/도킹 해제해 보세요.",
     "all_done": "모두 완료되었습니다! 변경 사항을 적용하려면 조이콘을 도킹/도킹 해제해야 할 수도 있습니다."
   },
   "pro_con": {
     "title": "프로 컨트롤러 생상 변환기",
     "desc": "프로 컨트롤러의 내부 색상을 변경할 수 있습니다. 플레이어 1로 설정되어 있는지 확인하세요.",
-    "warning": "일체형-스위치-업데이터는 현재 프로 컨트롤러 그립 색상 변경을 지원하지 않습니다. 대신 PC에서 조이콘 툴킷을 사용하세요.",
     "label": "프로 컨트롤러 생상 변환기",
-    "backing_up": "색상 프로파일을 백업합니다.",
     "all_done": "모두 완료되었습니다! 변경 사항을 적용하려면 컨트롤러를 켜고 꺼야 할 수 있습니다.",
     "changing": "색상 변경 중. 프로 컨트롤러가 플레이어 1로 설정되어 있는지 확인하세요."
   },
@@ -163,9 +152,7 @@
     "batch_copy_config_not_found": "이 도구를 사용하면 파일을 특정 위치에 자동으로 복사할 수 있습니다. 이것은 부트로더/트린켓에 따라 유용할 수 있습니다. 'https://git.io/aiosu_copyfiles' 에서 copy_files.txt를 가져와서 편집하고 구성 폴더에 추가합니다. 이것은 업데이트 후에도 수행됩니다.",
     "language": "앱 언어 변경",
     "outdated_titles": "업데이트 누락",
-    "latest_version_not_found": "업데이트 정보를 찾을 수 없음",
-    "outdated_titles_desc": "다음 타이틀에 사용 가능한 업데이트가 있습니다:",
-    "scanning": "Checking {} of {}... (B to cancel)"
+    "latest_version_not_found": "업데이트 정보를 찾을 수 없음"
   },
   "utils": {
     "fw_warning": "펌웨어 아카이브의 크기 때문에 애플릿 모드에서 펌웨어 다운로드는 지원되지 않습니다. 전체 RAM 접속 권한으로 앱을 실행하세요.",
@@ -211,9 +198,7 @@
     "mariko_payload_missing": "패치된 스위치에서 Atmosphère를 업데이트하려면 페이로드의 이름을 \"payload.bin\"으로 지정하고 SD 카드의 루트에 있어야 합니다."
   },
   "worker": {
-    "of": "의",
-    "download_progress": "({:.1f} MB 의 {:.1f} MB - {:.1f} MB/s)",
-    "time_left": "({} 남았음)"
+    "of": "의"
   },
   "apps": {
     "forwarder_ask": "Do you want to create a shortcut on the HOME menu for this app?",
@@ -224,13 +209,7 @@
   },
   "forwarders": {
     "create_title": "Create HOME menu shortcut",
-    "create_desc": "Pick a homebrew app already on your SD card to add it to the HOME menu.",
-    "already_created": "Shortcut created",
-    "confirm_create": "Create a HOME menu shortcut for {}?",
-    "manage_title": "Manage shortcuts",
-    "manage_desc": "Shortcuts created by this app. Select one to delete it.",
     "confirm_delete": "Delete the shortcut for {}?",
-    "delete_error": "The shortcut could not be deleted: {}",
-    "removed": "Deleted"
+    "delete_error": "The shortcut could not be deleted: {}"
   }
 }

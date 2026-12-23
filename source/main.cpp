@@ -1,6 +1,6 @@
 #include <vector>
 #include <mutex>
-#include "dialogo_centrado.hpp"
+#include "ventana_aviso.hpp"
 #include "hekate_idioma.hpp"
 #include "bt_firmware.hpp"
 #include "estado_pack.hpp"
@@ -25,6 +25,7 @@ extern "C" u32 __nx_applet_exit_mode;
 #include "fs.hpp"
 #include "icono_carga.hpp"
 #include "donar_page.hpp"
+#include "lo_nuevo.hpp"
 #include "main_frame.hpp"
 #include "cola.hpp"
 #include "cola_page.hpp"
@@ -284,6 +285,18 @@ namespace {
     }
 }  // namespace
 
+/* La red con mas datos en camino a la vez. Lo de fabrica deja 256 KB por
+   conexion: lejos del servidor eso limita cada descarga a unos 2 o 3 MB/s.
+   Borealis ya la abrio en userAppInit y abrirla otra vez no hace nada, por eso
+   primero se cierra. Aca todavia nadie la usa. */
+static void iniciarRed()
+{
+    SocketInitConfig c = *socketGetDefaultInitConfig();
+    c.tcp_rx_buf_max_size = 2 * 1024 * 1024;  // unos 9 MB de memoria en total
+    socketExit();
+    if (R_FAILED(socketInitialize(&c))) socketInitializeDefault();
+}
+
 int main(int argc, char* argv[])
 {
     // Antes que nada: en modo applet no se carga la app.
@@ -352,7 +365,7 @@ int main(int argc, char* argv[])
     setsysInitialize();
     plInitialize(PlServiceType_User);
     nsInitialize();
-    socketInitializeDefault();
+    iniciarRed();
     nxlinkStdio();
     /* curl se inicializa una vez aqui y se limpia al salir: init/cleanup por
        peticion no es thread-safe y se cruzaba con el hilo de la hora. */
@@ -435,12 +448,20 @@ int main(int argc, char* argv[])
         /* Primero el pack a medias: si la actualizacion no termino o falta
            reiniciar, ese aviso va solo (una ventana emergente por vez). */
         if (!estadoPack::avisarSiHaceFalta()) {
-            appUpdate::showNoticeIfAvailable(mainFrame->getLatestTag());
+            /* Recien actualizada: «Lo nuevo» va sola, y lo demas queda para la
+               proxima vez. La apertura se cuenta igual. */
+            if (loNuevo::toca()) {
+                donar::showIfDue("");
+                loNuevo::abrir();
+            }
+            else {
+                appUpdate::showNoticeIfAvailable(mainFrame->getLatestTag());
 
-            /* La invitacion a donar, de vez en cuando. Nunca junto con el aviso de
-               version nueva: una ventana emergente por vez. La apertura se cuenta
-               igual. */
-            donar::showIfDue(appUpdate::isAvailable(mainFrame->getLatestTag()) ? "" : mainFrame->getDonationUrl());
+                /* La invitacion a donar, de vez en cuando. Nunca junto con el aviso de
+                   version nueva: una ventana emergente por vez. La apertura se cuenta
+                   igual. */
+                donar::showIfDue(appUpdate::isAvailable(mainFrame->getLatestTag()) ? "" : mainFrame->getDonationUrl());
+            }
         }
     }
     else if (seguir) {
@@ -455,7 +476,7 @@ int main(int argc, char* argv[])
             GLFWwindow* ventana = glfwGetCurrentContext();
             if (ventana && glfwWindowShouldClose(ventana)) {
                 glfwSetWindowShouldClose(ventana, GLFW_FALSE);
-                brls::Dialog* d = new DialogoCentrado("menus/cola/salir_pregunta"_i18n, 360);
+                VentanaAviso* d = new VentanaAviso("menus/cola/salir_pregunta"_i18n);
                 d->addButton("menus/cola/seguir"_i18n, [d](brls::View*) { d->close(); });
                 d->addButton("menus/cola/salir"_i18n, [d, &salirConfirmado](brls::View*) {
                     salirConfirmado = true;
@@ -475,7 +496,7 @@ int main(int argc, char* argv[])
         // Fallo algo de la cola sin su pantalla a la vista: se avisa estes donde estes.
         cola::Hecho fallo;
         if (cola::siguienteFallo(fallo)) {
-            brls::Dialog* d = new DialogoCentrado(fmt::format("menus/cola/fallo"_i18n, fallo.nombre, fallo.error), 460);
+            VentanaAviso* d = new VentanaAviso(fmt::format("menus/cola/fallo"_i18n, fallo.nombre, fallo.error));
             d->addButton("menus/common/ok"_i18n, [d](brls::View*) { d->close(); });
             d->setCancelable(true);
             d->open();
@@ -496,7 +517,7 @@ int main(int argc, char* argv[])
             const std::string texto = oferta.nros.size() > 1
                                           ? fmt::format("menus/cola/oferta_varios"_i18n, oferta.nombre, oferta.nros.size())
                                           : fmt::format("menus/cola/oferta_uno"_i18n, oferta.nombre);
-            brls::Dialog* d = new DialogoCentrado(texto, 320);
+            VentanaAviso* d = new VentanaAviso(texto);
             d->addButton("menus/common/no"_i18n, [d](brls::View*) { d->close(); });
             d->addButton("menus/common/yes"_i18n, [d, oferta](brls::View*) {
                 d->close([oferta] {
@@ -520,6 +541,7 @@ int main(int argc, char* argv[])
                 });
             });
             d->setCancelable(true);
+            d->principal(1, false);
             d->open();
         }
         if (!(seguir && brls::Application::mainLoop())) break;

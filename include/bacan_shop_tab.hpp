@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "pack_list_item.hpp"
+#include "pagina_oqb.hpp"
 
 #include "protection.hpp"
 
@@ -17,7 +18,7 @@
 //   la tienda funcione: firmas, emuNAND, bloqueo de Nintendo y espacio en la SD;
 //   y apps que mejoran la experiencia al jugar (mods, FPS).
 // En los dos, los trucos: antes eran una pestana aparte.
-class BacanShopTab : public brls::List
+class BacanShopTab : public brls::List, public Recargable
 {
 public:
     // `checks`: las protecciones que ya comprobo MainFrame. `conTrucos`: falso
@@ -34,7 +35,8 @@ public:
     static bool seen();
 
     void willAppear(bool resetState = false) override;
-    void draw(NVGcontext* vg, int x, int y, unsigned width, unsigned height, brls::Style* style, brls::FrameContext* ctx) override;
+    bool recargar() override;
+    bool novedad() override;
 
     // Las filas de apps sugeridas, para marcarlas al dia tras instalar una.
     std::vector<std::pair<PackListItem*, std::string>> sugeridas;
@@ -42,8 +44,13 @@ public:
 private:
     nlohmann::ordered_json links;
     std::string direccion;
+    std::vector<protection::Check> checks;
+    bool conTrucos = true;
+    bool armadaCon = false;  // si estaba instalada al armar la seccion
+    void armar();
     brls::View* ficha = nullptr;     // la ficha de arriba (su pildora de estado)
     PackListItem* accion = nullptr;  // instalar / actualizar / volver a instalar
+    PackListItem* trucos = nullptr;  // la tarjeta de trucos, si va aqui
     int genInstalaciones = 0;
     void refrescarEstado();
 };

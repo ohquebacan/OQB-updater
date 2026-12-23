@@ -4,11 +4,48 @@
 #include <chrono>
 #include <memory>
 #include <string>
+#include <vector>
+
+// El marco de las tareas por etapas: un brillo muy leve del tema detras y, arriba,
+// los puntos con el de la etapa actual alargado.
+class MarcoEtapas : public brls::StagedAppletFrame
+{
+public:
+    void draw(NVGcontext* vg, int x, int y, unsigned width, unsigned height, brls::Style* style, brls::FrameContext* ctx) override;
+};
+
+// El boton redondo con el color del tema.
+class BotonOqb : public brls::Button
+{
+    std::string texto;
+
+public:
+    BotonOqb() : brls::Button(brls::ButtonStyle::REGULAR) { this->setCornerRadius(33.0f); }
+    BotonOqb* setLabel(const std::string& t)
+    {
+        this->texto = t;
+        return this;
+    }
+    void draw(NVGcontext* vg, int x, int y, unsigned width, unsigned height, brls::Style* style, brls::FrameContext* ctx) override;
+    // El aro del foco lo dibuja el boton.
+    void onFocusGained() override { this->focused = true; }
+    void onFocusLost() override { this->focused = false; }
+};
 
 class ConfirmPage : public brls::View
 {
+private:
+    // Con titulo: icono (o la Trifuerza), titulo y una linea debajo, en vez del texto.
+    std::string titulo, sub, iconoRuta;
+    std::vector<uint8_t> iconoBytes;
+    int icono = -1;  // textura; -1 sin crear
+    std::chrono::steady_clock::time_point inicioTrifuerza{};
+    float tamTitulo(NVGcontext* vg, float ancho) const;
+    void dibujarTrifuerza(NVGcontext* vg, float cx, float cy);
+
 protected:
-    brls::Button* button = nullptr;
+    bool trifuerza = false;  // salio bien: la Trifuerza se enciende arriba del texto
+    BotonOqb* button = nullptr;
     brls::Label* label = nullptr;
     std::chrono::system_clock::time_point start = std::chrono::high_resolution_clock::now();
     bool done = false;
@@ -26,6 +63,10 @@ public:
     // Al terminar, volver a la lista desde donde se instaló (una sección del catálogo)
     // en vez de al inicio, para seguir eligiendo cosas de ahí mismo.
     ConfirmPage* returnToList();
+    // El icono (archivo, o el JPEG del .nro), una pregunta y una linea que la explica.
+    ConfirmPage* conIcono(const std::string& ruta, std::vector<uint8_t> bytes, const std::string& titulo, const std::string& sub);
+    // Al terminar bien: la Trifuerza completa con lo que quedo hecho.
+    ConfirmPage* exito(const std::string& titulo, const std::string& sub);
     // Al terminar, cierra este marco y el de abajo (la ventana desde la que se
     // abrio) con el boton `etiqueta`: p. ej. bajar la base desde Trucos vuelve a Trucos.
     ConfirmPage* volverDosAtras(const std::string& etiqueta);

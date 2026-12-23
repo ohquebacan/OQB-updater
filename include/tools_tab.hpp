@@ -1,21 +1,41 @@
 #pragma once
 
+#include <functional>
+#include <json.hpp>
+#include <string>
 #include <vector>
 
-#include <borealis.hpp>
-#include <json.hpp>
-//#include "ntcp.hpp"
+#include "vista_oqb.hpp"
 
-class ToolsTab : public brls::List
+/* Herramientas: todo en una pantalla. Cuatro cajas con sus opciones y, abajo, lo
+   que hace la elegida. */
+class ToolsTab : public vista::Vista
 {
-private:
-    brls::StagedAppletFrame* stagedFrame;
-    // Las opciones que no caben en su tarjeta: se abren desde «Ver más».
-    std::vector<brls::View*> sueltas;
-
 public:
-    // nxlinks: el catalogo, para la lista de packs de la instalacion limpia.
-    ToolsTab(const std::string& tag, const nlohmann::ordered_json& payloads, bool erista = true, const nlohmann::ordered_json& hideStatus = {},
-             const nlohmann::ordered_json& nxlinks = nlohmann::ordered_json::object());
-    ~ToolsTab();
+    // nxlinks: el catalogo, para revisar el pack instalado.
+    ToolsTab(const std::string& tag, bool erista, const nlohmann::ordered_json& hideStatus, const nlohmann::ordered_json& nxlinks);
+
+    void willAppear(bool resetState = false) override;
+
+protected:
+    void pintar(const vista::Pincel& p) override;
+
+private:
+    struct Opcion {
+        std::string titulo, desc;
+        std::function<void()> hacer;
+        std::function<std::string()> valor;  // a la derecha
+        std::function<bool()> encendida;     // si es un interruptor
+    };
+    struct Grupo {
+        std::string titulo;
+        std::vector<Opcion> opciones;
+    };
+    void abrir();
+    bool lado(int dx);
+    void subirBajar(int dy);
+
+    std::vector<Grupo> grupos;
+    int grupo = 0, opcion = 0;
+    std::string descargados, memoria;  // se miden al mostrarse
 };

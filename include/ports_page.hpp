@@ -183,5 +183,7 @@ private:
     void releer();
     std::vector<int> visibles() const;
     int portada(NVGcontext* vg, ports::Port& p);
+    std::map<std::string, int> fondos;  // la portada difuminada de los destacados, por nombre
+    int fondoDe(NVGcontext* vg, const ports::Port& p);
     void mover(int delta);
 };

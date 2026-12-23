@@ -8,6 +8,7 @@
 #include <set>
 
 #include "actividad.hpp"
+#include "utils.hpp"
 
 namespace i18n = brls::i18n;
 using namespace i18n::literals;
@@ -65,7 +66,7 @@ namespace {
             tam < sizeof(control->nacp))
             return fmt::format("{:016X}", id);
         NacpLanguageEntry* entrada = nullptr;
-        if (R_SUCCEEDED(nacpGetLanguageEntry(&control->nacp, &entrada)) && entrada && entrada->name[0])
+        if (util::descomprimirNombres(&control->nacp) && R_SUCCEEDED(nacpGetLanguageEntry(&control->nacp, &entrada)) && entrada && entrada->name[0])
             return entrada->name;
         return fmt::format("{:016X}", id);
     }

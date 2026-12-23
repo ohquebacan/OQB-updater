@@ -1,6 +1,8 @@
 #include "download.hpp"
 #include "soporte.hpp"
 
+#include "vista_oqb.hpp"
+
 #include <curl/curl.h>
 #include <switch.h>
 
@@ -21,7 +23,6 @@
 
 #include "constants.hpp"
 #include "fs.hpp"
-#include "oqb_theme.hpp"
 
 namespace i18n = brls::i18n;
 using namespace i18n::literals;
@@ -223,7 +224,7 @@ namespace {
         return n;
     }
 
-    class SoporteView : public brls::View
+    class SoporteView : public vista::Vista
     {
     public:
         ~SoporteView() override
@@ -235,24 +236,20 @@ namespace {
             : app(std::move(app)), generar(std::move(generar)), incluye(std::move(incluye))
         {
             this->contacto = soporte::contactoGuardado();
-            this->registerAction("", brls::Key::DUP, [this] { return this->mover(-1); }, true);
-            this->registerAction("", brls::Key::DDOWN, [this] { return this->mover(1); }, true);
-            this->registerAction("", brls::Key::DLEFT, [this] { return this->lado(-1); }, true);
-            this->registerAction("", brls::Key::DRIGHT, [this] { return this->lado(1); }, true);
-            this->registerAction("", brls::Key::A, [this] { return this->pulsarA(); }, true);
-            this->registerAction("", brls::Key::B, [this] { return this->pulsarB(); }, true);
-            this->registerAction("", brls::Key::X, [this] { return this->enviar(); }, true);
-            this->registerAction("", brls::Key::Y, [this] { return this->soloGuardar(); }, true);
+            this->accion("menus/soporte/escribir"_i18n, brls::Key::A, [this] { this->pulsarA(); });
+            this->accion("menus/soporte/enviar"_i18n, brls::Key::X, [this] { this->enviar(); });
+            this->accion("menus/soporte/solo_guardar"_i18n, brls::Key::Y, [this] { this->soloGuardar(); });
+            this->accion("menus/soporte/cancelar"_i18n, brls::Key::B, [this] { this->pulsarB(); });
+            this->tecla(brls::Key::DUP, [this] { this->mover(-1); });
+            this->tecla(brls::Key::DDOWN, [this] { this->mover(1); });
         }
 
-        bool isTranslucent() override { return true; }
-        brls::View* getDefaultFocus() override { return this; }
-        void layout(NVGcontext*, brls::Style*, brls::FontStash*) override {}
-        void draw(NVGcontext* vg, int x, int y, unsigned width, unsigned height, brls::Style* style, brls::FrameContext* ctx) override;
+    protected:
+        void pintar(const vista::Pincel& p) override;
 
     private:
         enum class Paso { Formulario, Enviando, Enviado, Error, Guardado };
-        enum Foco { Mensaje, Contacto, BotonEnviar, BotonGuardar };
+        enum Foco { Mensaje, Contacto, BotonEnviar };
 
         std::string app;
         std::function<std::string()> generar;
@@ -264,23 +261,12 @@ namespace {
         // Sin detach(): en la consola no esta soportado y cerraba la app. Se espera al salir.
         std::thread hilo;
         Resultado resultado;
-        int fuente = -1;
-        bool fuenteIntentada = false;
 
         bool puedeEnviar() const { return letras(recortar(this->mensaje)) >= soporte::MINIMO_MENSAJE && soporte::faltaParaEnviar() == 0; }
 
-        bool mover(int d)
+        void mover(int d)
         {
-            if (this->paso != Paso::Formulario) return true;
-            if (d < 0) this->foco = this->foco >= BotonEnviar ? Contacto : Mensaje;
-            else this->foco = this->foco == Mensaje ? Contacto : (this->foco == Contacto ? BotonEnviar : this->foco);
-            return true;
-        }
-
-        bool lado(int d)
-        {
-            if (this->paso == Paso::Formulario && this->foco >= BotonEnviar) this->foco = d < 0 ? BotonEnviar : BotonGuardar;
-            return true;
+            if (this->paso == Paso::Formulario) this->foco = std::clamp(this->foco + d, (int)Mensaje, (int)BotonEnviar);
         }
 
         bool pulsarA()
@@ -303,8 +289,7 @@ namespace {
                                                  "menus/soporte/campo_contacto"_i18n, "", 32, this->contacto, 0, "", "usuario");
                         this->foco = BotonEnviar;
                     }
-                    else if (this->foco == BotonEnviar) this->enviar();
-                    else this->soloGuardar();
+                    else this->enviar();
                     return true;
                 case Paso::Error: this->enviarAhora(); return true;
                 case Paso::Enviando: return true;
@@ -361,7 +346,7 @@ namespace {
         }
     };
 
-    void SoporteView::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned height, brls::Style*, brls::FrameContext* ctx)
+    void SoporteView::pintar(const vista::Pincel& p)
     {
         if (this->paso == Paso::Enviando && this->envio && this->envio->listo) {
             this->resultado = this->envio->resultado;
@@ -372,226 +357,102 @@ namespace {
                 this->paso = Paso::Error;
             }
         }
-        if (!this->fuenteIntentada) {
-            this->fuenteIntentada = true;
-            this->fuente = nvgFindFont(vg, "upheaval");
-            if (this->fuente < 0) this->fuente = nvgCreateFont(vg, "upheaval", "romfs:/fonts/upheavtt.ttf");
-        }
-        const int regular = ctx->fontStash->regular;
-        const NVGcolor texto = this->a(ctx->theme->textColor);
-        const NVGcolor tenue = this->a(ctx->theme->descriptionColor);
-        const NVGcolor foco = this->a(ctx->theme->highlightColor1);
-        const NVGcolor acento = this->a(oqb::acentoFuerte());
-        const NVGcolor aviso = this->a(oqb::doradoTexto());
-        const NVGcolor campo = this->a(oqb::velo(oqb::oscuro() ? 10 : 8));
-
-        // Velo sobre la pantalla de atras y la ventana.
-        nvgBeginPath(vg);
-        nvgRect(vg, x, y, width, height);
-        nvgFillColor(vg, this->a(ctx->theme->dialogBackdrop));
-        nvgFill(vg);
-
-        const bool formulario = this->paso == Paso::Formulario;
-        const float mw = formulario ? 800.0f : 640.0f;
-        const float mh = formulario ? 600.0f : (this->paso == Paso::Enviado ? 400.0f : 340.0f);
-        const float mx = x + (width - mw) / 2, my = y + (height - mh) / 2;
-        // Táctil: fuera de la ventana es B; los botones y campos se anotan al dibujarlos.
-        this->touchZones.clear();
-        this->touchZone(x, y, width, height, [this] { this->pulsarB(); });
-        this->touchZone(mx, my, mw, mh, [] {});
-        nvgBeginPath(vg);
-        nvgRoundedRect(vg, mx, my, mw, mh, 18.0f);
-        nvgFillColor(vg, this->a(ctx->theme->dialogColor));  // el mismo color que todas las ventanas (oqb_theme)
-        nvgFill(vg);
-        nvgStrokeColor(vg, this->paso == Paso::Error ? aviso : acento);
-        nvgStrokeWidth(vg, 2.0f);
-        nvgStroke(vg);
-
-        const float px = mx + 40.0f, ancho = mw - 80.0f;
-        float py = my + 36.0f;
-        auto titulo = [&](const std::string& t) {
-            nvgFontFaceId(vg, this->fuente >= 0 ? this->fuente : regular);
-            nvgFontSize(vg, 40.0f);
-            nvgTextLetterSpacing(vg, 1.0f);
-            nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
-            nvgFillColor(vg, texto);
-            nvgBeginPath(vg);
-            nvgText(vg, px, py, t.c_str(), nullptr);
-            nvgTextLetterSpacing(vg, 0.0f);
-            nvgFontFaceId(vg, regular);
-            py += 56.0f;
-        };
-        // Un parrafo partido en lineas; devuelve el alto usado.
-        auto parrafo = [&](const std::string& t, float tx, float ty, float tw, float tam, NVGcolor c, int maximo) {
-            nvgFontFaceId(vg, regular);
-            nvgFontSize(vg, tam);
-            nvgFillColor(vg, c);
-            nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
-            const char* p = t.c_str();
-            const char* fin = p + t.size();
-            NVGtextRow fila[1];
-            int i = 0;
-            for (; i < maximo && p < fin; ++i) {
-                if (nvgTextBreakLines(vg, p, fin, tw, fila, 1) <= 0) break;
-                nvgBeginPath(vg);
-                nvgText(vg, tx, ty + i * tam * 1.4f, fila[0].start, fila[0].end);
-                p = fila[0].next;
-            }
-            return i * tam * 1.4f;
-        };
-        auto boton = [&](float bx, float by, float bw, const std::string& glifo, const std::string& t, bool principal, bool activo, bool conFoco) {
-            const float bh = 56.0f;
-            this->touchZone(bx, by, bw, bh, [this, principal] {
-                if (this->paso == Paso::Formulario) {
-                    this->foco = principal ? BotonEnviar : BotonGuardar;
-                    this->pulsarA();
-                }
-                else if (principal) this->pulsarA();
-                else this->pulsarB();
-            });
-            nvgBeginPath(vg);
-            nvgRoundedRect(vg, bx, by, bw, bh, 12.0f);
-            nvgFillColor(vg, principal && activo ? acento : campo);
-            nvgFill(vg);
-            if (conFoco) {
-                nvgBeginPath(vg);
-                nvgRoundedRect(vg, bx - 4, by - 4, bw + 8, bh + 8, 15.0f);
-                nvgStrokeColor(vg, foco);
-                nvgStrokeWidth(vg, 3.0f);
-                nvgStroke(vg);
-            }
-            const std::string s = glifo + "  " + t;
-            nvgFontFaceId(vg, regular);
-            nvgFontSize(vg, 20.0f);
-            NVGcolor c = principal && activo ? this->a(oqb::sobreAcento()) : texto;
-            if (!activo) c.a *= 0.45f;
-            nvgFillColor(vg, c);
-            nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
-            nvgBeginPath(vg);
-            nvgText(vg, bx + bw / 2, by + bh / 2, s.c_str(), nullptr);
-            nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
-        };
-        auto pie = [&](const std::string& t) {
-            nvgFontFaceId(vg, regular);
-            nvgFontSize(vg, 16.0f);
-            nvgFillColor(vg, tenue);
-            nvgTextAlign(vg, NVG_ALIGN_RIGHT | NVG_ALIGN_TOP);
-            nvgBeginPath(vg);
-            nvgText(vg, mx + mw - 40.0f, my + mh - 34.0f, t.c_str(), nullptr);
-            nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
-        };
         const std::string copia = this->ruta.empty() ? "" : fmt::format("menus/soporte/copia"_i18n, this->ruta);
+        const std::string nada = "\u00A0";  // una tecla que en este paso no hace nada
+        const bool formulario = this->paso == Paso::Formulario, enviando = this->paso == Paso::Enviando;
+        this->ayuda(brls::Key::A, formulario ? (this->foco == BotonEnviar ? "menus/soporte/enviar"_i18n : "menus/soporte/escribir"_i18n)
+                                  : enviando ? nada
+                                  : this->paso == Paso::Error ? "menus/soporte/reintentar"_i18n
+                                                              : "menus/soporte/listo"_i18n);
+        this->ayuda(brls::Key::B, formulario ? "menus/soporte/cancelar"_i18n : enviando ? nada : "menus/soporte/cerrar"_i18n);
 
         switch (this->paso) {
             case Paso::Formulario: {
-                titulo("menus/soporte/titulo"_i18n);
-                py += parrafo("menus/soporte/intro"_i18n, px, py, ancho, 18.0f, tenue, 2) + 14.0f;
-                nvgFontSize(vg, 15.0f);
-                nvgFillColor(vg, tenue);
-                nvgBeginPath(vg);
-                nvgText(vg, px, py, "menus/soporte/se_envia"_i18n.c_str(), nullptr);
-                py += 26.0f;
-                // Lo que se envia, en dos columnas.
-                for (size_t i = 0; i < this->incluye.size(); ++i) {
-                    const float cx = px + (i % 2) * (ancho / 2), cy = py + (i / 2) * 28.0f;
-                    nvgBeginPath(vg);
-                    nvgCircle(vg, cx + 5, cy + 10, 4.0f);
-                    nvgFillColor(vg, acento);
-                    nvgFill(vg);
-                    parrafo(this->incluye[i], cx + 18, cy, ancho / 2 - 24, 17.0f, texto, 1);
-                }
-                py += ((this->incluye.size() + 1) / 2) * 28.0f + 14.0f;
-
-                auto caja = [&](int f, const std::string& etiqueta, const std::string& valor, const std::string& vacio, float ch) {
-                    this->touchZone(px, py, ancho, ch, [this, f] {
+                p.izq(130.0f, 134.0f, "menus/soporte/cuenta"_i18n, 30.0f, p.texto);
+                p.izq(130.0f, 172.0f, "menus/soporte/privado"_i18n, 19.0f, p.tenue);
+                const auto campo = [&](int f, float y, float h, const std::string& etiqueta, const std::string& valor, const std::string& vacio) {
+                    p.caja(130.0f, y, 610.0f, h, this->foco == f);
+                    p.izq(152.0f, y + 28.0f, etiqueta, 18.0f, p.texto, 566.0f);
+                    const std::string& t = valor.empty() ? vacio : valor;
+                    // Si lo escrito no entra, se achica.
+                    float tam = 18.0f;
+                    while (tam > 13.0f && p.parrafo(152.0f, y + 48.0f, t, tam, p.texto, 566.0f, tam * 1.5f, false) > y + h - 8.0f) tam -= 1.0f;
+                    nvgSave(p.vg);
+                    nvgIntersectScissor(p.vg, 130.0f, y, 610.0f, h - 4.0f);
+                    p.parrafo(152.0f, y + 48.0f, t, tam, valor.empty() ? vista::Pincel::suave(p.tenue, 0.75f) : p.claro, 566.0f, tam * 1.5f);
+                    nvgRestore(p.vg);
+                    this->toque(130.0f, y, 610.0f, h, [this, f] {
                         this->foco = f;
                         this->pulsarA();
                     });
-                    nvgBeginPath(vg);
-                    nvgRoundedRect(vg, px, py, ancho, ch, 12.0f);
-                    nvgFillColor(vg, campo);
-                    nvgFill(vg);
-                    if (this->foco == f) {
-                        nvgStrokeColor(vg, foco);
-                        nvgStrokeWidth(vg, 3.0f);
-                        nvgStroke(vg);
-                    }
-                    nvgFontSize(vg, 14.0f);
-                    nvgFillColor(vg, tenue);
-                    nvgBeginPath(vg);
-                    nvgText(vg, px + 18, py + 12, etiqueta.c_str(), nullptr);
-                    nvgFontSize(vg, 16.0f);
-                    nvgTextAlign(vg, NVG_ALIGN_RIGHT | NVG_ALIGN_TOP);
-                    nvgBeginPath(vg);
-                    nvgText(vg, px + ancho - 18, py + 12, (" " + "menus/soporte/escribir"_i18n).c_str(), nullptr);
-                    nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
-                    parrafo(valor.empty() ? vacio : valor, px + 18, py + 36, ancho - 36, 18.0f, valor.empty() ? tenue : texto,
-                            ch > 80 ? 2 : 1);
-                    py += ch + 12.0f;
                 };
-                caja(Mensaje, "menus/soporte/campo_mensaje"_i18n, this->mensaje, "menus/soporte/ejemplo"_i18n, 100.0f);
-                caja(Contacto, "menus/soporte/campo_contacto"_i18n, this->contacto.empty() ? "" : "@" + this->contacto, "@usuario", 70.0f);
+                campo(Mensaje, 206.0f, 170.0f, "menus/soporte/campo_mensaje"_i18n, this->mensaje, "menus/soporte/ejemplo"_i18n);
+                campo(Contacto, 394.0f, 90.0f, "menus/soporte/campo_contacto"_i18n, this->contacto.empty() ? "" : "@" + this->contacto, "@usuario");
 
                 const long falta = soporte::faltaParaEnviar();
-                std::string nota;
-                if (falta > 0) nota = fmt::format("menus/soporte/espera"_i18n, (falta + 59) / 60);
-                else if (letras(recortar(this->mensaje)) < soporte::MINIMO_MENSAJE) nota = "menus/soporte/falta_mensaje"_i18n;
-                if (!nota.empty()) parrafo(nota, px, py, ancho, 16.0f, aviso, 1);
-                py += 30.0f;
+                if (falta > 0) p.izq(130.0f, 515.0f, fmt::format("menus/soporte/espera"_i18n, (falta + 59) / 60), 17.0f, p.dorado, 610.0f);
+                else if (letras(recortar(this->mensaje)) < soporte::MINIMO_MENSAJE) p.izq(130.0f, 515.0f, "menus/soporte/falta_mensaje"_i18n, 17.0f, p.dorado, 610.0f);
 
-                const float bw = (ancho - 16.0f) / 2;
-                boton(px, py, bw, "", "menus/soporte/enviar"_i18n, true, this->puedeEnviar(), this->foco == BotonEnviar);
-                boton(px + bw + 16.0f, py, bw, "", "menus/soporte/solo_guardar"_i18n, false, true, this->foco == BotonGuardar);
-                pie(" " + "menus/soporte/cancelar"_i18n);
+                p.izq(790.0f, 222.0f, "menus/soporte/lo_enviado"_i18n, 18.0f, p.acento, 360.0f);
+                float y = 271.0f;
+                for (const auto& t : this->incluye) {
+                    p.punto(799.0f, y, 5.0f, p.acento);
+                    p.izq(820.0f, y, t, 18.0f, p.claro, 330.0f);
+                    y += 52.0f;
+                }
+                p.parrafo(790.0f, y, "menus/soporte/al_final"_i18n, 17.0f, p.tenue, 360.0f, 26.0f);
+                p.boton(640.0f, 597.0f, "menus/soporte/enviar"_i18n, this->foco == BotonEnviar);
+                this->toque(462.0f, 569.0f, 356.0f, 56.0f, [this] {
+                    this->foco = BotonEnviar;
+                    this->enviar();
+                });
                 break;
             }
             case Paso::Enviando: {
-                titulo("menus/soporte/enviando"_i18n);
-                py += parrafo("menus/soporte/no_apagues"_i18n, px, py, ancho, 18.0f, tenue, 2) + 20.0f;
+                p.izq(130.0f, 134.0f, "menus/soporte/t_enviando"_i18n, 30.0f, p.texto);
+                p.izq(130.0f, 172.0f, "menus/soporte/no_apagues"_i18n, 19.0f, p.tenue);
                 const float f = std::clamp(this->envio ? this->envio->avance.load() : 0.0f, 0.0f, 1.0f);
-                nvgBeginPath(vg);
-                nvgRoundedRect(vg, px, py, ancho, 14.0f, 7.0f);
-                nvgFillColor(vg, campo);
-                nvgFill(vg);
-                nvgBeginPath(vg);
-                nvgRoundedRect(vg, px, py, std::max(14.0f, ancho * (0.08f + 0.92f * f)), 14.0f, 7.0f);
-                nvgFillColor(vg, acento);
-                nvgFill(vg);
-                py += 40.0f;
-                parrafo(copia, px, py, ancho, 15.0f, tenue, 2);
+                p.rect(130.0f, 220.0f, 1020.0f, 16.0f, 8.0f, vista::Pincel::suave(p.tenue, 0.25f));
+                p.rect(130.0f, 220.0f, std::max(16.0f, 1020.0f * (0.08f + 0.92f * f)), 16.0f, 8.0f, p.fuerte);
+                p.izq(130.0f, 268.0f, copia, 16.0f, p.tenue);
                 break;
             }
             case Paso::Enviado: {
-                titulo("menus/soporte/enviado"_i18n);
-                nvgFontFaceId(vg, this->fuente >= 0 ? this->fuente : regular);
-                nvgFontSize(vg, 80.0f);
-                nvgTextLetterSpacing(vg, 4.0f);
-                nvgFillColor(vg, foco);
-                nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_TOP);
-                nvgBeginPath(vg);
-                nvgText(vg, mx + mw / 2, py, this->resultado.id.c_str(), nullptr);
-                nvgTextLetterSpacing(vg, 0.0f);
-                nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
-                py += 100.0f;
-                py += parrafo("menus/soporte/dale_codigo"_i18n, px, py, ancho, 18.0f, texto, 2) + 10.0f;
-                parrafo(copia, px, py, ancho, 15.0f, tenue, 2);
-                boton(mx + mw / 2 - 120.0f, my + mh - 120.0f, 240.0f, "", "menus/soporte/listo"_i18n, true, true, true);
+                p.visto(154.0f, 142.0f, 24.0f);
+                p.izq(200.0f, 128.0f, "menus/soporte/t_enviado"_i18n, 30.0f, p.texto);
+                p.izq(200.0f, 164.0f, "menus/soporte/dale_codigo"_i18n, 19.0f, p.claro, 950.0f);
+                p.caja(130.0f, 220.0f, 1020.0f, 220.0f, true);
+                nvgSave(p.vg);
+                const int letra = vista::letraTitulos(p.vg);
+                if (letra >= 0) nvgFontFaceId(p.vg, letra);
+                nvgFontSize(p.vg, 110.0f);
+                nvgTextLetterSpacing(p.vg, 6.0f);
+                nvgTextAlign(p.vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+                nvgFillColor(p.vg, p.acento);
+                nvgBeginPath(p.vg);
+                nvgText(p.vg, 640.0f, 330.0f, this->resultado.id.c_str(), nullptr);
+                nvgRestore(p.vg);
+                p.izq(130.0f, 476.0f, copia, 16.0f, p.tenue);
+                p.boton(640.0f, 597.0f, "menus/soporte/listo"_i18n, true);
+                this->toque(462.0f, 569.0f, 356.0f, 56.0f, [this] { this->pulsarA(); });
                 break;
             }
             case Paso::Error: {
-                titulo("menus/soporte/no_se_pudo"_i18n);
-                py += parrafo(this->error, px, py, ancho, 18.0f, texto, 4) + 12.0f;
-                if (!copia.empty()) parrafo("menus/soporte/no_se_perdio"_i18n + " " + copia, px, py, ancho, 15.0f, tenue, 3);
-                const float bw = (ancho - 16.0f) / 2;
-                boton(px, my + mh - 96.0f, bw, "", "menus/soporte/reintentar"_i18n, true, true, true);
-                boton(px + bw + 16.0f, my + mh - 96.0f, bw, "", "menus/soporte/cerrar"_i18n, false, true, false);
+                p.aviso(154.0f, 142.0f, 24.0f, p.dorado);
+                p.izq(200.0f, 142.0f, "menus/soporte/t_no"_i18n, 30.0f, p.dorado);
+                float y = p.parrafo(130.0f, 196.0f, this->error, 20.0f, p.texto, 1020.0f, 31.0f);
+                if (!copia.empty()) p.parrafo(130.0f, y + 16.0f, "menus/soporte/no_se_perdio"_i18n + " " + copia, 17.0f, p.tenue, 1020.0f, 26.0f);
+                p.boton(640.0f, 597.0f, "menus/soporte/reintentar"_i18n, true);
+                this->toque(462.0f, 569.0f, 356.0f, 56.0f, [this] { this->pulsarA(); });
                 break;
             }
             case Paso::Guardado: {
-                titulo("menus/soporte/guardado"_i18n);
-                py += parrafo(copia, px, py, ancho, 18.0f, texto, 3) + 12.0f;
-                parrafo("menus/soporte/guardado_texto"_i18n, px, py, ancho, 16.0f, tenue, 3);
-                boton(mx + mw / 2 - 120.0f, my + mh - 96.0f, 240.0f, "", "menus/soporte/listo"_i18n, true, true, true);
+                p.visto(154.0f, 142.0f, 24.0f);
+                p.izq(200.0f, 128.0f, "menus/soporte/t_guardado"_i18n, 30.0f, p.texto);
+                p.izq(200.0f, 164.0f, copia, 18.0f, p.claro, 950.0f);
+                p.parrafo(130.0f, 210.0f, "menus/soporte/guardado_texto"_i18n, 19.0f, p.tenue, 1020.0f, 30.0f);
+                p.boton(640.0f, 597.0f, "menus/soporte/listo"_i18n, true);
+                this->toque(462.0f, 569.0f, 356.0f, 56.0f, [this] { this->pulsarA(); });
                 break;
             }
         }
@@ -601,5 +462,5 @@ namespace {
 
 void abrirEnviarSoporte(const std::string& app, std::function<std::string()> generar, std::vector<std::string> incluye)
 {
-    brls::Application::pushView(new SoporteView(app, std::move(generar), std::move(incluye)));
+    vista::abrir("menus/soporte/ventana"_i18n, new SoporteView(app, std::move(generar), std::move(incluye)));
 }

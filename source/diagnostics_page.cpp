@@ -10,6 +10,8 @@
 #include "constants.hpp"
 #include "crash_report.hpp"
 #include "utils.hpp"
+#include "ventana_aviso.hpp"
+#include "vista_oqb.hpp"
 
 namespace i18n = brls::i18n;
 using namespace i18n::literals;
@@ -36,62 +38,97 @@ std::string crashProgramName(const crash::Group& g)
     return g.programId;
 }
 
-DiagnosticsPage::DiagnosticsPage() : brls::AppletFrame(true, true)
-{
-    this->list = new brls::List();
-    this->build();
-    this->setContentView(this->list);
-}
+namespace {
+    class Pagina : public vista::VistaLista
+    {
+    public:
+        Pagina()
+        {
+            this->tocarAbre = false;
+            this->leer();
+            this->accion("menus/diagnostics/soporte"_i18n, brls::Key::X,
+                         [] { abrirEnviarSoporte("OQB Updater", NexusTab::diagnosticoSoporte, NexusTab::diagnosticoIncluye()); });
+            if (!this->errores.empty()) this->accion("menus/diagnostics/borrar"_i18n, brls::Key::Y, [this] { this->borrar(); });
+        }
 
-void DiagnosticsPage::build()
-{
-    const auto grupos = crash::group(crash::readAll(std::vector<std::string>{CRASH_REPORTS_PATH, FATAL_REPORTS_PATH}));
+    protected:
+        int total() const override { return (int)this->errores.size(); }
 
-    // Arriba de todo: mandar todo esto (y lo demas del diagnostico) a soporte.
-    brls::ListItem* enviar = new brls::ListItem("menus/nexus/diagnostico"_i18n, "menus/nexus/diagnostico_sub"_i18n);
-    enviar->getClickEvent()->subscribe([](brls::View*) {
-        abrirEnviarSoporte("OQB Updater", NexusTab::diagnosticoSoporte, NexusTab::diagnosticoIncluye());
-    });
-    this->list->addView(enviar);
+        void fila(const vista::Pincel& p, int i, float y, bool con) override
+        {
+            const float w = p.der(556.0f, y + 35.0f, this->errores[i].veces, 17.0f, p.acento, 130.0f) + 16.0f;
+            p.izq(130.0f, y + 35.0f, this->errores[i].nombre, 19.0f, con ? p.texto : p.claro, 426.0f - w);
+        }
 
-    if (grupos.empty()) {
-        this->list->addView(new brls::Label(brls::LabelStyle::DESCRIPTION, "menus/diagnostics/none"_i18n, true));
-        return;
-    }
+        void pintar(const vista::Pincel& p) override
+        {
+            if (this->errores.empty()) {
+                p.visto(154.0f, 142.0f, 24.0f);
+                p.izq(200.0f, 130.0f, "menus/diagnostics/nada"_i18n, 28.0f, p.texto);
+                p.izq(200.0f, 164.0f, "menus/diagnostics/nada_sub"_i18n, 18.0f, p.tenue);
+                return;
+            }
+            p.izq(130.0f, 115.0f, this->resumen, 17.0f, p.tenue, 450.0f);
+            this->lista(p, {130.0f, 138.0f, 426.0f, 70.0f, 7});
+            p.rayaVertical(600.0f, 112.0f, 512.0f);
 
-    int total = 0;
-    for (const auto& g : grupos) total += g.count;
-    const double mb = (crash::totalSize(CRASH_REPORTS_PATH) + crash::totalSize(FATAL_REPORTS_PATH)) / (1024.0 * 1024.0);
-    this->list->addView(new brls::Label(brls::LabelStyle::DESCRIPTION,
-                                        fmt::format("menus/diagnostics/summary"_i18n, total, grupos.size(), mb), true));
+            const Error& e = this->errores[this->elegida];
+            p.izq(640.0f, 148.0f, e.nombre, 26.0f, p.texto, 510.0f);
+            float y = 184.0f;
+            const std::pair<std::string, std::string> datos[] = {{"menus/diagnostics/fallo"_i18n, e.veces}, {"menus/diagnostics/ultima"_i18n, e.fecha}, {"menus/diagnostics/codigo"_i18n, e.codigo}};
+            for (const auto& [a, b] : datos) {
+                p.izq(640.0f, y + 22.0f, a, 18.0f, p.tenue, 200.0f);
+                p.der(1150.0f, y + 22.0f, b, 18.0f, p.claro, 300.0f);
+                y += 44.0f;
+                p.raya(640.0f, y, 510.0f);
+            }
+            p.izq(640.0f, y + 38.0f, "menus/diagnostics/puede"_i18n, 18.0f, p.acento);
+            float tam = 19.0f;
+            while (tam > 14.0f && p.parrafo(640.0f, y + 58.0f, e.causa, tam, p.claro, 510.0f, tam * 1.6f, false) > 636.0f) tam -= 1.0f;
+            p.parrafo(640.0f, y + 58.0f, e.causa, tam, p.claro, 510.0f, tam * 1.6f);
+        }
 
-    for (const auto& g : grupos) {
-        /* Lo que paso va en el valor y en la descripcion: veces, ultima fecha y
-           codigo. La causa, si se conoce, al final, que es lo que el cliente
-           puede hacer algo con ello. */
-        std::string detalle = fmt::format("menus/diagnostics/detail"_i18n, crash::date(g.lastTimestamp),
-                                          g.lastResult.empty() ? "?" : g.lastResult);
-        const std::string causa = crash::hint(g);
-        if (!causa.empty()) detalle += "\n" + causa;
+    private:
+        struct Error {
+            std::string nombre, veces, fecha, codigo, causa;
+        };
 
-        brls::ListItem* item = new brls::ListItem(crashProgramName(g), detalle);
-        item->setValue(g.count == 1 ? "menus/diagnostics/once"_i18n : fmt::format("menus/diagnostics/times"_i18n, g.count));
-        this->list->addView(item);
-    }
+        void leer()
+        {
+            const auto grupos = crash::group(crash::readAll(std::vector<std::string>{CRASH_REPORTS_PATH, FATAL_REPORTS_PATH}));
+            int total = 0;
+            for (const auto& g : grupos) {
+                total += g.count;
+                const std::string causa = crash::hint(g);
+                this->errores.push_back({crashProgramName(g), g.count == 1 ? "menus/diagnostics/once"_i18n : fmt::format("menus/diagnostics/times"_i18n, g.count),
+                                         crash::date(g.lastTimestamp), g.lastResult.empty() ? "?" : g.lastResult, causa.empty() ? "menus/diagnostics/sin_causa"_i18n : causa});
+            }
+            const double mb = (crash::totalSize(CRASH_REPORTS_PATH) + crash::totalSize(FATAL_REPORTS_PATH)) / (1024.0 * 1024.0);
+            this->resumen = fmt::format("menus/diagnostics/resumen"_i18n, total, grupos.size(), mb);
+        }
 
-    brls::ListItem* borrar = new brls::ListItem("menus/diagnostics/clear"_i18n, "menus/diagnostics/clear_desc"_i18n);
-    borrar->getClickEvent()->subscribe([this](brls::View* view) {
-        brls::Dialog* dialog = new brls::Dialog("menus/diagnostics/clear_confirm"_i18n);
-        dialog->addButton("menus/common/yes"_i18n, [this, dialog](brls::View* v) {
-            dialog->close([this]() {
-                const int n = crash::removeAll(CRASH_REPORTS_PATH) + crash::removeAll(FATAL_REPORTS_PATH);
-                brls::Application::notify(fmt::format("menus/diagnostics/cleared"_i18n, n));
-                brls::Application::popView();
+        void borrar()
+        {
+            if (this->errores.empty()) return;
+            VentanaAviso* dialog = new VentanaAviso("menus/diagnostics/clear_confirm"_i18n);
+            dialog->addButton("menus/common/no"_i18n, [dialog](brls::View*) { dialog->close(); });
+            dialog->addButton("menus/common/yes"_i18n, [dialog](brls::View*) {
+                dialog->close([] {
+                    const int n = crash::removeAll(CRASH_REPORTS_PATH) + crash::removeAll(FATAL_REPORTS_PATH);
+                    brls::Application::notify(fmt::format("menus/diagnostics/cleared"_i18n, n));
+                    brls::Application::popView();
+                });
             });
-        });
-        dialog->addButton("menus/common/no"_i18n, [dialog](brls::View* v) { dialog->close(); });
-        dialog->setCancelable(true);
-        dialog->open();
-    });
-    this->list->addView(borrar);
-}
+            dialog->setCancelable(true);
+            dialog->peligro(1);
+            dialog->open();
+        }
+
+        std::vector<Error> errores;
+        std::string resumen;
+    };
+}  // namespace
+
+namespace errores {
+    void abrir() { vista::abrir("menus/tools/diagnostics"_i18n, new Pagina()); }
+}  // namespace errores

@@ -107,6 +107,7 @@ constexpr const char UPDATED_TITLES_PATH[] = "/config/aio-switch-updater/updated
 constexpr const char CHEATS_VERSION[] = "/config/aio-switch-updater/cheats_version.dat";
 // Trucos propios de OQB: los que la base no trae o trae mal (Mario Wonder 1.2.1
 // venia con los de la 1.0.0). Se aplican encima de la base.
+constexpr const char TRUCOS_SIN_BASE[] = "/config/aio-switch-updater/trucos-sin-base.txt";
 constexpr const char TRUCOS_OQB_URL[] = "https://raw.githubusercontent.com/ohquebacan/OQB-HATS-PACK/main/trucos-oqb.json";
 constexpr const char TRUCOS_OQB[] = "/config/aio-switch-updater/trucos-oqb.json";
 constexpr const char TRUCOS_OQB_PUESTOS[] = "/config/aio-switch-updater/trucos-oqb-puestos.json";
@@ -142,9 +143,9 @@ constexpr const char CONTENTS_PATH[] = "contents/";
 constexpr const char TITLES_PATH[] = "titles/";
 
 constexpr const char COLOR_PICKER_URL[] = "https://git.io/jcpicker";
-constexpr const char JC_COLOR_URL[] = "https://raw.githubusercontent.com/HamletDuFromage/aio-switch-updater/master/jc_profiles.json";
+constexpr const char JC_COLOR_CATALOGO[] = "romfs:/colores/joycon.json";
 constexpr const char JC_COLOR_PATH[] = "/config/aio-switch-updater/jc_profiles.json";
-constexpr const char PC_COLOR_URL[] = "https://raw.githubusercontent.com/HamletDuFromage/aio-switch-updater/master/pc_profiles.json";
+constexpr const char PC_COLOR_CATALOGO[] = "romfs:/colores/pro.json";
 constexpr const char PC_COLOR_PATH[] = "/config/aio-switch-updater/pc_profiles.json";
 
 constexpr const char PAYLOAD_PATH[] = "/payloads/";

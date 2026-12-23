@@ -1,6 +1,7 @@
 #pragma once
 
 #include <borealis.hpp>
+#include <chrono>
 
 #include "cascada.hpp"
 
@@ -25,6 +26,7 @@ public:
     static void abrir();
 
 private:
+    std::chrono::steady_clock::time_point inicio = std::chrono::steady_clock::now();
     int cursor = 0;  // 0: lo actual; 1..n: la espera
     void mover(int d);
     int hints = -1;  // que botones se muestran abajo (se rehace al cambiar)

@@ -53,6 +53,9 @@ namespace util {
     bool hayInternet();
     std::string downloadFileToString(const std::string& url);
     std::string getCheatsVersion();
+    // La version de la base conseguida despues, si al arrancar no se pudo.
+    void ponerCheatsVersion(const std::string& version);
+    std::string versionTrucosLimpia(std::string v);
     void saveToFile(const std::string& text, const std::string& path);
     std::string readFile(const std::string& path);
     std::string getAppPath();
@@ -103,6 +106,7 @@ namespace util {
        cheats.zip (sin volver a descargar nada), solo los de los juegos que
        todavia no tienen carpeta de trucos. */
     void completarTrucos();
+    void anotarSinBase(const std::vector<std::string>& buscados);
     /* Los trucos propios de OQB (TRUCOS_OQB_URL) encima de los de la base, para
        los juegos instalados. bajar: pide el archivo (si el guardado tiene mas de
        un dia). forzar: escribe aunque el archivo de la SD no lo hayamos puesto

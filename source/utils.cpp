@@ -1,7 +1,9 @@
 #include <cctype>
 #include <cstring>
+#include "trucos_page.hpp"
 #include "contents_keep.hpp"
 #include "utils.hpp"
+#include "trucos_archivo.hpp"
 
 #include <switch.h>
 
@@ -26,6 +28,7 @@
 #include "progress_event.hpp"
 #include "reboot_payload.h"
 #include "unistd.h"
+#include "ventana_aviso.hpp"
 
 extern "C" u32 __nx_applet_exit_mode;
 
@@ -178,8 +181,8 @@ namespace util {
 
     void showDialogBoxInfo(const std::string& text)
     {
-        brls::Dialog* dialog;
-        dialog = new brls::Dialog(text);
+        VentanaAviso* dialog;
+        dialog = new VentanaAviso(text);
         brls::GenericEvent::Callback callback = [dialog](brls::View* view) {
             dialog->close();
         };
@@ -191,7 +194,7 @@ namespace util {
     int showDialogBoxBlocking(const std::string& text, const std::string& opt)
     {
         int result = -1;
-        brls::Dialog* dialog = new brls::Dialog(text);
+        VentanaAviso* dialog = new VentanaAviso(text);
         brls::GenericEvent::Callback callback = [dialog, &result](brls::View* view) {
             result = 0;
             dialog->close();
@@ -209,7 +212,7 @@ namespace util {
     int showDialogBoxBlocking(const std::string& text, const std::string& opt1, const std::string& opt2)
     {
         int result = -1;
-        brls::Dialog* dialog = new brls::Dialog(text);
+        VentanaAviso* dialog = new VentanaAviso(text);
         brls::GenericEvent::Callback callback1 = [dialog, &result](brls::View* view) {
             result = 0;
             dialog->close();
@@ -342,8 +345,9 @@ namespace util {
                    pasaba a "listo" mientras los trucos de OQB seguian bajando y
                    escribiendose, y al volver atras la pantalla esperaba a ese
                    hilo (se congelaba) y la navegacion quedaba en gris. */
-                extract::extractCheats(CHEATS_FILENAME, titles, CurrentCfw::running_cfw, version, false, false);
+                extract::extractCheats(CHEATS_FILENAME, titles, CurrentCfw::running_cfw, version, false, false, trucos::avisoAlCopiar());
                 // Encima, los propios de OQB (pisan los de la base que se acaban de poner).
+                if (!ProgressEvent::instance().getInterupt()) anotarSinBase(titles);
                 trazaTrucos("base: extraida; trucos OQB");
                 if (!ProgressEvent::instance().getInterupt()) aplicarTrucosOqb(true, true);
                 trazaTrucos("base: lista");
@@ -586,46 +590,58 @@ namespace util {
         return str;
     }
 
+    namespace {
+        std::mutex candadoTrucos;
+        std::string versionTrucos;
+    }  // namespace
+
+    std::string versionTrucosLimpia(std::string v)
+    {
+        while (!v.empty() && std::isspace(static_cast<unsigned char>(v.back())))
+            v.pop_back();
+        while (!v.empty() && std::isspace(static_cast<unsigned char>(v.front())))
+            v.erase(v.begin());
+        // Una pagina de error (el 504 de GitHub) no es una version.
+        return (v.size() > 40 || v.find('<') != std::string::npos || v.find('\n') != std::string::npos) ? std::string() : v;
+    }
+
+    void ponerCheatsVersion(const std::string& version)
+    {
+        std::lock_guard<std::mutex> l(candadoTrucos);
+        versionTrucos = version;
+    }
+
     std::string getCheatsVersion()
     {
         /* Se consulta una vez por sesion: la arma la precarga del arranque, en
            segundo plano. Antes la pestana Trucos la pedia al armarse, en el
            hilo de la interfaz (0.6 s de cada apertura), y sin conexion se
            quedaba esperando los timeouts. */
-        static std::mutex candado;
-        static std::string guardada;
         static bool intentada = false;
-        std::lock_guard<std::mutex> l(candado);
+        std::lock_guard<std::mutex> l(candadoTrucos);
         /* Una sola vez por sesion, salga bien o mal: si fallo en la precarga,
-           volver a pedirla al abrir Trucos congelaria la interfaz otra vez. */
+           volver a pedirla al abrir Trucos congelaria la interfaz otra vez. La
+           pantalla de descargar trucos la reintenta en otro hilo (ponerCheatsVersion). */
         if (intentada)
-            return guardada;
+            return versionTrucos;
         intentada = true;
         if (!hayInternet())
             return "";
-        auto limpia = [](std::string v) {
-            while (!v.empty() && std::isspace(static_cast<unsigned char>(v.back())))
-                v.pop_back();
-            while (!v.empty() && std::isspace(static_cast<unsigned char>(v.front())))
-                v.erase(v.begin());
-            // Una pagina de error (el 504 de GitHub) no es una version.
-            return (v.size() > 40 || v.find('<') != std::string::npos || v.find('\n') != std::string::npos) ? std::string() : v;
-        };
         /* Con tope corto: antes esperaba lo que tardara GitHub (11 s con un 504)
            y la ventana no aparecia hasta entonces. Y se guardaba la pagina de
            error como si fuera la version. */
         std::string texto;
         if (download::textoCorto(CHEATS_URL_VERSION, texto, 4) == 200)
-            guardada = limpia(texto);
-        if (guardada.empty() && download::textoCorto(CHEATS_URL_RELEASE, texto, 4) == 200) {
+            versionTrucos = versionTrucosLimpia(texto);
+        if (versionTrucos.empty() && download::textoCorto(CHEATS_URL_RELEASE, texto, 4) == 200) {
             const auto j = nlohmann::ordered_json::parse(texto, nullptr, false);
             if (j.is_object() && j.contains("tag_name") && j["tag_name"].is_string())
-                guardada = limpia(j["tag_name"].get<std::string>());
+                versionTrucos = versionTrucosLimpia(j["tag_name"].get<std::string>());
         }
         /* if (res == "" && isArchive(CHEATS_FILENAME)) {
             res = "offline";
         } */
-        return guardada;
+        return versionTrucos;
     }
 
     void saveToFile(const std::string& text, const std::string& path)
@@ -979,7 +995,8 @@ namespace util {
                 if (!texto.is_string() || bid.size() != 16 || !extract::isBID(bid)) continue;
                 const std::string nuevo = texto.get<std::string>();
                 const std::string ruta = contents + tid + "/cheats/" + bid + ".txt";
-                const std::string actual = std::filesystem::exists(ruta, ec) ? readFile(ruta) : std::string();
+                // El original, si el de la SD se recorto a lo que admite Atmosphère.
+                const std::string actual = trucosArchivo::completo(ruta);
                 if (actual == nuevo) continue;
                 trazaTrucos("oqb: " + ruta);
                 const bool nuestro = puestos.contains(ruta) && puestos[ruta].is_string() && puestos[ruta].get<std::string>() == hashDe(actual);
@@ -996,6 +1013,7 @@ namespace util {
                 }
                 std::filesystem::remove(ruta, ec);
                 std::filesystem::rename(tmp, ruta, ec);
+                trucosArchivo::ajustar(ruta, trucosArchivo::encendidos(contents + tid + "/cheats/"));
                 puestos[ruta] = hashDe(nuevo);
                 cambio = true;
             }
@@ -1005,6 +1023,29 @@ namespace util {
             p << puestos.dump();
         }
         trazaTrucos("oqb: listo");
+    }
+
+    namespace {
+        // Que base es: su version y el tamaño del zip.
+        std::string marcaDeLaBase()
+        {
+            std::error_code ec;
+            const auto tam = std::filesystem::file_size(CHEATS_FILENAME, ec);
+            return std::to_string(ec ? 0 : tam) + " " + readFile(CHEATS_VERSION);
+        }
+        std::string primeraLinea(const std::string& s) { return s.substr(0, s.find_first_of("\r\n")); }
+    }  // namespace
+
+    /* Los juegos que se buscaron en esta base y no estan: completarTrucos no los
+       vuelve a buscar hasta que cambie (recorrerla entera tarda ~7 s). */
+    void anotarSinBase(const std::vector<std::string>& buscados)
+    {
+        std::error_code ec;
+        const std::string contents = getContentsPath();
+        std::ofstream f(TRUCOS_SIN_BASE, std::ios::trunc);
+        f << primeraLinea(marcaDeLaBase()) << "\n";
+        for (const auto& t : buscados)
+            if (!std::filesystem::is_directory(contents + t + "/cheats", ec)) f << t << "\n";
     }
 
     void completarTrucos()
@@ -1017,8 +1058,20 @@ namespace util {
         std::vector<std::string> faltan;
         for (const auto& t : extract::excludeTitles(CHEATS_EXCLUDE, extract::getInstalledTitlesNs()))
             if (!std::filesystem::is_directory(contents + t + "/cheats", ec)) faltan.push_back(t);
-        trazaTrucos(fmt::format("completar: {} juegos sin trucos", faltan.size()));
-        if (!faltan.empty()) extract::extractCheats(CHEATS_FILENAME, faltan, CurrentCfw::running_cfw, version);
+        std::set<std::string> yaBuscados;
+        {
+            std::ifstream f(TRUCOS_SIN_BASE);
+            std::string linea;
+            if (f && std::getline(f, linea) && linea == primeraLinea(marcaDeLaBase()))
+                while (std::getline(f, linea)) yaBuscados.insert(linea);
+        }
+        // Los ports y las apps no estan en la base: por ellos no se recorre.
+        const bool nuevos = std::any_of(faltan.begin(), faltan.end(), [&yaBuscados](const std::string& t) { return t.rfind("0100", 0) == 0 && !yaBuscados.count(t); });
+        trazaTrucos(fmt::format("completar: {} juegos sin trucos, {}", faltan.size(), nuevos ? "se buscan" : "ya buscados en esta base"));
+        if (nuevos) {
+            extract::extractCheats(CHEATS_FILENAME, faltan, CurrentCfw::running_cfw, version);
+            if (!ProgressEvent::instance().getInterupt()) anotarSinBase(faltan);
+        }
         // Los propios de OQB: los recien extraidos se pisan; lo demas, solo si lo pusimos nosotros.
         aplicarTrucosOqb(true, false, faltan);
     }

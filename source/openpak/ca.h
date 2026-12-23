@@ -19,3 +19,6 @@ bool openpak_browser_patch_present(void);
 // patch files written. The browser patch set is what lets the link page load at all.
 int openpak_patches_install(void);
 int openpak_patches_remove(void);
+#ifdef OQB_UPDATER
+int openpak_patches_pending(char *sets, int len);
+#endif

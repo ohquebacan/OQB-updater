@@ -19,11 +19,9 @@
     "delete_orphaned": "Elimina tutti i cheat orfani",
     "deleting": "Eliminazione in corso…",
     "cheatslips_title": "Scarica cheat da Cheat Slips",
-    "gbatemp_title": "Scarica cheat da GBAtemp.net",
     "get_cheatslips": "Scarica cheat da Cheat Slips",
     "cheats_label": "◆ Scarica individualmente i cheat dal database cheat di GBAtemp.net o cheat-sheet da Cheat Slips",
     "cheatslips_dl": "Scarica una selezione di cheat-sheet da Cheat Slips.\nSaranno aggiunti al termine del file di cheat presente sul tuo sistema.",
-    "delete_file": "Elimina i file di cheat esistenti",
     "cheatslips_error": "Impossibile ottenere i cheat selezionati/token non valido.",
     "quota": "Limite giornaliero raggiunto!\nVisita 'https://www.cheatslips.com/subscriptions' per maggiori informazioni su come scaricare di più.",
     "sheet_content": "Contenuto del cheat-sheet",
@@ -37,9 +35,6 @@
     "exclude_titles_desc": "Con questo menu puoi disattivare l'aggiornamento dei cheat per i singoli titoli",
     "exclude_titles_save": "Salva ed esci",
     "dl_all": "Salva ed estrai tutti i cheat esistenti su GBAtemp.net",
-    "bid_tid_info": "Questi cheat verranno aggiunti al termine del file di cheat presente sul tuo sistema.\n◆ ID della build: {}",
-    "dl_cheatcodes": "Scarica cheat",
-    "dl_successful": "Il seguente cheat è stato scaricato correttamente:\n{}",
     "applet_mode_not_supported": "A causa di limitazioni di memoria, nella Modalità Applet puoi ottenere i cheat soltanto per il gioco che stai attualmente giocando. Lancia AIO-Switch-Updater come applicazione per ottenere i cheat per tutti i giochi che possiedi.",
     "cheatfile_label": "Questi sono i cheat presenti nel file {}",
     "not_found": "Non sono stati trovati cheat validi per questo gioco",
@@ -65,8 +60,6 @@
     "updating": "App in aggiornamento",
     "no": "No",
     "yes": "Sì",
-    "go_back": "Torna Indietro",
-    "confirm": "Conferma",
     "cancel": "Annulla",
     "off": "Off",
     "selected": "Selezionato",
@@ -89,16 +82,13 @@
     "description": "Qui puoi cambiare il colore riportato dai tuoi Joy-Con. Assicurati che siano collegati direttamente alla console.\nI profili si trovano in `{}`. Visita '{}' per generare profili personalizzati.",
     "backup": "Salva il profilo corrente",
     "label": "Cambia il colore dei Joy-Con",
-    "backing_up": "Salvataggio del profilo corrente in corso. Assicurati che i Joy-Con siano collegati. Se il processo si blocca, prova a scollegarli/ricollegarli.",
     "changing": "Scrittura colori in corso. Assicurati che i Joy-Con siano collegati. Se il processo si blocca, prova a scollegarli/ricollegarli.",
     "all_done": "Finito! Potrebbe essere necessario scollegare/collegare i Joy-Con perché i cambiamenti abbiano effetto."
   },
   "pro_con": {
     "title": "Cambia il colore del Pro Controller",
     "desc": "Qui puoi cambiare il colore riportato dal tuo Pro Controller. Assicurati che sia assegnato al giocatore 1.",
-    "warning": "Attualmente AIO-Switch-Updater non permette di modificare il colore dell'impugnatura del Pro Controller. Usa Joy-Con Toolkit sul tuo PC per farlo.",
     "label": "Cambia il colore del Pro Controller",
-    "backing_up": "Salvataggio del profilo corrente in corso...",
     "all_done": "Finito! Potrebbe essere necessario spegnere e riaccendere il controller perché i cambiamenti abbiano effetto.",
     "changing": "Scrittura colori in corso. Assicurati che il Pro Controller sia assegnato al giocatore 1."
   },
@@ -156,9 +146,7 @@
     "batch_copy_config_not_found": "Questo strumento copia file specifici sulla tua scheda SD. Può tornare utile se utilizzi una particolare configurazione sulla tua Switch. Scarica copy_files.txt da 'https://git.io/aiosu_copyfiles', modificalo e salvalo nella cartella di configurazione dell'app. I file saranno copiati anche automaticamente dopo ogni aggiornamento.",
     "language": "Cambia la lingua dell'app",
     "outdated_titles": "Aggiornamenti mancanti",
-    "latest_version_not_found": "Impossibile reperire informazioni sugli aggiornamenti",
-    "outdated_titles_desc": "I seguenti titoli hanno degli aggiornamenti disponibili:",
-    "scanning": "Checking {} of {}... (B to cancel)"
+    "latest_version_not_found": "Impossibile reperire informazioni sugli aggiornamenti"
   },
   "utils": {
     "fw_warning": "A causa della dimensione dei file del FW, il download dei firmware in Modalità Applet non è supportato. Avvia l'applicazione con pieno accesso alla RAM.",
@@ -207,13 +195,7 @@
   },
   "forwarders": {
     "create_title": "Create HOME menu shortcut",
-    "create_desc": "Pick a homebrew app already on your SD card to add it to the HOME menu.",
-    "already_created": "Shortcut created",
-    "confirm_create": "Create a HOME menu shortcut for {}?",
-    "manage_title": "Manage shortcuts",
-    "manage_desc": "Shortcuts created by this app. Select one to delete it.",
     "confirm_delete": "Delete the shortcut for {}?",
-    "delete_error": "The shortcut could not be deleted: {}",
-    "removed": "Deleted"
+    "delete_error": "The shortcut could not be deleted: {}"
   }
 }

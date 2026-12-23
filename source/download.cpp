@@ -13,13 +13,16 @@
 
 #include <algorithm>
 #include <chrono>
+#include <filesystem>
 #include <regex>
 #include <string>
 #include <thread>
 
 #include "actividad.hpp"
 #include "fs.hpp"
+#include "constants.hpp"
 #include "progress_event.hpp"
+#include "relevo.hpp"
 #include "utils.hpp"
 
 namespace i18n = brls::i18n;
@@ -115,7 +118,8 @@ namespace download {
             size_t realsize = size * num_files;
 
             if (realsize + data_struct->offset >= data_struct->data_size) {
-                fwrite(data_struct->data, data_struct->offset, 1, data_struct->out);
+                // Si la SD no guarda todo, se corta: no es una descarga buena.
+                if (fwrite(data_struct->data, 1, data_struct->offset, data_struct->out) != data_struct->offset) return 0;
                 data_struct->offset = 0;
             }
 
@@ -446,8 +450,8 @@ namespace download {
                        quedo es un archivo a medias, y eso no es un exito. */
                     if (rc != CURLE_OK) status_code = 0;
 
-                    if (fp && chunk.offset && can_download)
-                        fwrite(chunk.data, 1, chunk.offset, fp);
+                    if (fp && chunk.offset && can_download && fwrite(chunk.data, 1, chunk.offset, fp) != chunk.offset)
+                        status_code = 0;
                     if (*out != 0 && rc == CURLE_OK && status_code < 400) {
                         curl_off_t bajados = 0;
                         curl_easy_getinfo(curl, CURLINFO_SIZE_DOWNLOAD_T, &bajados);
@@ -460,7 +464,7 @@ namespace download {
             }
         }
 
-        fclose(chunk.out);
+        if (chunk.out && fclose(chunk.out) != 0) status_code = 0;
         if (!can_download) {
             // Antes: crash + quit desde el hilo de trabajo. Ahora es un error mas.
             status_code = STATUS_NO_SPACE;
@@ -475,6 +479,70 @@ namespace download {
         free(chunk.aes);
 
         return status_code;
+    }
+
+    namespace {
+        // Un .nro recien bajado: el codigo y, detras, el icono, la ficha y el
+        // romfs, segun los tamanos que dicen sus dos cabeceras.
+        bool nroEntero(const std::string& ruta)
+        {
+            FILE* f = std::fopen(ruta.c_str(), "rb");
+            if (!f) return false;
+            std::fseek(f, 0, SEEK_END);
+            const std::uint64_t total = static_cast<std::uint64_t>(std::max(0L, std::ftell(f)));
+            std::uint8_t cab[0x20] = {}, extra[0x38] = {};
+            std::uint32_t codigo = 0;
+            std::fseek(f, 0, SEEK_SET);
+            bool bien = std::fread(cab, 1, sizeof(cab), f) == sizeof(cab) && std::memcmp(cab + 0x10, "NRO0", 4) == 0;
+            std::memcpy(&codigo, cab + 0x18, sizeof(codigo));
+            bien = bien && total >= codigo;
+            if (bien && total > codigo) {
+                std::fseek(f, static_cast<long>(codigo), SEEK_SET);
+                if (std::fread(extra, 1, sizeof(extra), f) == sizeof(extra) && std::memcmp(extra, "ASET", 4) == 0) {
+                    for (int i = 0; i < 3; ++i) {
+                        std::uint64_t desde = 0, largo = 0;
+                        std::memcpy(&desde, extra + 8 + i * 16, 8);
+                        std::memcpy(&largo, extra + 16 + i * 16, 8);
+                        const std::uint64_t resto = total - codigo;
+                        if (largo && (desde > resto || largo > resto - desde)) bien = false;
+                    }
+                }
+            }
+            std::fclose(f);
+            return bien;
+        }
+    }  // namespace
+
+    long bajarYReemplazar(const std::string& url, const std::string& destino)
+    {
+        const std::string parte = destino + ".parte", viejo = destino + ".viejo";
+        std::error_code ec;
+        // Un reemplazo anterior que se corto entre los dos cambios de nombre.
+        if (std::filesystem::exists(viejo, ec)) {
+            if (std::filesystem::exists(destino, ec)) std::filesystem::remove(viejo, ec);
+            else std::filesystem::rename(viejo, destino, ec);
+        }
+
+        long estado = downloadFile(url, parte, OFF);
+        const bool esNro = destino.size() > 4 && destino.compare(destino.size() - 4, 4, ".nro") == 0;
+        if (estado == 200 && esNro && !nroEntero(parte)) estado = 0;
+        if (estado == 200) {
+            const bool habia = std::filesystem::exists(destino, ec);
+            ec.clear();
+            if (habia) std::filesystem::rename(destino, viejo, ec);
+            if (!ec) {
+                std::filesystem::rename(parte, destino, ec);
+                std::error_code otro;
+                if (!ec) std::filesystem::remove(viejo, otro);
+                else if (habia) std::filesystem::rename(viejo, destino, otro);
+            }
+            if (ec) estado = 0;
+        }
+        if (estado != 200) {
+            std::filesystem::remove(parte, ec);
+            ProgressEvent::instance().setStatusCode(estado == 0 ? STATUS_DOWNLOAD_FAILED : estado);
+        }
+        return estado;
     }
 
     std::string fetchTitle(const std::string& url)
@@ -629,6 +697,36 @@ namespace download {
         return rc == CURLE_OK ? codigo : 0;
     }
 
+    long textoCancelable(const std::string& url, std::string& out, long segundos, size_t maximo, const std::atomic<bool>& cancelar)
+    {
+        out.clear();
+        Texto destino{&out, maximo};
+        CURL* curl = curl_easy_init();
+        download::protegerSockets(curl);
+        if (!curl)
+            return 0;
+        long codigo = 0;
+        curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
+        curl_easy_setopt(curl, CURLOPT_USERAGENT, "OQB-updater");
+        curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);
+        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L);
+        curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, segundos);
+        curl_easy_setopt(curl, CURLOPT_TIMEOUT, segundos);
+        curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+        curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, aTexto);
+        curl_easy_setopt(curl, CURLOPT_WRITEDATA, &destino);
+        curl_easy_setopt(curl, CURLOPT_ACCEPT_ENCODING, "");  // lo que esta libcurl sepa descomprimir
+        curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
+        curl_easy_setopt(curl, CURLOPT_XFERINFODATA, const_cast<std::atomic<bool>*>(&cancelar));
+        curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, +[](void* c, curl_off_t, curl_off_t, curl_off_t, curl_off_t) -> int { return static_cast<std::atomic<bool>*>(c)->load() ? 1 : 0; });
+        const CURLcode rc = curl_easy_perform(curl);
+        anotar(curl, rc);
+        curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &codigo);
+        curl_easy_cleanup(curl);
+        return rc == CURLE_OK ? codigo : 0;
+    }
+
     namespace {
         size_t alTexto(void* datos, size_t tam, size_t n, void* destino)
         {
@@ -649,19 +747,58 @@ namespace download {
         }
 
         struct Vivo {
-            const std::function<bool(const std::uint8_t*, std::size_t)>* recibir;
+            Relevo* relevo;
             bool cortado = false;
+            std::uint64_t bytes = 0;
         };
 
         size_t alVivo(void* datos, size_t tam, size_t n, void* userp)
         {
             Vivo* v = static_cast<Vivo*>(userp);
             if (ProgressEvent::instance().getInterupt()) return 0;
-            if (!(*v->recibir)(static_cast<const std::uint8_t*>(datos), tam * n)) {
+            v->bytes += tam * n;
+            if (!v->relevo->entregar(static_cast<const std::uint8_t*>(datos), tam * n)) {
                 v->cortado = true;
                 return 0;
             }
             return tam * n;
+        }
+
+        /* Los hilos salen todos en el nucleo de la pantalla. Este pasa el hilo
+           actual a otro y, al salir, lo deja como estaba. */
+        class EnNucleo
+        {
+        public:
+            explicit EnNucleo(int nucleo)
+            {
+                this->hay = R_SUCCEEDED(svcGetThreadCoreMask(&this->antes, &this->mascara, CUR_THREAD_HANDLE)) &&
+                            R_SUCCEEDED(svcSetThreadCoreMask(CUR_THREAD_HANDLE, nucleo, 1u << nucleo));
+            }
+            ~EnNucleo()
+            {
+                if (this->hay) svcSetThreadCoreMask(CUR_THREAD_HANDLE, this->antes, this->mascara);
+            }
+
+        private:
+            s32 antes = 0;
+            u64 mascara = 0;
+            bool hay = false;
+        };
+
+        // Cuanto tardo cada parte de una descarga: dice si frena la red o la SD.
+        void anotarVelocidad(const std::string& nombre, const Vivo& v, const Relevo& r, double total)
+        {
+            if (v.bytes < 8u * 1024u * 1024u || total <= 0) return;
+            static std::mutex m;
+            static bool primera = true;  // un registro por cada vez que se abre la app
+            std::lock_guard<std::mutex> l(m);
+            if (FILE* f = std::fopen((std::string(CONFIG_PATH) + "velocidad.log").c_str(), primera ? "w" : "a")) {
+                primera = false;
+                const double mb = v.bytes / 1048576.0;
+                std::fprintf(f, "%s: %.1f MB en %.1f s, %.2f MB/s, %s\n", nombre.c_str(), mb, total, mb / total, r.enDosHilos() ? "dos hilos" : "un hilo");
+                std::fprintf(f, "  red esperando a la SD %.1f s | SD esperando a la red %.1f s | descomprimir y escribir %.1f s\n", r.esperaSd, r.esperaRed, r.trabajo);
+                std::fclose(f);
+            }
         }
     }  // namespace
 
@@ -709,7 +846,11 @@ namespace download {
         if (!curl) return 0;
         time_old = std::chrono::steady_clock::now();
         dlold = 0.0f;
-        Vivo v{&recibir};
+        // La red en el nucleo 2 y la escritura en el 1; la pantalla sigue en el 0.
+        EnNucleo nucleo(2);
+        Relevo relevo(recibir, [] { return ProgressEvent::instance().getInterupt(); }, [] { svcSetThreadCoreMask(CUR_THREAD_HANDLE, 1, 1u << 1); });
+        Vivo v{&relevo};
+        const auto empezo = std::chrono::steady_clock::now();
         actividad::paso(actividad::texto("descargando", actividad::nombre(url)));
         curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
         curl_easy_setopt(curl, CURLOPT_USERAGENT, API_AGENT);
@@ -727,6 +868,9 @@ namespace download {
         long codigo = 0;
         const CURLcode rc = curl_easy_perform(curl);
         anotar(curl, rc);
+        // Lo que quede en la reserva se escribe antes de seguir.
+        if (!relevo.terminar()) v.cortado = true;
+        anotarVelocidad(actividad::nombre(url), v, relevo, std::chrono::duration<double>(std::chrono::steady_clock::now() - empezo).count());
         curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &codigo);
         curl_easy_cleanup(curl);
         if (rc != CURLE_OK || v.cortado) codigo = 0;

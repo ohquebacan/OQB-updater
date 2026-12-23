@@ -67,6 +67,12 @@ namespace openpakOqb {
        el sistema), 1 más nuevo (hay que esperar a OpenPak), 0 soportado o desconocido. */
     int firmwareFuera(const Estado& e);
 
+    /* Las carpetas de parches de esta versión que en la SD faltan o son otras:
+       hay que Reaplicar. Vacío con OpenPak apagado. */
+    std::vector<std::string> parchesPendientes(const Estado& e);
+    struct JuegoConParche { std::string nombre; std::vector<unsigned long long> ids; };
+    std::vector<JuegoConParche> juegosConParche(const std::vector<std::string>& parches);
+
     // Enlace del Atmosphère con OpenPak para la variante, o "" si no hay.
     std::string urlAtmosphere(const nlohmann::ordered_json& nxlinks, const std::string& variante);
 

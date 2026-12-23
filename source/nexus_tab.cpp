@@ -25,13 +25,14 @@
 #include "download.hpp"
 #include "extract.hpp"
 #include "dialogue_page.hpp"
-#include "dialogo_centrado.hpp"
+#include "ventana_aviso.hpp"
 #include "forwarder.hpp"
 #include "fs.hpp"
 #include "nexus_eject.hpp"
 #include "oqb_theme.hpp"
 #include "pack_list_item.hpp"
 #include "pack_version.hpp"
+#include "paginas_comunes.hpp"
 #include "pagina_oqb.hpp"
 #include "soporte.hpp"
 #include "progress_event.hpp"
@@ -44,6 +45,8 @@ using namespace i18n::literals;
 namespace {
 
     constexpr const char INI[] = "/atmosphere/config/system_settings.ini";
+    // Nombre y tamaño de los juegos del USB, vistos la ultima vez que estuvo conectado.
+    constexpr const char VISTOS_USB[] = "/config/aio-switch-updater/nexus_usb_vistos.json";
     constexpr const char REGISTRO[] = "/config/aio-switch-updater/nexus_bacan.json";
     constexpr const char RESPALDO[] = "/config/aio-switch-updater/nexus_respaldo/";
     constexpr const char ESTADO_USB[] = "/atmosphere/logs/usb_storage_status.txt";
@@ -357,9 +360,11 @@ namespace {
         for (const auto& e : std::filesystem::directory_iterator(USB_BADGES, ec)) {
             const std::string n = e.path().filename().string();
             if (n.size() != 22 || n.compare(16, 6, "-0.ubg") != 0) continue;
+            const std::string hex = n.substr(0, 16);
             char* fin = nullptr;
-            const u64 id = std::strtoull(n.substr(0, 16).c_str(), &fin, 16);
-            if (id && fin && *fin == 0) juegos.insert(id & ~0x1FFFULL);
+            const u64 id = std::strtoull(hex.c_str(), &fin, 16);
+            // Solo juegos (01...): los accesos directos (05...) tambien pueden llevar la marca.
+            if (fin && *fin == 0 && (id >> 56) == 0x01) juegos.insert(id & ~0x1FFFULL);
         }
         return {juegos.begin(), juegos.end()};
     }
@@ -373,7 +378,7 @@ namespace {
            este); si no esta ahi, del contenido. */
         for (const auto fuente : {NsApplicationControlSource_CacheOnly, NsApplicationControlSource_Storage})
             if (R_SUCCEEDED(nsGetApplicationControlData(fuente, id, control.get(), sizeof(NsApplicationControlData), &size)) &&
-                size >= sizeof(control->nacp) && R_SUCCEEDED(nacpGetLanguageEntry(&control->nacp, &entrada)) && entrada && entrada->name[0])
+                size >= sizeof(control->nacp) && util::descomprimirNombres(&control->nacp) && R_SUCCEEDED(nacpGetLanguageEntry(&control->nacp, &entrada)) && entrada && entrada->name[0])
                 return entrada->name;
         return fmt::format("{:016X}", id);
     }
@@ -429,60 +434,55 @@ namespace {
     // --- Ventanas ----------------------------------------------------------------
     /* Un aviso con OK, centrado: el Dialog de borealis crece solo hacia abajo
        cuando el texto no entra y quedaba por debajo de la mitad. */
-    void aviso(const std::string& texto, unsigned alto = 340)
+    void aviso(const std::string& texto)
     {
-        brls::Dialog* d = new DialogoCentrado(texto, alto);
+        VentanaAviso* d = new VentanaAviso(texto);
         d->addButton("menus/common/ok"_i18n, [d](brls::View*) { d->close(); });
         d->setCancelable(true);
         d->open();
     }
 
-    /* Un parrafo que toma el foco sin dibujar el marco: la ventana abre arriba
-       del texto (no en el boton de abajo, que la desplazaba y cortaba el
-       principio) y se recorre con la cruceta. */
-    class Parrafo : public brls::Label
-    {
-    public:
-        using brls::Label::Label;
-        brls::View* getDefaultFocus() override { return this; }
-        bool onTouchTap(float x, float y) override { return true; }  // solo toma el foco
-        void onFocusGained() override
-        {
-            this->focused = true;
-            this->getFocusEvent()->fire(this);
-            if (this->hasParent()) this->getParent()->onChildFocusGained(this);
-        }
-    };
+    std::string diagnostico();
 
-    void abrirTexto(const std::string& titulo, const std::string& cuerpo)
+    // «1.  Titulo\nTexto» por bloques separados con una linea en blanco. Los que no tienen texto no son temas.
+    std::vector<vista::Temas::Tema> temasDe(const std::string& cuerpo)
     {
-        brls::List* l = new brls::List();
-        // Aire arriba: sin esto, el primer renglon quedaba pegado a la linea del titulo.
-        l->setMargins(36, 60, 30, 60);
-        brls::Label* t = new Parrafo(brls::LabelStyle::REGULAR, cuerpo, true);
-        t->setFontSize(brls::Application::getStyle()->Label.descriptionFontSize + 2);
-        l->addView(t);
-        brls::ListItem* volver = new brls::ListItem("menus/common/back"_i18n);
-        volver->getClickEvent()->subscribe([](brls::View*) { brls::Application::popView(); });
-        l->addView(volver);
-        brls::AppletFrame* frame = new brls::AppletFrame(true, true);
-        frame->setContentView(l);
-        brls::PopupFrame::open(titulo, frame, "", "");
+        std::vector<vista::Temas::Tema> temas;
+        for (size_t i = 0; i < cuerpo.size();) {
+            size_t fin = cuerpo.find("\n\n", i);
+            if (fin == std::string::npos) fin = cuerpo.size();
+            const std::string bloque = cuerpo.substr(i, fin - i);
+            i = fin + 2;
+            const size_t salto = bloque.find('\n');
+            if (salto == std::string::npos) continue;
+            size_t t = 0;
+            while (t < salto && (std::isdigit((unsigned char)bloque[t]) || bloque[t] == '.' || bloque[t] == ' ')) ++t;
+            temas.push_back({bloque.substr(t, salto - t), bloque.substr(salto + 1), "", ""});
+        }
+        return temas;
     }
 
     void abrirGuia(const nlohmann::ordered_json& datos)
     {
-        std::string cuerpo;
+        std::vector<vista::Temas::Tema> temas;
         const auto pasos = datos.find("pasos");
-        int n = 0;
         if (pasos != datos.end() && pasos->is_array())
-            for (const auto& p : *pasos) {
-                if (!p.is_object()) continue;
-                cuerpo += (cuerpo.empty() ? "" : "\n\n") + std::to_string(++n) + ".  " + texto(p, "titulo") + "\n" + texto(p, "texto");
-            }
-        if (cuerpo.empty()) cuerpo = "menus/nexus/guia_texto"_i18n;
-        abrirTexto("menus/nexus/guia"_i18n, cuerpo);
+            for (const auto& p : *pasos)
+                if (p.is_object()) temas.push_back({texto(p, "titulo"), texto(p, "texto"), "", ""});
+        if (temas.empty()) temas = temasDe("menus/nexus/guia_texto"_i18n);
+        // Donde se habla de mover juegos: lo que no se mueve.
+        if (temas.size() > 1) temas[1].nota = "menus/nexus/guia_nota"_i18n;
+        vista::abrir("menus/nexus/guia_ventana"_i18n, new vista::Temas(std::move(temas), true));
     }
+
+    class SiFalla : public vista::Temas
+    {
+    public:
+        SiFalla() : Temas(temasDe("menus/nexus/si_falla_texto"_i18n), false)
+        {
+            this->accion("menus/diagnostics/soporte"_i18n, brls::Key::X, [] { abrirEnviarSoporte("OQB Updater", diagnostico, NexusTab::diagnosticoIncluye()); });
+        }
+    };
 
     // El acceso directo de Nexus Bacán en el menú HOME (el mismo forwarder que las demás apps).
     Result crearAcceso()
@@ -615,14 +615,23 @@ namespace {
 
     void instalar(const std::string& url, const std::string& fecha, bool erista, const std::string& zipLocal = "", bool sinExplica = false)
     {
-        brls::StagedAppletFrame* frame = new brls::StagedAppletFrame();
+        brls::StagedAppletFrame* frame = new MarcoEtapas();
         frame->setTitle("menus/nexus/instalar"_i18n);
         /* Si ya se aviso que el pack esta pendiente y se eligio instalar igual,
            no se suma otra pantalla de explicacion: un solo aviso. */
         if (!sinExplica) {
-            ConfirmPage* explica = new ConfirmPage(frame, "menus/nexus/instalar_explica"_i18n);
-            explica->explicacion();
-            frame->addStage(explica);
+            using vista::Explica;
+            Explica::Datos d;
+            d.titulo = "menus/nexus/in_titulo"_i18n;
+            d.etiqueta = "menus/nexus/pruebas"_i18n;
+            d.sub = "menus/nexus/in_sub"_i18n;
+            d.filas = {{"menus/nexus/in_a"_i18n, Explica::Tono::Acento, "menus/nexus/in_a2"_i18n},
+                       {"menus/nexus/in_b"_i18n, Explica::Tono::Bien, "menus/nexus/in_b2"_i18n},
+                       {"menus/nexus/in_c"_i18n, Explica::Tono::Aviso, "menus/nexus/in_c2"_i18n}};
+            d.pregunta = "menus/nexus/in_p"_i18n;
+            d.respuesta = "menus/nexus/in_r"_i18n;
+            d.boton = "menus/nexus/instalar_titulo"_i18n;
+            frame->addStage(new Explica(frame, d));
         }
         frame->addStage(new WorkerPage(frame, "menus/common/downloading"_i18n, [url, zipLocal]() {
             if (!zipLocal.empty() && existe(zipLocal)) {
@@ -673,7 +682,7 @@ namespace {
             aviso("menus/nexus/sin_respaldo"_i18n);
             return;
         }
-        brls::StagedAppletFrame* frame = new brls::StagedAppletFrame();
+        brls::StagedAppletFrame* frame = new MarcoEtapas();
         frame->setTitle("menus/nexus/volver"_i18n);
         frame->addStage(new ConfirmPage(frame, "menus/nexus/volver_explica"_i18n));
         frame->addStage(new WorkerPage(frame, "menus/nexus/volver_trabajando"_i18n, [reg]() {
@@ -704,7 +713,7 @@ namespace {
     // Con el pack de overclock: explica y ofrece instalar el pack normal (la misma instalacion de Packs).
     void ofrecerPackNormal(std::function<bool(const std::string&)> reinstalarPack)
     {
-        brls::Dialog* d = new DialogoCentrado("menus/nexus/pack_oc_explica"_i18n, 380);
+        VentanaAviso* d = new VentanaAviso("menus/nexus/pack_oc_explica"_i18n);
         const std::string normal = clavePackNormal();
         d->addButton("menus/nexus/pack_oc_instalar"_i18n, [d, reinstalarPack, normal](brls::View*) {
             d->close([reinstalarPack, normal] {
@@ -733,7 +742,7 @@ namespace {
             aviso("menus/nexus/expulsar_sin_usb"_i18n);
             return;
         }
-        brls::Dialog* d = new DialogoCentrado("menus/nexus/expulsar_explica"_i18n, 380);
+        VentanaAviso* d = new VentanaAviso("menus/nexus/expulsar_explica"_i18n);
         d->addButton("menus/nexus/expulsar_cerrar"_i18n, [d](brls::View*) {
             nexus_eject::Snapshot s{};
             bool escrito = false;
@@ -930,16 +939,6 @@ namespace {
         nvgStroke(vg);
     }
 
-    int fuenteUpheaval(NVGcontext* vg)
-    {
-        static int f = -2;
-        if (f == -2) {
-            f = nvgFindFont(vg, "upheaval");
-            if (f < 0) f = nvgCreateFont(vg, "upheaval", "romfs:/fonts/upheavtt.ttf");
-        }
-        return f;
-    }
-
     /* Un aviso como franja, con su boton a la derecha: PaginaOqb dibuja ahi la
        entrada que la sigue (Actualizar, Reactivar...). Dorado si algo falta,
        violeta si es una novedad. */
@@ -969,39 +968,138 @@ namespace {
         }
     };
 
-    /* Sin Nexus: que hace, en dos lineas, con el boton Instalar a la derecha (la
-       entrada que la sigue) y debajo del boton cuanto pesa y que se respalda. */
+    /* El fondo de la carta (morado que se apaga hacia la derecha) y, si `lado` no es 0, el icono
+       de Nexus. Devuelve donde empieza el texto. */
+    float cartaNexus(NVGcontext* vg, float x, float y, float w, float h, float lado, float alfa)
+    {
+        const auto conAlfa = [alfa](NVGcolor c) {
+            c.a *= alfa;
+            return c;
+        };
+        const bool oscuro = oqb::oscuro();
+        nvgBeginPath(vg);
+        nvgRoundedRect(vg, x, y, w, h, 20.0f);
+        nvgFillPaint(vg, nvgLinearGradient(vg, x, y, x + w * 0.92f, y + h * 0.6f, conAlfa(oscuro ? nvgRGB(71, 48, 128) : nvgRGB(214, 200, 248)),
+                                           conAlfa(oscuro ? nvgRGB(23, 18, 36) : nvgRGB(243, 239, 252))));
+        nvgFill(vg);
+        NVGcolor borde = violeta();
+        borde.a = 0.8f;
+        nvgStrokeColor(vg, conAlfa(borde));
+        nvgStrokeWidth(vg, 2.0f);
+        nvgStroke(vg);
+
+        if (lado <= 0.0f) return 32.0f;
+
+        // El icono de la app en el HOME, con sus medidas (256 x 256).
+        const float ix = x + 28.0f, iy = y + (h - lado) / 2, e = lado / 256.0f;
+        const NVGcolor neon = conAlfa(nvgRGB(191, 232, 4));
+        nvgBeginPath(vg);
+        nvgRoundedRect(vg, ix, iy, lado, lado, lado * 0.18f);
+        nvgFillColor(vg, conAlfa(nvgRGB(14, 13, 18)));
+        nvgFill(vg);
+        nvgStrokeColor(vg, neon);
+        nvgStrokeWidth(vg, 2.0f);
+        nvgStroke(vg);
+        nvgBeginPath(vg);
+        nvgMoveTo(vg, ix + 45 * e, iy + 61 * e);
+        for (const auto& [px, py] : {std::pair{74, 61}, {74, 168}, {181, 168}, {181, 61}, {210, 61}, {210, 194}, {45, 194}})
+            nvgLineTo(vg, ix + px * e, iy + py * e);
+        nvgClosePath(vg);
+        nvgRect(vg, ix + 94 * e, iy + 104 * e, 25 * e, 27 * e);
+        nvgRect(vg, ix + 137 * e, iy + 104 * e, 25 * e, 27 * e);
+        nvgFillColor(vg, neon);
+        nvgFill(vg);
+        return 28.0f + lado + 30.0f;
+    }
+
+    // Un titulo en la letra grande; devuelve su ancho.
+    float tituloCarta(NVGcontext* vg, int regular, float x, float cy, float tam, float ancho, NVGcolor c, const std::string& t)
+    {
+        const int grande = vista::letraGrande(vg);
+        nvgFontFaceId(vg, grande >= 0 ? grande : regular);
+        nvgFontSize(vg, tam);
+        float w = nvgTextBounds(vg, 0, 0, t.c_str(), nullptr, nullptr);
+        if (w > ancho) {
+            nvgFontSize(vg, tam * ancho / w);
+            w = ancho;
+        }
+        nvgFillColor(vg, c);
+        nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+        nvgBeginPath(vg);
+        nvgText(vg, x, cy, t.c_str(), nullptr);
+        nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
+        nvgFontFaceId(vg, regular);
+        return w;
+    }
+
+    // Sin Nexus: que es, el boton Instalar (la entrada que la sigue) y que se gana.
     class Presentacion : public brls::View, public ConBoton
     {
         std::string nota;
+        static constexpr float ALTO = 262.0f, LADO = 190.0f, TX = 28.0f + LADO + 30.0f;
 
     public:
-        explicit Presentacion(std::string nota) : nota(std::move(nota)) { this->setHeight(128); }
-        void layout(NVGcontext*, brls::Style*, brls::FontStash*) override {}
-        void draw(NVGcontext* vg, int x, int y, unsigned width, unsigned height, brls::Style*, brls::FrameContext* ctx) override
+        explicit Presentacion(std::string nota) : nota(std::move(nota))
         {
-            caja(vg, x, y, width, height, this->a(oqb::tarjeta()), this->a(ctx->theme->sidebarSeparatorColor));
-            nvgFontFaceId(vg, ctx->fontStash->regular);
-            const float tw = width - 48.0f - this->reservaDerecha;
-            nvgFontSize(vg, 20.0f);
-            nvgFillColor(vg, this->a(ctx->theme->textColor));
-            const int n = lineasDe(vg, x + 22, y + 20, tw, 26.0f, 2, "menus/nexus/presentacion_titulo"_i18n);
-            nvgFontSize(vg, 15.0f);
-            nvgFillColor(vg, this->a(ctx->theme->descriptionColor));
-            lineasDe(vg, x + 22, y + 26 + n * 26.0f, tw, 20.0f, 3, "menus/nexus/presentacion_texto"_i18n);
-            if (this->reservaDerecha > 0) {
-                // Debajo del boton (200 x 50, centrado en alto y a 26 del borde).
-                nvgFontSize(vg, 13.0f);
-                nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_TOP);
+            this->redondos = true;
+            this->setHeight(ALTO);
+        }
+        void lugarBoton(int, float, float, float& x, float& y, float& w, float& h) const override
+        {
+            x = TX;
+            y = 146.0f;
+            w = 290.0f;
+            h = 54.0f;
+        }
+        void layout(NVGcontext*, brls::Style*, brls::FontStash*) override {}
+        void draw(NVGcontext* vg, int ix, int iy, unsigned width, unsigned height, brls::Style*, brls::FrameContext* ctx) override
+        {
+            const float y = iy, w = width;
+            const int regular = ctx->fontStash->regular;
+            const NVGcolor texto = this->a(ctx->theme->textColor), tenue = this->a(ctx->theme->descriptionColor);
+            const float x = ix + cartaNexus(vg, ix, y, w, height, LADO, this->getAlpha()), fin = ix + w - 28.0f;
+
+            const std::string pruebas = "menus/nexus/pruebas"_i18n;
+            nvgFontFaceId(vg, regular);
+            nvgFontSize(vg, 16.0f);
+            const float pw = nvgTextBounds(vg, 0, 0, pruebas.c_str(), nullptr, nullptr) + 26.0f;
+            const float px = x + tituloCarta(vg, regular, x, y + 48.0f, 54.0f, fin - x - pw - 18.0f, texto, "menus/nexus/p_titulo"_i18n) + 18.0f;
+            NVGcolor fondo = this->a(oqb::doradoTexto());
+            fondo.a *= 0.17f;
+            nvgBeginPath(vg);
+            nvgRoundedRect(vg, px, y + 31.0f, pw, 30.0f, 15.0f);
+            nvgFillColor(vg, fondo);
+            nvgFill(vg);
+            textoArriba(vg, px + 13.0f, y + 38.0f, 16.0f, this->a(oqb::doradoTexto()), pruebas);
+
+            nvgFontSize(vg, 19.0f);
+            nvgFillColor(vg, texto);
+            lineasDe(vg, x, y + 80.0f, fin - x, 27.0f, 2, "menus/nexus/p_texto"_i18n);
+
+            nvgFontSize(vg, 16.0f);
+            nvgFillColor(vg, this->a(violeta()));
+            lineasDe(vg, x + 318.0f, y + 152.0f, fin - x - 318.0f, 22.0f, 1, this->nota);
+            nvgFillColor(vg, tenue);
+            lineasDe(vg, x + 318.0f, y + 176.0f, fin - x - 318.0f, 22.0f, 1, "menus/nexus/p_quitar"_i18n);
+
+            float vx = x;
+            for (const std::string& t : {"menus/nexus/p_1"_i18n, "menus/nexus/p_2"_i18n}) {
+                const NVGcolor c = this->a(oqb::acentoClaro());
+                nvgStrokeColor(vg, c);
+                nvgStrokeWidth(vg, 2.6f);
+                nvgLineCap(vg, NVG_ROUND);
+                nvgLineJoin(vg, NVG_ROUND);
                 nvgBeginPath(vg);
-                nvgText(vg, x + width - 26.0f - 100.0f, y + (height + 50.0f) / 2 + 8.0f, this->nota.c_str(), nullptr);
-                nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
+                nvgMoveTo(vg, vx + 1, y + 231.0f);
+                nvgLineTo(vg, vx + 6, y + 236.0f);
+                nvgLineTo(vg, vx + 15, y + 225.0f);
+                nvgStroke(vg);
+                textoArriba(vg, vx + 25.0f, y + 222.0f, 16.0f, texto, t);
+                vx += 25.0f + nvgTextBounds(vg, 0, 0, t.c_str(), nullptr, nullptr) + 34.0f;
             }
         }
     };
 
-    /* Arriba de todo con Nexus puesto: tu USB en grande (estado, espacio y que
-       juegos tiene) y al lado la SD. Abrir y Expulsar van justo debajo. */
     /* Lo que Nexus vio en el USB en su ultimo escaneo, tambien los juegos de otra
        consola (/config/nexusmanager/usb-juegos.json, lo escribe Nexus). Se junta
        con los de esta consola: id -> {nombre, estado}. Estado: "aqui" (esta en
@@ -1026,34 +1124,53 @@ namespace {
         return out;
     }
 
+    /* Arriba de todo con Nexus puesto: como esta el USB en grande y, al lado,
+       el espacio del USB y de la SD. Abrir y Expulsar van dentro de la carta. */
     class TarjetaUsb : public brls::View, public ConBoton
     {
         Estado e;
         bool conectadoAlArmar = false;
-        std::vector<u64> ids;
-        size_t porAgregar = 0;
-        std::string nombres;
+        size_t juegos = 0, porAgregar = 0;
         s64 sdLibre = -1, sdTotal = -1;
         u64 leido = 0;
+        static constexpr float ALTO = 228.0f, TX = 32.0f, DATOS = 430.0f, LLENA = 0.85f;
+
+        // Etiqueta, cuanto queda y la barra de lo usado (uso < 0: sin datos).
+        void espacio(NVGcontext* vg, int regular, float x, float y, float w, const std::string& etiqueta, const std::string& valor,
+                     const std::string& nota, float uso, NVGcolor color, NVGcolor colorValor, NVGcolor tenue)
+        {
+            nvgFontFaceId(vg, regular);
+            textoArriba(vg, x, y, 18.0f, tenue, etiqueta);
+            nvgFontSize(vg, 18.0f);
+            nvgFillColor(vg, uso > LLENA ? colorValor : tenue);
+            nvgTextAlign(vg, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
+            nvgBeginPath(vg);
+            nvgText(vg, x + w, y + 48.0f, nota.c_str(), nullptr);
+            const float libre = nota.empty() ? w : w - 14.0f - nvgTextBounds(vg, 0, 0, nota.c_str(), nullptr, nullptr);
+            nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
+            tituloCarta(vg, regular, x, y + 47.0f, 46.0f, libre, colorValor, valor);
+            nvgBeginPath(vg);
+            nvgRoundedRect(vg, x, y + 73.0f, w, 14.0f, 7.0f);
+            nvgFillColor(vg, this->a(oqb::velo(40)));
+            nvgFill(vg);
+            if (uso < 0.0f) return;
+            nvgBeginPath(vg);
+            nvgRoundedRect(vg, x, y + 73.0f, std::max(14.0f, w * std::clamp(uso, 0.0f, 1.0f)), 14.0f, 7.0f);
+            nvgFillColor(vg, color);
+            nvgFill(vg);
+        }
 
     public:
         TarjetaUsb()
         {
-            this->setHeight(236);
+            this->redondos = true;
+            this->setHeight(ALTO);
             this->e = leerEstado();
             this->conectadoAlArmar = this->e.conectado();
-            size_t mostrados = 0;
             for (const auto& [id, j] : juegosDelUsb()) {
-                if (j.estado == "revisar") continue;
-                this->ids.push_back(id);
-                if (j.estado == "agregar") ++this->porAgregar;
-                if (mostrados < 3) {
-                    // Los de esta consola, con el nombre del sistema; los de otra, con el que vio Nexus.
-                    const std::string n = j.estado == "aqui" ? nombreJuego(id) : j.nombre;
-                    if (!n.empty()) this->nombres += (mostrados++ ? ", " : "") + n;
-                }
+                if (j.estado == "aqui") ++this->juegos;
+                else if (j.estado == "agregar") ++this->porAgregar;
             }
-            if (this->ids.size() > mostrados && mostrados) this->nombres += "…";
             if (FsFileSystem* sd = fsdevGetDeviceFileSystem("sdmc")) {
                 fsFsGetFreeSpace(sd, "/", &this->sdLibre);
                 fsFsGetTotalSpace(sd, "/", &this->sdTotal);
@@ -1063,93 +1180,74 @@ namespace {
         bool conectado() const { return this->conectadoAlArmar; }
         // Abrir Nexus Bacán siempre; Expulsar solo si el USB estaba al armar la pagina.
         int botones() const override { return this->conectadoAlArmar ? 2 : 1; }
-        void lugarBoton(int i, float ancho, float alto, float& bx, float& by, float& bw, float& bh) const override
+        void lugarBoton(int i, float, float, float& bx, float& by, float& bw, float& bh) const override
         {
-            const float wu = (ancho - 16.0f) * 0.62f;
-            bh = 50.0f;
-            bw = (wu - 44.0f - 12.0f) / 2;
-            bx = 22.0f + i * (bw + 12.0f);
-            by = alto - 22.0f - bh;
+            bh = 54.0f;
+            by = ALTO - 26.0f - bh;
+            bw = i ? 126.0f : this->conectadoAlArmar ? 240.0f : 290.0f;
+            bx = TX + (i ? 256.0f : 0.0f);
         }
         void layout(NVGcontext*, brls::Style*, brls::FontStash*) override {}
-        void draw(NVGcontext* vg, int x, int y, unsigned width, unsigned height, brls::Style*, brls::FrameContext* ctx) override
+        void draw(NVGcontext* vg, int ix, int iy, unsigned width, unsigned height, brls::Style*, brls::FrameContext* ctx) override
         {
             if (ahoraMs() - this->leido > 3000) {
                 this->e = leerEstado();
                 this->leido = ahoraMs();
             }
             const NVGcolor texto = this->a(ctx->theme->textColor), tenue = this->a(ctx->theme->descriptionColor);
-            const NVGcolor fondo = this->a(oqb::tarjeta()), borde = this->a(ctx->theme->sidebarSeparatorColor);
-            const int up = fuenteUpheaval(vg), regular = ctx->fontStash->regular;
-            const float hueco = 16.0f, wu = (width - hueco) * 0.62f, ws = width - hueco - wu;
-
-            // Tu USB.
-            caja(vg, x, y, wu, height, fondo, borde);
-            nvgFontFaceId(vg, regular);
+            const NVGcolor dorado = this->a(oqb::doradoTexto()), acento = this->a(oqb::acentoFuerte());
+            const int regular = ctx->fontStash->regular;
+            const float y = iy, x = ix + cartaNexus(vg, ix, y, width, height, 0.0f, this->getAlpha());
+            const float dx = ix + width - DATOS, dw = DATOS - 32.0f, tw = dx - 52.0f - x;
             const bool hay = this->e.conectado();
-            const std::string formato = this->e.formato.empty() ? "?" : this->e.formato;
-            std::string cab = hay ? fmt::format("menus/nexus/usb_conectado"_i18n, formato) : "menus/nexus/usb_titulo"_i18n;
-            std::transform(cab.begin(), cab.end(), cab.begin(), [](unsigned char c) { return c < 0x80 ? std::toupper(c) : c; });
-            textoArriba(vg, x + 22, y + 18, 13.0f, tenue, cab);
-            if (hay) {
-                nvgFontFaceId(vg, up >= 0 ? up : regular);
-                nvgFontSize(vg, 40.0f);
-                nvgFillColor(vg, texto);
-                nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
-                const std::string libre = gb(this->e.libre) + " GB";
-                nvgBeginPath(vg);
-                const float fin = nvgText(vg, x + 22, y + 40, libre.c_str(), nullptr);
-                nvgFontFaceId(vg, regular);
-                textoArriba(vg, fin + 10, y + 56, 15.0f, tenue, fmt::format("menus/nexus/usb_libres_de"_i18n, gb(this->e.total)));
-                const float bx = x + 22, by = y + 94, bw = wu - 44;
-                nvgBeginPath(vg);
-                nvgRoundedRect(vg, bx, by, bw, 10, 5);
-                nvgFillColor(vg, this->a(oqb::velo(24)));
-                nvgFill(vg);
-                const float uso = this->e.total ? 1.0f - float(double(this->e.libre) / double(this->e.total)) : 0.0f;
-                nvgBeginPath(vg);
-                nvgRoundedRect(vg, bx, by, std::max(10.0f, bw * std::clamp(uso, 0.0f, 1.0f)), 10, 5);
-                nvgFillColor(vg, this->a(violeta()));
-                nvgFill(vg);
-                std::string juegos = this->ids.empty() ? "menus/nexus/usb_sin_juegos"_i18n
-                                     : this->ids.size() == 1 ? fmt::format("menus/nexus/usb_un_juego"_i18n, this->nombres)
-                                                             : fmt::format("menus/nexus/usb_juegos"_i18n, this->ids.size(), this->nombres);
+
+            std::string titulo, sub;
+            if (!this->e.archivo) {
+                titulo = "menus/nexus/c_apagado"_i18n;
+                sub = "menus/nexus/sin_servicio_sub"_i18n;
+            }
+            else if (hay) {
+                titulo = "menus/nexus/c_conectado"_i18n;
+                sub = this->juegos == 0 ? "menus/nexus/usb_sin_juegos"_i18n
+                      : this->juegos == 1 ? "menus/nexus/c_listo"_i18n
+                                          : fmt::format("menus/nexus/c_listos"_i18n, this->juegos);
                 // Los que vienen de otra consola y aqui todavia no se agregaron.
-                if (this->porAgregar)
-                    juegos += fmt::format(this->porAgregar == 1 ? "menus/nexus/usb_otra_uno"_i18n : "menus/nexus/usb_otra"_i18n, this->porAgregar);
-                nvgFontSize(vg, 15.0f);
-                nvgFillColor(vg, tenue);
-                lineasDe(vg, x + 22, y + 120, wu - 44, 20.0f, 2, juegos);
+                if (this->porAgregar) sub += fmt::format(this->porAgregar == 1 ? "menus/nexus/usb_otra_uno"_i18n : "menus/nexus/usb_otra"_i18n, this->porAgregar);
             }
             else {
-                nvgFontFaceId(vg, up >= 0 ? up : regular);
-                textoArriba(vg, x + 22, y + 40, 40.0f, this->a(oqb::doradoTexto()),
-                            this->e.archivo ? "menus/nexus/sin_usb"_i18n : "menus/nexus/sin_servicio"_i18n);
-                nvgFontFaceId(vg, regular);
-                const std::string sub = !this->e.archivo ? "menus/nexus/sin_servicio_sub"_i18n
-                                        : this->ids.empty() ? "menus/nexus/usb_conectalo_sin"_i18n
-                                                            : fmt::format("menus/nexus/usb_conectalo"_i18n, this->ids.size());
-                nvgFontSize(vg, 15.0f);
-                nvgFillColor(vg, tenue);
-                lineasDe(vg, x + 22, y + 96, wu - 44, 20.0f, 3, sub);
+                const size_t n = this->juegos + this->porAgregar;
+                titulo = "menus/nexus/c_conecta"_i18n;
+                sub = n == 0 ? "menus/nexus/usb_conectalo_sin"_i18n : n == 1 ? "menus/nexus/c_esperando_uno"_i18n : fmt::format("menus/nexus/c_esperando"_i18n, n);
+            }
+            tituloCarta(vg, regular, x, y + 54.0f, 64.0f, tw, texto, titulo);
+            // En una linea si entra; si no, mas chico y en dos.
+            nvgFontSize(vg, 22.0f);
+            nvgFillColor(vg, texto);
+            if (nvgTextBounds(vg, 0, 0, sub.c_str(), nullptr, nullptr) <= tw) lineasDe(vg, x, y + 93.0f, tw, 26.0f, 1, sub);
+            else {
+                nvgFontSize(vg, 17.0f);
+                lineasDe(vg, x, y + 90.0f, tw, 21.0f, 2, sub);
             }
 
-            // La SD.
-            const float sx = x + wu + hueco;
-            caja(vg, sx, y, ws, height, fondo, borde);
-            nvgFontFaceId(vg, regular);
-            textoArriba(vg, sx + 22, y + 18, 13.0f, tenue, "menus/nexus/sd_titulo"_i18n);
-            const bool llena = this->sdTotal > 0 && this->sdLibre >= 0 && double(this->sdLibre) / double(this->sdTotal) < 0.15;
-            nvgFontFaceId(vg, up >= 0 ? up : regular);
-            textoArriba(vg, sx + 22, y + 40, 40.0f, llena ? this->a(oqb::doradoTexto()) : texto,
-                        this->sdLibre >= 0 ? gb(this->sdLibre) + " GB" : "?");
-            nvgFontFaceId(vg, regular);
-            nvgFontSize(vg, 15.0f);
-            nvgFillColor(vg, tenue);
-            const std::string totalSd = this->sdTotal > 0 ? gb(this->sdTotal) : "?";
-            int n = lineasDe(vg, sx + 22, y + 90, ws - 44, 20.0f, 2,
-                             fmt::format(llena ? "menus/nexus/sd_casi_llena"_i18n : "menus/nexus/usb_libres_de"_i18n, totalSd));
-            if (llena) lineasDe(vg, sx + 22, y + 96 + n * 20.0f, ws - 44, 20.0f, 3, "menus/nexus/sd_sugerencia"_i18n);
+            nvgBeginPath(vg);
+            nvgRect(vg, dx - 32.0f, y + 26.0f, 1.0f, height - 52.0f);
+            NVGcolor raya = this->a(violeta());
+            raya.a *= 0.35f;
+            nvgFillColor(vg, raya);
+            nvgFill(vg);
+
+            const std::string usb = "menus/nexus/c_usb"_i18n;
+            if (hay)
+                this->espacio(vg, regular, dx, y + 16.0f, dw, this->e.formato.empty() ? usb : usb + "  ·  " + this->e.formato,
+                              fmt::format("menus/nexus/c_libres"_i18n, gb(this->e.libre)), fmt::format("menus/nexus/c_de"_i18n, gb(this->e.total)),
+                              this->e.total ? 1.0f - float(double(this->e.libre) / double(this->e.total)) : -1.0f, acento, texto, tenue);
+            else this->espacio(vg, regular, dx, y + 16.0f, dw, usb, "menus/nexus/c_sin"_i18n, "", -1.0f, acento, dorado, tenue);
+            const bool sabe = this->sdTotal > 0 && this->sdLibre >= 0;
+            const float uso = sabe ? 1.0f - float(double(this->sdLibre) / double(this->sdTotal)) : -1.0f;
+            const bool llena = uso > LLENA;
+            this->espacio(vg, regular, dx, y + 121.0f, dw, "menus/nexus/c_sd"_i18n, sabe ? fmt::format("menus/nexus/c_libres"_i18n, gb(this->sdLibre)) : "?",
+                          llena ? "menus/nexus/c_llena"_i18n : sabe ? fmt::format("menus/nexus/c_de"_i18n, gb(this->sdTotal)) : "", uso, llena ? dorado : acento,
+                          llena ? dorado : texto, tenue);
         }
     };
 
@@ -1159,7 +1257,7 @@ namespace {
         std::vector<std::pair<std::string, bool>> items;
 
     public:
-        explicit FilaEstado(std::vector<std::pair<std::string, bool>> items) : items(std::move(items)) { this->setHeight(40); }
+        explicit FilaEstado(std::vector<std::pair<std::string, bool>> items) : items(std::move(items)) { this->setHeight(36); }
         void layout(NVGcontext*, brls::Style*, brls::FontStash*) override {}
         void draw(NVGcontext* vg, int x, int y, unsigned width, unsigned height, brls::Style*, brls::FrameContext* ctx) override
         {
@@ -1233,14 +1331,13 @@ namespace {
         return total;
     }
 
-    /* «Tu consola» (maqueta, pantalla 3): tres tarjetas con la etiqueta chica en
-       mayusculas y su icono en la esquina (✓ bien, ! falta, i dato), el valor en
-       grande y el detalle en una linea. Solo informa: lo que falta lo dice el boton. */
+    /* «Tu consola»: tres tarjetas con el valor, su icono en la esquina (✓ bien,
+       ! falta, i dato) y el detalle en una linea. Solo informa: lo que falta lo dice el boton. */
     class Requisitos : public brls::View
     {
     public:
         struct Item {
-            std::string etiqueta, valor, detalle;
+            std::string valor, detalle;
             int estado;  // 1 bien, 0 falta, -1 dato
         };
 
@@ -1248,24 +1345,18 @@ namespace {
         std::vector<Item> items;
 
     public:
-        explicit Requisitos(std::vector<Item> items) : items(std::move(items)) { this->setHeight(112); }
+        explicit Requisitos(std::vector<Item> items) : items(std::move(items)) { this->setHeight(72); }
         void layout(NVGcontext*, brls::Style*, brls::FontStash*) override {}
         void draw(NVGcontext* vg, int x, int y, unsigned width, unsigned height, brls::Style*, brls::FrameContext* ctx) override
         {
             const NVGcolor texto = this->a(ctx->theme->textColor), tenue = this->a(ctx->theme->descriptionColor);
-            const float hueco = 16.0f, n = std::max<size_t>(1, this->items.size());
+            const float hueco = 14.0f, n = std::max<size_t>(1, this->items.size());
             const float w = (width - hueco * (n - 1)) / n;
             for (size_t i = 0; i < this->items.size(); ++i) {
                 const Item& it = this->items[i];
                 const float cx = x + i * (w + hueco);
                 caja(vg, cx, y, w, height, this->a(oqb::tarjeta()), this->a(ctx->theme->sidebarSeparatorColor));
                 nvgFontFaceId(vg, ctx->fontStash->regular);
-                std::string et = it.etiqueta;
-                std::transform(et.begin(), et.end(), et.begin(), [](unsigned char c) { return c < 0x80 ? std::toupper(c) : c; });
-                nvgTextLetterSpacing(vg, 0.6f);
-                textoArriba(vg, cx + 20, y + 16, 13.0f, tenue, et);
-                nvgTextLetterSpacing(vg, 0.0f);
-
                 // El icono de la esquina, dibujado (la fuente de la consola no trae ✓).
                 const float ix = cx + w - 24.0f, iy = y + 23.0f;
                 const NVGcolor c = this->a(it.estado > 0 ? oqb::verdeTexto() : it.estado == 0 ? oqb::doradoTexto() : ctx->theme->descriptionColor);
@@ -1293,173 +1384,147 @@ namespace {
                     nvgFill(vg);
                 }
 
-                nvgFontSize(vg, 21.0f);
+                nvgFontSize(vg, 19.0f);
                 nvgFillColor(vg, texto);
                 nvgBeginPath(vg);
                 nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
-                lineasDe(vg, cx + 20, y + 40, w - 40, 26.0f, 1, it.valor);
-                nvgFontSize(vg, 14.0f);
+                lineasDe(vg, cx + 20, y + 11, w - 62, 25.0f, 1, it.valor);
+                nvgFontSize(vg, 15.0f);
                 nvgFillColor(vg, tenue);
-                lineasDe(vg, cx + 20, y + 74, w - 40, 19.0f, 1, it.detalle);
+                lineasDe(vg, cx + 20, y + 42, w - 40, 20.0f, 1, it.detalle);
             }
         }
     };
 
-    /* Quitar Nexus Bacán (maqueta, pantalla 5): una ventana propia con los colores
-       del tema, no el Dialog gris de borealis. Dice que juegos se quedan en el USB,
-       cuanto pesan y si caben en la SD, y ofrece abrir Nexus para traerlos. */
-    class VentanaQuitar : public brls::View
+    /* Quitar Nexus Bacán: que juegos se quedan en el USB, que pasa con ellos y dos
+       salidas, abrir Nexus para pasarlos a la SD o quitarlo igual. */
+    class PaginaQuitar : public vista::Vista
     {
-        std::vector<std::pair<std::string, u64>> juegos;
-        size_t resto = 0;
-        std::string nota;
-        bool erista;
-        std::function<bool(const std::string&)> reinstalarPack;
-        int foco = 0;  // 0: Abrir Nexus Bacán, 1: Quitar igual
-
-        void abrirNexus()
+    public:
+        PaginaQuitar(std::vector<std::pair<std::string, u64>> juegos, size_t total, std::string enSd, bool erista,
+                     std::function<bool(const std::string&)> reinstalarPack)
+            : juegos(std::move(juegos)), total(total), enSd(std::move(enSd)), erista(erista), reinstalarPack(std::move(reinstalarPack))
         {
-            brls::Application::popView(brls::ViewAnimation::FADE, [] { util::abrirAppInstalada(NRO, "Nexus Bacán"); });
+            this->accion("menus/bacan/abrir_valor"_i18n, brls::Key::A, [this] { this->seguir(); });
+            this->tecla(brls::Key::DLEFT, [this] { this->foco = 0; });
+            this->tecla(brls::Key::DRIGHT, [this] { this->foco = 1; });
         }
-        void quitarIgual()
+
+    protected:
+        void pintar(const vista::Pincel& p) override
         {
+            this->ayuda(brls::Key::A, this->foco ? "menus/vista/quitar"_i18n : "menus/bacan/abrir_valor"_i18n);
+            p.izq(130.0f, 134.0f, "menus/nexus/q_titulo"_i18n, 30.0f, p.texto);
+            p.izq(130.0f, 172.0f, "menus/nexus/q_sub"_i18n, 19.0f, p.tenue);
+
+            p.caja(130.0f, 212.0f, 560.0f, 290.0f);
+            p.rect(150.0f, 230.0f, 4.0f, 20.0f, 2.0f, p.acento);
+            const int regular = brls::Application::getFontStash()->regular, titulos = vista::letraTitulos(p.vg);
+            if (titulos >= 0) nvgFontFaceId(p.vg, titulos);
+            p.izq(163.0f, 240.0f, "menus/nexus/q_quedan"_i18n, 21.0f, p.acento, 380.0f);
+            nvgFontFaceId(p.vg, regular);
+            p.der(668.0f, 241.0f, this->total == 1 ? "menus/nexus/q_juego"_i18n : fmt::format("menus/nexus/q_juegos"_i18n, this->total), 16.0f, p.tenue, 120.0f);
+            float y = 286.0f;
+            for (size_t i = 0; i < this->juegos.size(); ++i, y += 52.0f) {
+                const auto& [nombre, bytes] = this->juegos[i];
+                if (i) p.raya(152.0f, y - 26.0f, 516.0f);
+                p.izq(152.0f, y, nombre.empty() ? "menus/nexus/q_sin_nombre"_i18n : nombre, 19.0f, nombre.empty() ? p.tenue : p.texto, 400.0f);
+                if (bytes) p.der(668.0f, y, gb(bytes) + " GB", 17.0f, p.tenue, 110.0f);
+            }
+            if (this->total > this->juegos.size()) {
+                p.raya(152.0f, y - 26.0f, 516.0f);
+                p.izq(152.0f, y, fmt::format("menus/nexus/quitar_mas"_i18n, this->total - this->juegos.size()), 18.0f, p.tenue);
+            }
+
+            const struct { NVGcolor color; std::string titulo, texto; } filas[] = {
+                {p.verde, "menus/nexus/q_1"_i18n, this->enSd}, {p.acento, "menus/nexus/q_2"_i18n, "menus/nexus/q_2b"_i18n}, {p.dorado, "menus/nexus/q_3"_i18n, "menus/nexus/q_3b"_i18n}};
+            float fy = 212.0f;
+            for (const auto& f : filas) {
+                p.caja(710.0f, fy, 440.0f, 86.0f);
+                p.punto(734.0f, fy + 30.0f, 6.0f, f.color);
+                p.izq(752.0f, fy + 30.0f, f.titulo, 19.0f, f.color, 380.0f);
+                p.izq(728.0f, fy + 60.0f, f.texto, 16.0f, p.claro, 404.0f);
+                fy += 102.0f;
+            }
+
+            p.boton(433.0f, 588.0f, "menus/nexus/q_abrir"_i18n, this->foco == 0, 390.0f);
+            p.rect(652.0f, 560.0f, 390.0f, 56.0f, 28.0f, vista::Pincel::suave(p.rojo, this->foco == 1 ? 0.24f : 0.13f));
+            if (this->foco == 1) p.borde(646.0f, 554.0f, 402.0f, 68.0f, 34.0f, p.texto, 2.5f);
+            p.centro(847.0f, 588.0f, "menus/nexus/q_quitar"_i18n, 21.0f, p.rojo, 360.0f);
+            for (int i = 0; i < 2; ++i)
+                this->toque(i ? 652.0f : 238.0f, 560.0f, 390.0f, 56.0f, [this, i] {
+                    this->foco = i;
+                    this->seguir();
+                });
+        }
+
+    private:
+        void seguir()
+        {
+            if (this->foco == 0) {
+                brls::Application::popView(brls::ViewAnimation::FADE, [] { util::abrirAppInstalada(NRO, "Nexus Bacán"); });
+                return;
+            }
             const bool e = this->erista;
             auto r = this->reinstalarPack;
             brls::Application::popView(brls::ViewAnimation::FADE, [e, r] { volverAlNormal(e, r); });
         }
 
-    public:
-        VentanaQuitar(std::vector<std::pair<std::string, u64>> juegos, size_t resto, std::string nota, bool erista,
-                      std::function<bool(const std::string&)> reinstalarPack)
-            : juegos(std::move(juegos)), resto(resto), nota(std::move(nota)), erista(erista), reinstalarPack(std::move(reinstalarPack))
-        {
-            this->registerAction("", brls::Key::DLEFT, [this] { this->foco = 0; return true; }, true);
-            this->registerAction("", brls::Key::DRIGHT, [this] { this->foco = 1; return true; }, true);
-            this->registerAction("", brls::Key::A, [this] {
-                if (this->foco == 0) this->abrirNexus();
-                else this->quitarIgual();
-                return true;
-            }, true);
-            this->registerAction("", brls::Key::X, [this] { this->quitarIgual(); return true; }, true);
-            this->registerAction("", brls::Key::B, [] { brls::Application::popView(); return true; }, true);
-        }
-        bool isTranslucent() override { return true; }
-        brls::View* getDefaultFocus() override { return this; }
-        void layout(NVGcontext*, brls::Style*, brls::FontStash*) override {}
-        void draw(NVGcontext* vg, int x, int y, unsigned width, unsigned height, brls::Style*, brls::FrameContext* ctx) override
-        {
-            const int regular = ctx->fontStash->regular, up = fuenteUpheaval(vg);
-            const NVGcolor texto = this->a(ctx->theme->textColor), tenue = this->a(ctx->theme->descriptionColor);
-            const NVGcolor rojo = this->a(oqb::rojoTexto()), foco = this->a(ctx->theme->highlightColor1);
-
-            nvgBeginPath(vg);
-            nvgRect(vg, x, y, width, height);
-            nvgFillColor(vg, this->a(ctx->theme->dialogBackdrop));
-            nvgFill(vg);
-
-            // Alto segun lo que lleva: titulo, intro (2 lineas), lista, nota (2), botones y pie.
-            const float mw = 780.0f, px = 40.0f, aw = mw - 2 * px;
-            const size_t filas = this->juegos.size() + (this->resto ? 1 : 0);
-            const float lista = 24.0f + filas * 30.0f;
-            const float mh = 36 + 50 + 56 + lista + 16 + 50 + 18 + 56 + 20 + 22 + 30;
-            const float mx = x + (width - mw) / 2, my = y + (height - mh) / 2;
-            // Táctil: tocar fuera de la ventana la cierra (como B); dentro, solo los botones.
-            this->touchZones.clear();
-            this->touchZone(x, y, width, height, [] { brls::Application::popView(); });
-            this->touchZone(mx, my, mw, mh, [] {});
-            nvgBeginPath(vg);
-            nvgRoundedRect(vg, mx, my, mw, mh, 18.0f);
-            nvgFillColor(vg, this->a(ctx->theme->dialogColor));
-            nvgFill(vg);
-            nvgStrokeColor(vg, rojo);
-            nvgStrokeWidth(vg, 2.0f);
-            nvgStroke(vg);
-
-            float py = my + 36;
-            nvgFontFaceId(vg, up >= 0 ? up : regular);
-            nvgTextLetterSpacing(vg, 1.0f);
-            textoArriba(vg, mx + px, py, 40.0f, texto, "menus/nexus/quitar_titulo"_i18n);
-            nvgTextLetterSpacing(vg, 0.0f);
-            py += 50;
-
-            nvgFontFaceId(vg, regular);
-            nvgFontSize(vg, 18.0f);
-            nvgFillColor(vg, this->a(ctx->theme->textColor));
-            lineasDe(vg, mx + px, py, aw, 25.0f, 2, "menus/nexus/quitar_intro"_i18n);
-            py += 56;
-
-            // Los juegos, en una tarjeta: nombre a la izquierda, tamano a la derecha.
-            caja(vg, mx + px, py, aw, lista, this->a(oqb::tarjeta()), this->a(ctx->theme->sidebarSeparatorColor));
-            float fy = py + 12;
-            nvgFontSize(vg, 18.0f);
-            for (const auto& [nombre, bytes] : this->juegos) {
-                nvgFillColor(vg, texto);
-                nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
-                nvgBeginPath(vg);
-                nvgText(vg, mx + px + 20, fy + 3, nombre.c_str(), nullptr);
-                if (bytes) {
-                    nvgFillColor(vg, tenue);
-                    nvgTextAlign(vg, NVG_ALIGN_RIGHT | NVG_ALIGN_TOP);
-                    nvgBeginPath(vg);
-                    nvgText(vg, mx + px + aw - 20, fy + 3, (gb(bytes) + " GB").c_str(), nullptr);
-                }
-                fy += 30;
-            }
-            if (this->resto) {
-                nvgFillColor(vg, tenue);
-                nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
-                nvgBeginPath(vg);
-                nvgText(vg, mx + px + 20, fy + 3, fmt::format("menus/nexus/quitar_mas"_i18n, this->resto).c_str(), nullptr);
-            }
-            nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
-            py += lista + 16;
-
-            nvgFontSize(vg, 16.0f);
-            nvgFillColor(vg, this->a(ctx->theme->textColor));
-            lineasDe(vg, mx + px, py, aw, 22.0f, 2, this->nota);
-            py += 50 + 18;
-
-            // Los dos botones: Abrir (violeta, lo principal) y Quitar igual.
-            const float bw = (aw - 16) / 2, bh = 56;
-            for (int i = 0; i < 2; ++i) {
-                const float bx = mx + px + i * (bw + 16);
-                this->touchZone(bx, py, bw, bh, [this, i] {
-                    this->foco = i;
-                    brls::Application::onGamepadButtonPressed(GLFW_GAMEPAD_BUTTON_A, false);
-                });
-                nvgBeginPath(vg);
-                nvgRoundedRect(vg, bx, py, bw, bh, 12.0f);
-                nvgFillColor(vg, i == 0 ? this->a(violeta()) : this->a(oqb::velo(oqb::oscuro() ? 14 : 10)));
-                nvgFill(vg);
-                if (i == 1) {
-                    nvgStrokeColor(vg, this->a(ctx->theme->sidebarSeparatorColor));
-                    nvgStrokeWidth(vg, 1.0f);
-                    nvgStroke(vg);
-                }
-                if (this->foco == i) {
-                    nvgBeginPath(vg);
-                    nvgRoundedRect(vg, bx - 4, py - 4, bw + 8, bh + 8, 15.0f);
-                    nvgStrokeColor(vg, foco);
-                    nvgStrokeWidth(vg, 3.0f);
-                    nvgStroke(vg);
-                }
-                const std::string t = i == 0 ? "  " + "menus/nexus/quitar_traer2"_i18n : "  " + "menus/nexus/quitar_igual"_i18n;
-                nvgFontSize(vg, 19.0f);
-                nvgFillColor(vg, i == 0 ? this->a(nvgRGB(20, 15, 31)) : texto);
-                nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
-                nvgBeginPath(vg);
-                nvgText(vg, bx + bw / 2, py + bh / 2 + 1, t.c_str(), nullptr);
-            }
-            py += bh + 20;
-
-            nvgFontSize(vg, 14.0f);
-            nvgFillColor(vg, tenue);
-            nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_TOP);
-            nvgBeginPath(vg);
-            nvgText(vg, mx + mw / 2, py, ("  " + "menus/nexus/quitar_pie"_i18n).c_str(), nullptr);
-            nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
-        }
+        const std::vector<std::pair<std::string, u64>> juegos;
+        const size_t total;
+        const std::string enSd;
+        const bool erista;
+        const std::function<bool(const std::string&)> reinstalarPack;
+        int foco = 0;  // 0: abrir Nexus Bacán, 1: quitar
     };
+
+    /* El nombre para mostrar: el del sistema, si no el que vio Nexus en el USB, y
+       vacio si no se sabe (nombreJuego devuelve el ID, que no le dice nada a nadie). */
+    std::string nombreVisible(u64 id, const std::map<u64, JuegoUsb>& usb)
+    {
+        std::string n = recortar(nombreJuego(id));
+        if (!n.empty() && n != fmt::format("{:016X}", id)) return n;
+        const auto it = usb.find(id);
+        return it == usb.end() ? "" : recortar(it->second.nombre);
+    }
+
+    /* Nombre y tamaño de cada juego. El tamaño solo se puede leer con el USB puesto:
+       se guarda para mostrarlo tambien sin el. Con `releer` en false solo se leen
+       los que todavia no estaban guardados. */
+    std::map<u64, std::pair<std::string, u64>> recordarJuegos(const std::vector<u64>& ids, bool releer)
+    {
+        const bool conUsb = leerEstado().conectado();
+        const auto usb = juegosDelUsb();
+        nlohmann::ordered_json j = fs::parseJsonFile(VISTOS_USB);
+        if (!j.is_object()) j = nlohmann::ordered_json::object();
+        const nlohmann::ordered_json antes = j;
+        std::map<u64, std::pair<std::string, u64>> out;
+        for (u64 id : ids) {
+            const std::string clave = fmt::format("{:016X}", id);
+            std::string nombre;
+            u64 bytes = 0;
+            if (const auto it = j.find(clave); it != j.end() && it->is_object()) {
+                if (const auto n = it->find("nombre"); n != it->end() && n->is_string()) nombre = n->get<std::string>();
+                if (const auto b = it->find("bytes"); b != it->end() && b->is_number_unsigned()) bytes = b->get<u64>();
+            }
+            if (releer || nombre.empty())
+                if (const std::string n = nombreVisible(id, usb); !n.empty()) nombre = n;
+            if (conUsb && (releer || !bytes))
+                if (const u64 b = tamanoJuego(id)) bytes = b;
+            out[id] = {nombre, bytes};
+            if (!nombre.empty() || bytes) j[clave] = {{"nombre", nombre}, {"bytes", bytes}};
+        }
+        if (j != antes) {
+            try {
+                (void)j.dump();  // si algo no es texto valido, falla antes de abrir el archivo
+                fs::writeJsonToFile(j, VISTOS_USB);
+            }
+            catch (...) {
+                // Un nombre que no es texto valido: se muestra igual, solo no se guarda.
+            }
+        }
+        return out;
+    }
 
     void quitarNexus(bool erista, std::function<bool(const std::string&)> reinstalarPack)
     {
@@ -1468,19 +1533,16 @@ namespace {
             volverAlNormal(erista, reinstalarPack);
             return;
         }
-        // Hasta cuatro con su tamaño; el resto, contado.
+        // Hasta cuatro con su tamaño (los que tienen nombre primero); si hay mas, tres y el resto contado.
+        const auto vistos = recordarJuegos(ids, true);
         std::vector<std::pair<std::string, u64>> juegos;
-        u64 total = 0;
-        for (size_t i = 0; i < ids.size(); ++i) {
-            const u64 t = tamanoJuego(ids[i]);
-            total += t;
-            if (i < 4) juegos.push_back({nombreJuego(ids[i]), t});
-        }
+        for (u64 id : ids) juegos.push_back(vistos.at(id));
+        std::stable_partition(juegos.begin(), juegos.end(), [](const auto& j) { return !j.first.empty(); });
+        if (juegos.size() > 4) juegos.resize(3);
         s64 libre = -1;
         fs::getFreeStorageSD(libre);
-        const std::string nota =
-            libre >= 0 ? fmt::format(total && u64(libre) > total ? "menus/nexus/quitar_caben"_i18n : "menus/nexus/quitar_no_caben"_i18n, gb(libre)) : "";
-        brls::Application::pushView(new VentanaQuitar(std::move(juegos), ids.size() > 4 ? ids.size() - 4 : 0, nota, erista, reinstalarPack));
+        const std::string enSd = libre >= 0 ? fmt::format("menus/nexus/q_1b"_i18n, gb(libre)) : "menus/nexus/q_1c"_i18n;
+        vista::abrir("menus/nexus/quitar"_i18n, new PaginaQuitar(std::move(juegos), ids.size(), enSd, erista, reinstalarPack));
     }
 
     // El catalogo puede decir con que packs se probo Nexus ("packs": [...]); sin esa lista, cualquiera.
@@ -1611,8 +1673,20 @@ bool NexusTab::recargar()
     return true;
 }
 
+bool NexusTab::novedad()
+{
+    // Se conecto o se saco el USB con la pagina a la vista: cambian los botones.
+    if (ahoraMs() - this->mirado < 3000) return false;
+    this->mirado = ahoraMs();
+    return leerEstado().conectado() != this->conectadoAlArmar;
+}
+
+NVGcolor NexusTab::colorTitulos() { return violeta(); }
+
 void NexusTab::armar()
 {
+    this->conectadoAlArmar = leerEstado().conectado();
+    if (this->conectadoAlArmar) recordarJuegos(juegosEnUsb(), false);
     const nlohmann::ordered_json& packVersions = this->packVersions;
     const auto reinstalarPack = this->reinstalarPack;
     const nlohmann::ordered_json& datos = this->nxlinks["nexus_bacan"];
@@ -1675,7 +1749,7 @@ void NexusTab::armar()
         if (b == "oc") ofrecerPackNormal(reinstalarPack);
         else if (!b.empty()) aviso(b);
         else if (!pendiente.empty()) {
-            brls::Dialog* d = new DialogoCentrado("menus/nexus/pack_pendiente"_i18n, 380);
+            VentanaAviso* d = new VentanaAviso("menus/nexus/pack_pendiente"_i18n);
             d->addButton("menus/nexus/pack_pendiente_actualizar"_i18n, [d, reinstalarPack, clavePack](brls::View*) {
                 d->close([reinstalarPack, clavePack] {
                     if (!reinstalarPack || !reinstalarPack(clavePack)) aviso("menus/nexus/pack_oc_manual"_i18n);
@@ -1688,7 +1762,7 @@ void NexusTab::armar()
             d->open();
         }
         else if (sinPackOqb) {
-            brls::Dialog* d = new brls::Dialog("menus/nexus/sin_pack_oqb"_i18n);
+            VentanaAviso* d = new VentanaAviso("menus/nexus/sin_pack_oqb"_i18n);
             d->addButton("menus/nexus/sin_pack_atras"_i18n, [d](brls::View*) { d->close(); });
             d->addButton("menus/nexus/sin_pack_igual"_i18n, [d, url, publicada, erista, zipLocal](brls::View*) {
                 d->close([url, publicada, erista, zipLocal]() { instalar(url, publicada, erista, zipLocal, true); });
@@ -1730,10 +1804,10 @@ void NexusTab::armar()
                                         : overclock ? (zipConOc ? "menus/nexus/pack_oc_corto"_i18n : "menus/nexus/pack_oc_falta_corto"_i18n)
                                                     : "menus/nexus/probado"_i18n;
         this->addView(new Requisitos({
-            {"menus/nexus/req_firmware"_i18n, fw.empty() ? "?" : fw, fwOk ? "menus/nexus/probado"_i18n : "menus/nexus/todavia_no"_i18n, fwOk ? 1 : 0},
-            {"menus/nexus/req_pack"_i18n, nombrePack.empty() ? "menus/nexus/pack_desconocido"_i18n : nombrePack, detallePack,
+            {fmt::format("menus/nexus/r_firmware"_i18n, fw.empty() ? "?" : fw), fwOk ? "menus/nexus/probado"_i18n : "menus/nexus/todavia_no"_i18n, fwOk ? 1 : 0},
+            {nombrePack.empty() ? "menus/nexus/pack_desconocido"_i18n : nombrePack, detallePack,
              conAms && !ocBloquea && packOk ? 1 : 0},
-            {"menus/nexus/req_disco"_i18n, "exFAT", "menus/nexus/req_disco_sub"_i18n, -1},
+            {"menus/nexus/r_disco"_i18n, "menus/nexus/req_disco_sub"_i18n, -1},
         }));
     }
     else {
@@ -1766,7 +1840,7 @@ void NexusTab::armar()
         });
         this->addView(abrir);
         if (tarjeta->conectado()) {
-            brls::ListItem* eject = new brls::ListItem("menus/nexus/expulsar"_i18n);
+            brls::ListItem* eject = new brls::ListItem("menus/nexus/expulsar_corto"_i18n);
             eject->getClickEvent()->subscribe([](brls::View*) { expulsar(); });
             this->addView(eject);
         }
@@ -1794,7 +1868,7 @@ void NexusTab::armar()
                                                     tiene ? "menus/nexus/acceso_rehacer_sub2"_i18n : "menus/nexus/acceso_crear_sub"_i18n);
             if (!tiene) acceso->setWarningValue("menus/nexus/falta"_i18n);
             acceso->getClickEvent()->subscribe([](brls::View*) {
-                brls::StagedAppletFrame* frame = new brls::StagedAppletFrame();
+                brls::StagedAppletFrame* frame = new MarcoEtapas();
                 frame->setTitle("menus/nexus/acceso"_i18n);
                 auto mensaje = std::make_shared<std::string>();
                 frame->addStage(new WorkerPage(frame, "menus/apps/forwarder_creating"_i18n, [mensaje]() {
@@ -1820,7 +1894,7 @@ void NexusTab::armar()
     this->addView(guia);
 
     brls::ListItem* falla = new brls::ListItem("menus/nexus/si_falla"_i18n, "", "menus/nexus/si_falla_sub"_i18n);
-    falla->getClickEvent()->subscribe([](brls::View*) { abrirTexto("menus/nexus/si_falla"_i18n, "menus/nexus/si_falla_texto"_i18n); });
+    falla->getClickEvent()->subscribe([](brls::View*) { vista::abrir("menus/nexus/falla_ventana"_i18n, new SiFalla()); });
     this->addView(falla);
 
     brls::ListItem* diag = new brls::ListItem("menus/nexus/soporte"_i18n, "", "menus/nexus/soporte_sub"_i18n);

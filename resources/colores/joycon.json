@@ -1,0 +1,254 @@
+[
+    {
+        "name": "Gray",
+        "L_JC": "828282",
+        "L_BTN": "0F0F0F",
+        "R_JC": "828282",
+        "R_BTN": "0F0F0F"
+    },
+    {
+        "name": "White (OLED)",
+        "L_JC": "E6E6E6",
+        "L_BTN": "323232",
+        "R_JC": "E6E6E6",
+        "R_BTN": "323232"
+    },
+    {
+        "name": "Black (devkit)",
+        "L_JC": "313131",
+        "L_BTN": "0F0F0F",
+        "R_JC": "313131",
+        "R_BTN": "0F0F0F"
+    },
+    {
+        "name": "Neon Blue (L) & Neon Red (R)",
+        "L_JC": "0AB9E6",
+        "L_BTN": "001E1E",
+        "R_JC": "FF3C28",
+        "R_BTN": "1E0A0A"
+    },
+    {
+        "name": "Neon Red (L) & Neon Blue (R)",
+        "L_JC": "FF3C28",
+        "L_BTN": "1E0A0A",
+        "R_JC": "0AB9E6",
+        "R_BTN": "001E1E"
+    },
+    {
+        "name": "Neon Purple (L) & Neon Orange (R)",
+        "L_JC": "B400E6",
+        "L_BTN": "140014",
+        "R_JC": "FAA005",
+        "R_BTN": "0F0A00"
+    },
+    {
+        "name": "Blue (L) & Neon Yellow (R)",
+        "L_JC": "4655F5",
+        "L_BTN": "00000A",
+        "R_JC": "E6FF00",
+        "R_BTN": "142800"
+    },
+    {
+        "name": "Pastel Pink (L) & Pastel Yellow (R)",
+        "L_JC": "FFAFAF",
+        "L_BTN": "372D2D",
+        "R_JC": "F5FF82",
+        "R_BTN": "32332D"
+    },
+    {
+        "name": "Pastel Purple (L) & Pastel Green (R)",
+        "L_JC": "F0CBEB",
+        "L_BTN": "373037",
+        "R_JC": "BCFFC8",
+        "R_BTN": "2D322D"
+    },
+    {
+        "name": "Neon Blue",
+        "L_JC": "0AB9E6",
+        "L_BTN": "001E1E",
+        "R_JC": "0AB9E6",
+        "R_BTN": "001E1E"
+    },
+    {
+        "name": "Neon Red",
+        "L_JC": "FF3C28",
+        "L_BTN": "1E0A0A",
+        "R_JC": "FF3C28",
+        "R_BTN": "1E0A0A"
+    },
+    {
+        "name": "Neon Yellow",
+        "L_JC": "E6FF00",
+        "L_BTN": "142800",
+        "R_JC": "E6FF00",
+        "R_BTN": "142800"
+    },
+    {
+        "name": "Neon Pink",
+        "L_JC": "FF3278",
+        "L_BTN": "28001E",
+        "R_JC": "FF3278",
+        "R_BTN": "28001E"
+    },
+    {
+        "name": "Neon Green",
+        "L_JC": "1EDC00",
+        "L_BTN": "002800",
+        "R_JC": "1EDC00",
+        "R_BTN": "002800"
+    },
+    {
+        "name": "Neon Purple",
+        "L_JC": "B400E6",
+        "L_BTN": "140014",
+        "R_JC": "B400E6",
+        "R_BTN": "140014"
+    },
+    {
+        "name": "Neon Orange",
+        "L_JC": "FAA005",
+        "L_BTN": "0F0A00",
+        "R_JC": "FAA005",
+        "R_BTN": "0F0A00"
+    },
+    {
+        "name": "Red",
+        "L_JC": "E10F00",
+        "L_BTN": "280A0A",
+        "R_JC": "E10F00",
+        "R_BTN": "280A0A"
+    },
+    {
+        "name": "Blue",
+        "L_JC": "4655F5",
+        "L_BTN": "00000A",
+        "R_JC": "4655F5",
+        "R_BTN": "00000A"
+    },
+    {
+        "name": "Pastel Pink",
+        "L_JC": "FFAFAF",
+        "L_BTN": "372D2D",
+        "R_JC": "FFAFAF",
+        "R_BTN": "372D2D"
+    },
+    {
+        "name": "Pastel Yellow",
+        "L_JC": "F5FF82",
+        "L_BTN": "32332D",
+        "R_JC": "F5FF82",
+        "R_BTN": "32332D"
+    },
+    {
+        "name": "Pastel Purple",
+        "L_JC": "F0CBEB",
+        "L_BTN": "373037",
+        "R_JC": "F0CBEB",
+        "R_BTN": "373037"
+    },
+    {
+        "name": "Pastel Green",
+        "L_JC": "BCFFC8",
+        "L_BTN": "2D322D",
+        "R_JC": "BCFFC8",
+        "R_BTN": "2D322D"
+    },
+    {
+        "name": "Splatoon 2",
+        "L_JC": "1EDC00",
+        "L_BTN": "002800",
+        "R_JC": "FF3278",
+        "R_BTN": "28001E"
+    },
+    {
+        "name": "Splatoon 3",
+        "L_JC": "6455F5",
+        "L_BTN": "28282D",
+        "R_JC": "C3FA05",
+        "R_BTN": "1E1E28"
+    },
+    {
+        "name": "Mario Red & Blue",
+        "L_JC": "F04614",
+        "L_BTN": "1E1914",
+        "R_JC": "F04614",
+        "R_BTN": "1E1914"
+    },
+    {
+        "name": "Pokémon: Let's Go!",
+        "L_JC": "C88C32",
+        "L_BTN": "281900",
+        "R_JC": "FFDC00",
+        "R_BTN": "322800"
+    },
+    {
+        "name": "Pokémon Scarlet & Violet",
+        "L_JC": "F07341",
+        "L_BTN": "322D1E",
+        "R_JC": "9650AA",
+        "R_BTN": "32322D"
+    },
+    {
+        "name": "Animal Crossing: New Horizons",
+        "L_JC": "82FF96",
+        "L_BTN": "0A1E0A",
+        "R_JC": "96F5F5",
+        "R_BTN": "0A1E28"
+    },
+    {
+        "name": "Zelda: Skyward Sword HD",
+        "L_JC": "2D50F0",
+        "L_BTN": "1E0F46",
+        "R_JC": "500FC8",
+        "R_BTN": "00051E"
+    },
+    {
+        "name": "Zelda: Tears of the Kingdom",
+        "L_JC": "D2BE69",
+        "L_BTN": "32322D",
+        "R_JC": "D2BE69",
+        "R_BTN": "32322D"
+    },
+    {
+        "name": "Monster Hunter Rise",
+        "L_JC": "818282",
+        "L_BTN": "0E0F0F",
+        "R_JC": "818282",
+        "R_BTN": "0E0F0F"
+    },
+    {
+        "name": "Fortnite Wildcat",
+        "L_JC": "FFCC00",
+        "L_BTN": "1A1100",
+        "R_JC": "0084FF",
+        "R_BTN": "000F1E"
+    },
+    {
+        "name": "Fortnite Fleet Force",
+        "L_JC": "0084FF",
+        "L_BTN": "000F1E",
+        "R_JC": "FFCC00",
+        "R_BTN": "1A1100"
+    },
+    {
+        "name": "Dragon Quest XI S",
+        "L_JC": "1473FA",
+        "L_BTN": "00000F",
+        "R_JC": "1473FA",
+        "R_BTN": "00000F"
+    },
+    {
+        "name": "Disney Tsum Tsum",
+        "L_JC": "B400E6",
+        "L_BTN": "140014",
+        "R_JC": "FF3278",
+        "R_BTN": "28001E"
+    },
+    {
+        "name": "Nintendo Labo",
+        "L_JC": "D7AA73",
+        "L_BTN": "1E1914",
+        "R_JC": "D7AA73",
+        "R_BTN": "1E1914"
+    }
+]

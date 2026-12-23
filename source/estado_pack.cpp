@@ -10,7 +10,7 @@
 #include "arranque.hpp"
 #include "constants.hpp"
 #include "current_cfw.hpp"
-#include "dialogo_centrado.hpp"
+#include "ventana_aviso.hpp"
 #include "fs.hpp"
 #include "pack_version.hpp"
 #include "utils.hpp"
@@ -144,7 +144,7 @@ namespace estadoPack {
 
         const bool sinTerminar = estado == Estado::SinTerminar;
         arranque::marca(sinTerminar ? "pack: actualizacion sin terminar" : "pack: falta reiniciar");
-        brls::Dialog* d = new DialogoCentrado(sinTerminar ? "menus/estado_pack/sin_terminar"_i18n : "menus/estado_pack/sin_reiniciar"_i18n, 400);
+        VentanaAviso* d = new VentanaAviso(sinTerminar ? "menus/estado_pack/sin_terminar"_i18n : "menus/estado_pack/sin_reiniciar"_i18n);
         d->addButton("menus/estado_pack/despues"_i18n, [d](brls::View*) { d->close(); });
         d->addButton(sinTerminar ? "menus/estado_pack/terminar"_i18n : "menus/common/reboot"_i18n, [d, sinTerminar](brls::View*) {
             d->close([sinTerminar] {
@@ -165,6 +165,7 @@ namespace estadoPack {
             });
         });
         d->setCancelable(true);
+        d->principal(1, false);
         d->open();
         return true;
     }

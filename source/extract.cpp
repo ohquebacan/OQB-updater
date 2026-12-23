@@ -26,6 +26,7 @@
 #include "fs.hpp"
 #include "main_frame.hpp"
 #include "progress_event.hpp"
+#include "trucos_archivo.hpp"
 #include "utils.hpp"
 
 namespace i18n = brls::i18n;
@@ -535,6 +536,18 @@ namespace extract {
             return true;
         }
 
+        // Con el mutex tomado: lo ultimo guardado, coincida o no la firma.
+        std::set<std::string> titulosAnteriores()
+        {
+            std::set<std::string> out(guardados.begin(), guardados.end());
+            std::ifstream f(archivoInstalados());
+            std::string linea;
+            if (f && std::getline(f, linea) && linea.rfind("v2;", 0) == 0)
+                while (std::getline(f, linea))
+                    if (!linea.empty()) out.insert(linea);
+            return out;
+        }
+
         // Con el mutex tomado.
         void guardarInstalados(const std::string& firma, std::vector<std::string> titles)
         {
@@ -565,6 +578,12 @@ namespace extract {
         return cargarInstalados(firma);
     }
 
+    std::set<std::string> lastInstalledTitles()
+    {
+        std::lock_guard<std::mutex> lock(instaladosMutex);
+        return titulosAnteriores();
+    }
+
     void rememberInstalledTitles(const std::vector<std::string>& titles)
     {
         std::vector<NsApplicationRecord> records;
@@ -589,11 +608,17 @@ namespace extract {
             return guardados;
         }
         std::vector<std::string> titles;
+        // Al instalar o borrar algo solo se lee lo nuevo: lo demas ya se sabe que esta.
+        const std::set<std::string> anteriores = titulosAnteriores();
         auto controlData = std::make_unique<NsApplicationControlData>();
         for (s32 i = 0; i < recordCount; i++) {
             if (avance) avance(i, recordCount);
             u64 controlSize = 0;
             const u64 id = records[i].application_id;
+            if (anteriores.count(util::formatApplicationId(id))) {
+                titles.push_back(util::formatApplicationId(id));
+                continue;
+            }
             const Result rc = nsGetApplicationControlData(NsApplicationControlSource_Storage, id, controlData.get(), sizeof(NsApplicationControlData), &controlSize);
             if (R_FAILED(rc) || controlSize < sizeof(controlData->nacp)) continue;
             titles.push_back(util::formatApplicationId(id));
@@ -655,7 +680,8 @@ namespace extract {
         return 0;
     }
 
-    void extractCheats(const std::string& archivePath, const std::vector<std::string>& titles, CFW cfw, const std::string& version, bool extractAll, bool marcarFin)
+    void extractCheats(const std::string& archivePath, const std::vector<std::string>& titles, CFW cfw, const std::string& version, bool extractAll, bool marcarFin,
+                       const std::function<void(const std::string&)>& alCopiar)
     {
         if (!ensureAvailableStorage(archivePath)) return;
 
@@ -672,6 +698,7 @@ namespace extract {
            se emparejaban antes: cubre las actualizaciones y DLC del juego). */
         std::set<std::string> instalados;
         for (const auto& t : titles) instalados.insert(util::upperCase(t.substr(0, 13)));
+        std::string juegoActual;
 
         /* El nombre de cada entrada sale del indice del zip, que esta en memoria;
            solo se abre (leer su cabecera en la SD) la que se va a extraer. Antes
@@ -686,9 +713,19 @@ namespace extract {
 
             if ((int)filename.size() > offset + 16 + 7 && caselessCompare(filename.substr(offset + 16, 7), "/cheats") &&
                 (extractAll || instalados.count(util::upperCase(filename.substr(offset, 13))))) {
+                if (alCopiar) {
+                    const std::string juego = util::upperCase(filename.substr(offset, 16));
+                    if (juego != juegoActual) alCopiar(juegoActual = juego);
+                }
                 unzOpenCurrentFile(zfile);
                 extractEntry(filename, zfile);
                 unzCloseCurrentFile(zfile);
+                // Atmosphère rechaza entero un archivo con mas de 127 trucos o mal escrito.
+                const std::string nombre = std::filesystem::path(filename).stem().string();
+                if (nombre.size() == 16 && isBID(nombre)) {
+                    const std::string carpeta = util::getContentsPath() + util::upperCase(filename.substr(offset, 16)) + "/cheats/";
+                    trucosArchivo::ajustar(carpeta + util::upperCase(nombre) + ".txt", trucosArchivo::encendidos(carpeta));
+                }
             }
 
             if (i % 64 == 0) ProgressEvent::instance().setStep(i);

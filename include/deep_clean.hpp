@@ -59,7 +59,7 @@ namespace estricta {
 
     // conservar[cat]: true = esa categoria se queda. RESTOS siempre se borra.
     struct Opciones {
-        bool conservar[N_CATEGORIAS] = {false, false, true, true, false, true};
+        bool conservar[N_CATEGORIAS] = {false, true, true, true, false, true};
     };
 
     // Lee el zip del pack y recorre la SD. No borra nada.

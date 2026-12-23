@@ -12,7 +12,7 @@
 #include "apps_pack.hpp"
 #include "confirm_page.hpp"
 #include "constants.hpp"
-#include "dialogo_centrado.hpp"
+#include "ventana_aviso.hpp"
 #include "forwarder.hpp"
 #include "nsp_installer.hpp"
 #include "ports_page.hpp"
@@ -180,11 +180,11 @@ namespace desinstalar {
 
     void eliminar(const nlohmann::ordered_json& nxlinks, const std::string& nombre, const std::string& url)
     {
-        brls::Dialog* d = new DialogoCentrado(fmt::format("menus/apps/eliminar_pregunta"_i18n, nombre), 360);
+        VentanaAviso* d = new VentanaAviso(fmt::format("menus/apps/eliminar_pregunta"_i18n, nombre));
         d->addButton("menus/common/cancel"_i18n, [d](brls::View*) { d->close(); });
         d->addButton("menus/ports/eliminar"_i18n, [d, nxlinks, nombre, url](brls::View*) {
             d->close([nxlinks, nombre, url] {
-                brls::StagedAppletFrame* frame = new brls::StagedAppletFrame();
+                brls::StagedAppletFrame* frame = new MarcoEtapas();
                 frame->setTitle(nombre);
                 auto resultado = std::make_shared<std::string>();
                 frame->addStage(new WorkerPage(frame, "menus/ports/eliminando"_i18n, [nxlinks, nombre, url, resultado]() {
@@ -195,6 +195,7 @@ namespace desinstalar {
             });
         });
         d->setCancelable(true);
+        d->peligro(1);
         d->open();
     }
 

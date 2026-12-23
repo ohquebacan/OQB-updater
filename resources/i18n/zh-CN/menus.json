@@ -19,12 +19,10 @@
     "delete_orphaned": "删除未使用的金手指",
     "deleting": "删除中……",
     "cheatslips_title": "Cheat Slips 金手指",
-    "gbatemp_title": "GBAtemp.net 金手指",
     "get_gbatemp": "下载独立的金手指",
     "get_cheatslips": "下载 Cheat Slips 金手指表",
     "cheats_label": "◆ 从 GBAtemp.net 数据库下载单独的金手指，或从 Cheat Slips 下载金手指表",
     "cheatslips_dl": "从 Cheat Slips 下载精选的金手指表。\n这些金手指代码将被添加到您现有的金手指文件的末尾。",
-    "delete_file": "删除现有金手指文件",
     "cheatslips_error": "无法下载选择的金手指 / 令牌无效。",
     "quota": "超过今天的配额！\n请访问 'https://www.cheatslips.com/subscriptions' 看看如何增加配额。",
     "sheet_content": "金手指表内容",
@@ -40,9 +38,6 @@
     "exclude_all": "排除全部（所有游戏均不会接收金手指更新）",
     "exclude_none": "包括全部（所有游戏均会接收金手指更新）",
     "dl_all": "下载并解压整个 GBAtemp.net 金手指压缩包文件",
-    "bid_tid_info": "这些金手指代码将被添加到您现有的金手指文件的末尾。",
-    "dl_cheatcodes": "下载金手指",
-    "dl_successful": "已成功下载以下金手指：\n{}",
     "applet_mode_not_supported": "由于内存的限制，在 applet 模式下，您只能获取当前游戏的金手指。请通过游戏重定向启动 AIO-Switch-Updater，为您拥有的任何游戏下载金手指。",
     "cheatfile_label": "以下是 {} 文件中列出的金手指",
     "not_found": "找不到此游戏合适的金手指",
@@ -53,7 +48,6 @@
     "cheats_not_found": "找不到匹配此版本号的金手指。",
     "old_cheats_found": "存在匹配 BID(s) [ {}]的金手指.",
     "cheatslips_logout": "注销",
-    "gfx_title": "图形增强金手指",
     "get_gfx": "下载独立的图形增强金手指"
   },
   "common": {
@@ -70,8 +64,6 @@
     "updating": "更新程序中",
     "no": "否",
     "yes": "是",
-    "go_back": "返回",
-    "confirm": "确认",
     "cancel": "取消",
     "off": "关闭",
     "selected": "已选择",
@@ -93,16 +85,13 @@
     "description": "您可以更改 Joy-Con 的内部颜色。确保它们已插入主机。\n颜色配置文件存储在 `{}`。进入 '{}' 以生成您自己的自定义配置文件。",
     "backup": "备份当前颜色配置文件",
     "label": "Joy-Con 颜色修改器",
-    "backing_up": "正在备份当前的颜色配置文件。确保 Joy-Con 已插入主机。如果程序无反应，请尝试重新拔插 Joy-Con。",
     "changing": "改变颜色中。确保 Joy-Con 已插入主机。如果程序无反应, 请尝试重新拔插 Joy-Con。",
     "all_done": "全部完成！您可能需要重新拔插 Joy-Con 才能使更改生效。"
   },
   "pro_con": {
     "title": "Pro 手柄颜色修改器",
     "desc": "您可以更改 Pro 手柄的内部颜色。确保它被设置为玩家 1。",
-    "warning": "AIO-Switch-Updater 目前不支持更改 Pro 手柄颜色。请在 PC 上使用 Joy-Con Toolkit。",
     "label": "Pro 手柄颜色修改器",
-    "backing_up": "正在备份颜色配置文件。",
     "all_done": "全部完成！您可能需要重新打开手柄才能使更改生效。",
     "changing": "更改颜色中。确保 Pro 手柄被设置为玩家 1。"
   },
@@ -163,9 +152,7 @@
     "batch_copy_config_not_found": "此工具允许您自动将文件复制到特定位置。这可能很有用，具体取决于您的 bootloader/trinket。 获取 copy_files.txt 从 'https://git.io/aiosu_copyfiles'，编辑它并将其添加到您的 config 文件夹中。这也将在更新后执行。",
     "language": "更改程序语言",
     "outdated_titles": "检查游戏更新",
-    "latest_version_not_found": "找不到更新信息",
-    "outdated_titles_desc": "以下游戏有可用的更新:",
-    "scanning": "Checking {} of {}... (B to cancel)"
+    "latest_version_not_found": "找不到更新信息"
   },
   "utils": {
     "fw_warning": "由于固件的体积，不支持在 Applet 模式下下载固件。请以完全 RAM 访问权限运行此程序。",
@@ -220,13 +207,7 @@
   },
   "forwarders": {
     "create_title": "Create HOME menu shortcut",
-    "create_desc": "Pick a homebrew app already on your SD card to add it to the HOME menu.",
-    "already_created": "Shortcut created",
-    "confirm_create": "Create a HOME menu shortcut for {}?",
-    "manage_title": "Manage shortcuts",
-    "manage_desc": "Shortcuts created by this app. Select one to delete it.",
     "confirm_delete": "Delete the shortcut for {}?",
-    "delete_error": "The shortcut could not be deleted: {}",
-    "removed": "Deleted"
+    "delete_error": "The shortcut could not be deleted: {}"
   }
 }

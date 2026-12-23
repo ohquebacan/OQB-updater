@@ -9,7 +9,7 @@
 #include "current_cfw.hpp"
 #include "desinstalar_app.hpp"
 #include "dialogue_page.hpp"
-#include "dialogo_centrado.hpp"
+#include "ventana_aviso.hpp"
 #include "download.hpp"
 #include "extract.hpp"
 #include "fs.hpp"
@@ -25,7 +25,7 @@ using namespace i18n::literals;
 bool bloqueadoPorNexus(const std::string& url)
 {
     if (url.find("/sys-icon") == std::string::npos || !CurrentCfw::nexusCorriendo()) return false;
-    brls::Dialog* d = new DialogoCentrado("menus/apps/sysicon_nexus"_i18n, 360);
+    VentanaAviso* d = new VentanaAviso("menus/apps/sysicon_nexus"_i18n);
     d->addButton("menus/common/ok"_i18n, [d](brls::View*) { d->close(); });
     d->setCancelable(true);
     d->open();
@@ -36,9 +36,22 @@ void instalarAppDelCatalogo(const nlohmann::ordered_json& nxlinks, const std::st
 {
     if (bloqueadoPorNexus(url)) return;
     const std::string fecha = appUpdates::published(nxlinks, url);
-    brls::StagedAppletFrame* frame = new brls::StagedAppletFrame();
+    brls::StagedAppletFrame* frame = new MarcoEtapas();
     frame->setTitle(nombre);
-    frame->addStage(new ConfirmPage(frame, "menus/common/download"_i18n + nombre));
+    {
+        const bool ya = appUpdates::isInstalled(nxlinks, url), nueva = ya && appUpdates::hasUpdate(nxlinks, appUpdates::installed(), url);
+        const std::string pregunta = nueva ? "menus/apps/preg_actualizar"_i18n : ya ? "menus/apps/preg_reinstalar"_i18n : "menus/apps/preg_instalar"_i18n;
+        const std::string ruta = nombre == "Bacán Shop" ? "romfs:/bacan/icono.png" : appUpdates::rutaIcono(nxlinks, url);
+        // Qué hace, si el catálogo lo trae: un pack viejo no tiene la clave.
+        std::string sub = "menus/apps/preg_sub"_i18n;
+        const auto descs = nxlinks.find("apps_descripciones");
+        if (descs != nxlinks.end() && descs->is_object()) {
+            const auto d = descs->find(nombre);
+            if (d != descs->end() && d->is_string() && !d->get<std::string>().empty()) sub = d->get<std::string>();
+        }
+        frame->addStage((new ConfirmPage(frame, ""))->conIcono(ruta, ruta.empty() ? appUpdates::iconoInstalado(nxlinks, url) : std::vector<uint8_t>{},
+                                                              fmt::format(pregunta, nombre), sub));
+    }
 
     agregarEtapasApp(frame, nxlinks, nombre, url, fecha);
     brls::Application::pushView(frame);
@@ -64,8 +77,8 @@ namespace {
             *nroPath = destino;
             pasos.push_back({"menus/common/downloading"_i18n, [url, destino, fecha]() {
                 fs::createTree(destino.substr(0, destino.rfind('/') + 1));
-                // Solo si bajo de verdad: un error deja el archivo viejo en su lugar.
-                if (download::downloadFile(url, destino, OFF) == 200)
+                // Solo si bajo de verdad: un corte deja el archivo viejo en su lugar.
+                if (download::bajarYReemplazar(url, destino) == 200)
                     appUpdates::recordInstalled(url, fecha);
             }});
         }
@@ -139,10 +152,10 @@ void agregarEtapasApp(brls::StagedAppletFrame* frame, const nlohmann::ordered_js
     }));
     /* Un menu HOME nuevo (6.5.1, catalogo "apps_menu_home") no se ve hasta
        reiniciar: se dice al terminar, para que no parezca que no se instalo. */
-    std::string listo = "menus/common/all_done"_i18n;
+    std::string listo = "menus/apps/listo_sub"_i18n;
     const auto home = nxlinks.find("apps_menu_home");
     if (home != nxlinks.end() && home->is_array())
         for (const auto& n : *home)
-            if (n.is_string() && n.get<std::string>() == nombre) listo += "\n\n" + fmt::format("menus/apps/reiniciar_home"_i18n, nombre);
-    frame->addStage((new ConfirmPage_Done(frame, listo))->returnToList());
+            if (n.is_string() && n.get<std::string>() == nombre) listo = fmt::format("menus/apps/reiniciar_home"_i18n, nombre);
+    frame->addStage((new ConfirmPage_Done(frame, ""))->returnToList()->exito(fmt::format("menus/cola/listo"_i18n, nombre), listo));
 }

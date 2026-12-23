@@ -21,7 +21,6 @@
     "get_cheatslips": "Pobierz arkusze cheatów z Cheat Slips",
     "cheatslips_label": "◆ Zaloguj się na Cheat Slips i pobierz arkusze cheatów dla swoich gier.",
     "cheatslips_dl": "Pobierz wybrane arkusze cheatów z Cheat Slips.\nPobrane cheaty zostaną dopisane na końcu twojego pliku z cheatami.",
-    "delete_file": "Usuń istniejący plik z cheatami",
     "cheatslips_error": "Nie można było pobrać wybranych cheatów/nieprawidłowy token.",
     "quota": "Przekroczono dzienny limit pobrań!\nWejdź na 'https://www.cheatslips.com/subscriptions' aby dowiedzieć się, jak go zwiększyć.",
     "sheet_content": "Zawartość arkusza z cheatami",
@@ -50,8 +49,6 @@
     "updating": "Aktualizowanie aplikacji",
     "no": "Nie",
     "yes": "Tak",
-    "go_back": "Wróć",
-    "confirm": "Zatwierdź",
     "cancel": "Anuluj"
   },
   "changelog": {
@@ -69,7 +66,6 @@
     "title": "Zmień kolor Joy-Conów",
     "backup": "Zrób kopię zapasową bieżącego profilu kolorów",
     "label": "Zmień kolor Joy-Conów",
-    "backing_up": "Tworzę kopię zapasową bieżącego profilu kolorów. Upewnij się, że Joy-Cony są zadokowane do konsoli. Jeśli operacja zawiesi się, spróbuj wypiąć i wpiąć Joy-Cony spowrotem.",
     "changing": "Zmieniam kolory. Upewnij się, że Joy-Cony są zadokowane do konsoli. Jeśli operacja zawiesi się, spróbuj wypiąć i wpiąć Joy-Cony spowrotem.",
     "all_done": "Zrobione! Aby zmiany zostały zastosowane, może być wymagane wypięcie i wpięcie Joy-Conów spowrotem."
   },
@@ -77,7 +73,6 @@
     "title": "Zmień kolor Pro-Cona",
     "desc": "Możesz zmienić kolor fabrycznie przypisany do twojego Pro Controllera. Upewnij się, że jest podłączony jako Player 1.",
     "label": "Zmień kolor Pro-Cona",
-    "backing_up": "Tworzę kopię zapasową bieżącego profilu kolorów",
     "all_done": "Zrobione! Aby zmiany zostały zastosowane, może być wymagane odłączenie i ponowne podłączenie kontrolera.",
     "changing": "Zmieniam kolor. Upewnij się, że kontroler jest podłączony jako Player 1."
   },
@@ -126,8 +121,7 @@
     "batch_copy": "Zbiorcza kopia plików",
     "batch_copy_not_found": "Poniższe pliki nie zostały znalezione i nie mogły zostać skopiowane:\n",
     "batch_copy_config_not_found": "To narzędzie pozwala na kopiowanie plików do innych lokalizacji, z których może korzystać twój bootloader/trinket. Pobierz copy_files.txt z 'https://git.io/aiosu_copyfiles' i wrzuć go do twojego folderu z konfiguracją. Operacja zostanie również wykonana po aktualizacjach.",
-    "language": "Zmień język aplikacji",
-    "scanning": "Checking {} of {}... (B to cancel)"
+    "language": "Zmień język aplikacji"
   },
   "utils": {
     "fw_warning": "Z powodu rozmiarów archiwów z firmwarem, ich pobieranie w trybie appletu nie jest wspierane. Uruchom aplikację z pełnym dostępem do pamięci RAM.",
@@ -153,13 +147,7 @@
   },
   "forwarders": {
     "create_title": "Create HOME menu shortcut",
-    "create_desc": "Pick a homebrew app already on your SD card to add it to the HOME menu.",
-    "already_created": "Shortcut created",
-    "confirm_create": "Create a HOME menu shortcut for {}?",
-    "manage_title": "Manage shortcuts",
-    "manage_desc": "Shortcuts created by this app. Select one to delete it.",
     "confirm_delete": "Delete the shortcut for {}?",
-    "delete_error": "The shortcut could not be deleted: {}",
-    "removed": "Deleted"
+    "delete_error": "The shortcut could not be deleted: {}"
   }
 }

@@ -19,12 +19,10 @@
     "delete_orphaned": "刪除未安裝遊戲的金手指",
     "deleting": "正在刪除…",
     "cheatslips_title": "Cheat Slips金手指",
-    "gbatemp_title": "GBAtemp.net金手指",
     "get_gbatemp": "下載個別遊戲的金手指",
     "get_cheatslips": "下載Cheat Slips的金手指列表",
     "cheats_label": "◆ 從GBAtemp.net資料庫下載個別遊戲金手指或從Cheat Slips下載金手指列表",
     "cheatslips_dl": "準備從Cheat Slips下載金手指。\n下載的金手指將會放置排列在目前已有的金手指項目之後",
-    "delete_file": "刪除目前的金手指",
     "cheatslips_error": "無法取得所選的金手指代碼/無效的token",
     "quota": "已經超過每天免費下載3個檔案的額度!\n請前往 'https://www.cheatslips.com/subscriptions' 瞭解如何提高下載額度",
     "sheet_content": "金手指代碼內容",
@@ -40,9 +38,6 @@
     "exclude_all": "排除所有項目",
     "exclude_none": "不進行排除",
     "dl_all": "下載GBAtemp.net目前全部的金手指並個別解壓縮後歸檔存放",
-    "bid_tid_info": "下載的金手指將會放置排列在目前已有的金手指項目之後。",
-    "dl_cheatcodes": "下載金手指",
-    "dl_successful": "下列金手指已下載完成:\n{}",
     "applet_mode_not_supported": "由於記憶體限制，在applet模式下，只能擷取目前正在玩的遊戲的金手指。請重新執行AIO-Switch-Updater並透過title重新導向來下載其他遊戲的金手指",
     "cheatfile_label": "列出檔案內的金手指{}",
     "not_found": "沒有此遊戲的金手指",
@@ -53,7 +48,6 @@
     "cheats_not_found": "沒有找到符合此遊戲版本的金手指",
     "old_cheats_found": "此遊戲有其他版本 BID(s) [ {}] 的金手指",
     "cheatslips_logout": "登出",
-    "gfx_title": "強化遊戲畫面材質金手指",
     "get_gfx": "下載指定遊戲穩定幀數與強化遊戲畫面材質金手指"
   },
   "common": {
@@ -70,8 +64,6 @@
     "updating": "正在更新app",
     "no": "否",
     "yes": "是",
-    "go_back": "返回",
-    "confirm": "確認",
     "cancel": "取消",
     "off": "關",
     "selected": "已選擇",
@@ -93,16 +85,13 @@
     "description": "你可以透過置換Joy-Con內的代碼設定，來自訂系統辨識的顏色外觀。請確認Joy-Con已與主機正確連接.\n控制器顏色配置檔儲存於 `{}`。 請使用'{}' 製作自訂的顏色配置檔。",
     "backup": "備份目前的控制器顏色代碼設定檔案",
     "label": "Joy-Con 更換顏色工具",
-    "backing_up": "正在備份目前的控制器顏色代碼設定檔案，請確認Joy-Con已確實安裝到主機。 如果程序無法繼續進行時，請嘗試將Joy-Con從主機上取下，再重新安裝到主機。",
     "changing": "正在變更控制器顏色，請確認Joy-Con已確實安裝到主機。如果程序無法繼續進行時，請嘗試將Joy-Con從主機上取下，再重新安裝到主機。",
     "all_done": "完成！你需要取下Joy-Cons後再重新安裝到主機，可使用新增控制器等功能來檢視是否已正確套用顏色"
   },
   "pro_con": {
     "title": "Pro-Con 更換顏色工具",
     "desc": "你可以透過置換Pro-Con內的代碼設定，來自訂Pro控制器在系統內被辨識的顏色外觀。請確認Pro-Con已與主機正確連接，以及玩家指示燈顯示為第一位玩家",
-    "warning": "目前尚未支援顯示雙色或多色；如果想要嘗試，或可使用Joy-Con Toolkit",
     "label": "Pro控制器更換顏色工具",
-    "backing_up": "正在備份目前的Pro控制器顏色代碼設定檔案",
     "all_done": "完成！你需要關閉Pro控制器的電源，並再次重新開啟Pro控制器的電源，可使用新增控制器等功能來檢視是否已正確套用顏色",
     "changing": "正在變更控制器顏色，請確認Pro-Con的玩家指示燈顯示為第一位玩家"
   },
@@ -163,9 +152,7 @@
     "batch_copy_config_not_found": "此功能可將檔案複製到其他儲存位置，部分檔案路徑需要你的bootloader/trinket。請前往'https://git.io/aiosu_copyfiles' 下載copy_files.txt 並複製到config資料夾內。更新後也將執行此操作。",
     "language": "變更介面語系",
     "outdated_titles": "尚未更新",
-    "latest_version_not_found": "沒有更新內容的相關資訊",
-    "outdated_titles_desc": "以下列出的項目有可用的更新:",
-    "scanning": "Checking {} of {}... (B to cancel)"
+    "latest_version_not_found": "沒有更新內容的相關資訊"
   },
   "utils": {
     "fw_warning": "由於FW壓縮檔太大，在applet模式下無法下載韌體。請在能存取完整記憶體的一般模式下執行下載程序",
@@ -212,9 +199,7 @@
     "mariko_payload_missing": "在Mariko Switch上進行更新大氣層之前，需要將大氣層注入引導的檔案命名為\"payload.bin\"，並置於記憶卡的根目錄下。"
   },
   "worker": {
-    "of": "of",
-    "download_progress": "({:.1f} MB of {:.1f} MB - {:.1f} MB/s)",
-    "time_left": "(預計 {})"
+    "of": "of"
   },
   "apps": {
     "forwarder_ask": "Do you want to create a shortcut on the HOME menu for this app?",
@@ -225,13 +210,7 @@
   },
   "forwarders": {
     "create_title": "Create HOME menu shortcut",
-    "create_desc": "Pick a homebrew app already on your SD card to add it to the HOME menu.",
-    "already_created": "Shortcut created",
-    "confirm_create": "Create a HOME menu shortcut for {}?",
-    "manage_title": "Manage shortcuts",
-    "manage_desc": "Shortcuts created by this app. Select one to delete it.",
     "confirm_delete": "Delete the shortcut for {}?",
-    "delete_error": "The shortcut could not be deleted: {}",
-    "removed": "Deleted"
+    "delete_error": "The shortcut could not be deleted: {}"
   }
 }

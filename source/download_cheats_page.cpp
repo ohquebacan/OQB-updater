@@ -8,7 +8,10 @@
 #include "download.hpp"
 #include "extract.hpp"
 #include "fs.hpp"
+#include "trucos_elegir.hpp"
+#include "trucos_page.hpp"
 #include "utils.hpp"
+#include "ventana_aviso.hpp"
 
 namespace i18n = brls::i18n;
 using namespace i18n::literals;
@@ -29,21 +32,7 @@ namespace cheats_util {
 
     void ShowCheatSheet(u64 tid, const std::string& bid, const std::string& name)
     {
-        std::string path = fmt::format("{}{}/cheats/{}.txt", util::getContentsPath(), util::formatApplicationId(tid), bid);
-        brls::AppletFrame* appView = new brls::AppletFrame(true, true);
-        brls::List* cheatsList = new brls::List();
-        if (std::filesystem::exists(path) && CreateCheatList(path, &cheatsList)) {
-            appView->setContentView(cheatsList);
-            appView->registerAction("menus/cheats/delete_file"_i18n, brls::Key::X, [tid, bid] {
-                DeleteCheats(tid, bid);
-                util::showDialogBoxInfo("menus/common/all_done"_i18n);
-                return true;
-            });
-            brls::PopupFrame::open(name, appView, "");
-        }
-        else {
-            util::showDialogBoxInfo("menus/cheats/not_found"_i18n);
-        }
+        if (!trucosElegir::abrir(tid, bid, name)) util::showDialogBoxInfo("menus/cheats/not_found"_i18n);
     }
 
     void ShowCheatFiles(u64 tid, const std::string& name)
@@ -96,6 +85,7 @@ namespace cheats_util {
     void DeleteCheats(u64 tid, const std::string& bid)
     {
         std::filesystem::remove(fmt::format("{}{:016X}/cheats/{}.txt", util::getContentsPath(), tid, bid));
+        trucos::olvidar(tid);
     }
 
 }  // namespace cheats_util
@@ -324,62 +314,4 @@ void DownloadCheatsPage_CheatSlips::ShowCheatsContent(nlohmann::ordered_json tit
     }
     appView->setContentView(list);
     brls::PopupFrame::open("menus/cheats/sheet_content"_i18n, appView, "", "");
-}
-
-DownloadCheatsPage_Github::DownloadCheatsPage_Github(uint64_t tid, const std::string& name) : DownloadCheatsPage(tid, name)
-{
-}
-
-void DownloadCheatsPage_Github::PopulateList(uint64_t tid, const std::string& name)
-{
-    this->label = new brls::Label(
-        brls::LabelStyle::DESCRIPTION,
-        "menus/cheats/bid_tid_info"_i18n +
-            "\n\uE016 Title ID: " + util::formatApplicationId(this->tid) +
-            "\n\uE016 Build ID: " + this->bid,
-        true);
-    this->list->addView(label);
-
-    if (this->bid != "") {
-        nlohmann::ordered_json cheatsJson;
-        download::getRequest(this->get_url() + util::formatApplicationId(this->tid) + ".json", cheatsJson);
-        if (cheatsJson.find(this->bid) != cheatsJson.end()) {
-            for (auto& [key, val] : cheatsJson[this->bid].items()) {
-                auto title = key;
-                auto content = val;
-                this->listItem = new brls::ListItem(title);
-                listItem->registerAction("menus/cheats/dl_cheatcodes"_i18n, brls::Key::A, [this, content, title] {
-                    WriteCheats(content);
-                    util::showDialogBoxInfo(fmt::format("menus/cheats/dl_successful"_i18n, title));
-                    return true;
-                });
-                this->list->addView(listItem);
-            }
-            this->list->addView(new brls::ListItemGroupSpacing(true));
-        }
-        else {
-            std::string versionsWithCheats;
-            for (auto& [key, val] : cheatsJson.items()) {
-                if (key != "attribution")
-                    versionsWithCheats += key + " ";
-            }
-            ShowCheatsNotFound(versionsWithCheats);
-        }
-    }
-
-    else {
-        ShowBidNotFound();
-    }
-    this->AddCheatsfileListItem();
-    this->setContentView(this->list);
-}
-
-DownloadCheatsPage_Gbatemp::DownloadCheatsPage_Gbatemp(uint64_t tid, const std::string& name) : DownloadCheatsPage_Github(tid, name)
-{
-    this->PopulateList(tid, name);
-}
-
-DownloadCheatsPage_Gfx::DownloadCheatsPage_Gfx(uint64_t tid, const std::string& name) : DownloadCheatsPage_Github(tid, name)
-{
-    this->PopulateList(tid, name);
 }

@@ -27,12 +27,12 @@ DownloadPayloadPage::DownloadPayloadPage(const nlohmann::ordered_json& payloads)
             listItem = new brls::ListItem(link.first);
             listItem->getClickEvent()->subscribe([text, url, path](brls::View* view) {
                 fs::createTree(BOOTLOADER_PL_PATH);
-                brls::StagedAppletFrame* stagedFrame = new brls::StagedAppletFrame();
+                brls::StagedAppletFrame* stagedFrame = new MarcoEtapas();
                 stagedFrame->setTitle("menus/tools/getting_payload"_i18n);
                 stagedFrame->addStage(
                     new ConfirmPage(stagedFrame, text));
                 stagedFrame->addStage(
-                    new WorkerPage(stagedFrame, "menus/common/downloading"_i18n, [url, path]() { download::downloadFile(url, path, OFF); }));
+                    new WorkerPage(stagedFrame, "menus/common/downloading"_i18n, [url, path]() { download::bajarYReemplazar(url, path); }));
                 stagedFrame->addStage(
                     new ConfirmPage_Done(stagedFrame, "menus/common/all_done"_i18n));
                 brls::Application::pushView(stagedFrame);

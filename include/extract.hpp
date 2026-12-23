@@ -51,11 +51,14 @@ namespace extract {
     std::vector<std::string> getInstalledTitlesNs(const std::function<void(int, int)>& avance = {});
     /** La lista de juegos instalados ya se conoce para los registros actuales (sin leer cada juego). */
     bool installedTitlesKnown();
+    // Los Title ID de la ultima lista guardada, aunque ya no coincida con lo instalado.
+    std::set<std::string> lastInstalledTitles();
     /** Guarda la lista que alguien ya armo leyendo cada juego, para no repetir la lectura. */
     void rememberInstalledTitles(const std::vector<std::string>& titles);
     std::vector<std::string> excludeTitles(const std::string& path, const std::vector<std::string>& listedTitles);
     void writeTitlesToFile(const std::set<std::string>& titles, const std::string& path);
-    void extractCheats(const std::string& archivePath, const std::vector<std::string>& titles, CFW cfw, const std::string& version, bool extractAll = false, bool marcarFin = true);
+    void extractCheats(const std::string& archivePath, const std::vector<std::string>& titles, CFW cfw, const std::string& version, bool extractAll = false, bool marcarFin = true,
+                       const std::function<void(const std::string&)>& alCopiar = {});  // alCopiar: el Title ID de cada juego, al empezar con el
     void extractAllCheats(const std::string& archivePath, CFW cfw, const std::string& version);
     void removeCheats();
     void removeOrphanedCheats();
