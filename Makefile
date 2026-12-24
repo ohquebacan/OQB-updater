@@ -161,7 +161,10 @@ $(ROMFS):
 	@[ -d $@ ] || mkdir -p $@
 	@cp -rf $(CURDIR)/$(ROMFS)/i18n/zh-CN/. $(CURDIR)/$(ROMFS)/i18n/zh-Hans/
 	@cp -rf $(CURDIR)/$(ROMFS)/i18n/zh-TW/. $(CURDIR)/$(ROMFS)/i18n/zh-Hant/
+	@sh $(CURDIR)/payload/poner.sh
 	@$(MAKE) -C $(CURDIR)/TegraExplorer -f $(CURDIR)/TegraExplorer/Makefile
+# Mas grande no cabe en la memoria del arranque (y el modchip corta en 128 KB)
+	@test $$(wc -c < $(CURDIR)/TegraExplorer/output/TegraExplorer.bin) -le 126296 || { echo "error: el payload no cabe"; exit 1; }
 	@cp $(CURDIR)/TegraExplorer/output/TegraExplorer.bin $(CURDIR)/$(ROMFS)/aio_rcm.bin
 # @$(MAKE) -C $(CURDIR)/aiosu-forwarder -f $(CURDIR)/aiosu-forwarder/Makefile
 	@cp $(CURDIR)/aiosu-forwarder/aiosu-forwarder.nro $(CURDIR)/$(ROMFS)/aiosu-forwarder.nro

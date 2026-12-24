@@ -22,7 +22,9 @@
 #include "download.hpp"
 #include "extract.hpp"
 #include "fs.hpp"
+#include "hekate_idioma.hpp"
 #include "main_frame.hpp"
+#include "oqb_theme.hpp"
 #include <minizip/unzip.h>
 #include <zlib.h>
 #include "progress_event.hpp"
@@ -81,6 +83,17 @@ namespace util {
         return false;
     }
 
+    /* El color del tema y el idioma para la pantalla de reinicio: "CCFF00 es".
+       La lee payload/source/main.c; si falta, sale en lima y en español. */
+    static void dejarApariencia()
+    {
+        const NVGcolor c = oqb::acentoBase(true);
+        const auto canal = [](float v) { return (unsigned)std::clamp(v * 255.0f + 0.5f, 0.0f, 255.0f); };
+        char txt[16];
+        std::snprintf(txt, sizeof(txt), "%02X%02X%02X %s\n", canal(c.r), canal(c.g), canal(c.b), hekateIdioma::desdeLocale(hekateIdioma::idiomaApp()) == 0 ? "es" : "en");
+        std::ofstream(APARIENCIA_REINICIO, std::ios::trunc) << txt;
+    }
+
     bool prepareMarikoPayload()
     {
         constexpr std::uintmax_t MaxPayloadSize = 0x20000;  // 128 KB, el limite del modchip
@@ -127,6 +140,7 @@ namespace util {
             std::filesystem::remove(MARIKO_PAYLOAD_PATH_TEMP);
             return false;
         }
+        dejarApariencia();
         return true;
     }
 
@@ -552,6 +566,7 @@ namespace util {
 
     void rebootToPayload(const std::string& path)
     {
+        if (path == RCM_PAYLOAD_PATH) dejarApariencia();
         reboot_to_payload(path.c_str(), CurrentCfw::running_cfw != CFW::ams);
     }
 

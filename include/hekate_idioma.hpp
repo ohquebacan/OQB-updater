@@ -25,6 +25,7 @@ namespace hekateIdioma {
 
     // El idioma con que arrancó la app (language.json o el de la consola).
     void fijarIdiomaApp(const std::string& idioma);
+    const std::string& idiomaApp();
 
     void trasInstalarPack();
     void alAbrir();

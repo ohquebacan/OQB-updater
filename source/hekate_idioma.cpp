@@ -171,6 +171,8 @@ namespace hekateIdioma {
         g_idiomaApp = idioma;
     }
 
+    const std::string& idiomaApp() { return g_idiomaApp; }
+
     void trasInstalarPack()
     {
         if (aplicar(false)) escribirArchivo(HECHO, "1\n");

@@ -12,6 +12,7 @@ constexpr const char CONFIG_PATH_UNZIP[] = "config\\aio-switch-updater";
 constexpr const char RCM_PAYLOAD_PATH[] = "romfs:/aio_rcm.bin";
 constexpr const char MARIKO_PAYLOAD_PATH[] = "/payload.bin";
 constexpr const char MARIKO_PAYLOAD_PATH_TEMP[] = "/payload.bin.aio";
+constexpr const char APARIENCIA_REINICIO[] = "/config/aio-switch-updater/reinicio.txt";
 
 // Codigos propios para ProgressEvent (por encima de 399, la pagina los muestra
 // como error y no sigue a la etapa siguiente).
