@@ -47,5 +47,39 @@ int main() {
         conLosDos(); openpakOqb::reponer(planO); reinicia(); ok(de(P3) == base && de(RO) == base, c + "pack nuevo solo con OpenPak: " + de(P3));
         for (int f = 0; f < 3; ++f) { conLosDos(); (f == 0 ? fallaBajar : f == 1 ? cancelaBajar : fallaExtraer) = "nexus"; ok(!NexusTab::reponer(planN).empty(), c + "fallo de Nexus dicho"); if (f == 2) { ok(!NexusTab::instalado(), c + "Nexus apagado"); ok(!existe(LO), c + "sin loader"); } reinicia(); ok(de(P3) == "pack2" && de(RO) == "pack2" && de(FU) == "pack2" && (!oc || de(HO) == "pack2"), c + "Nexus falla " + std::to_string(f) + " tras el pack: " + de(P3) + "/" + de(RO) + "/" + de(FU) + "/" + de(HO)); }
     }
+    // La red de OpenPak: un pack borra de la SD lo que no trae; Nexus no toca nada.
+    const std::string EMU = "/atmosphere/config/openpak/activo_emummc", SYS = "/atmosphere/config/openpak/activo_sysmmc";
+    const auto borraElPack = [] { for (auto p : {"/atmosphere/config/openpak", "/atmosphere/exefs_patches_emummc", "/atmosphere/exefs_patches_sysmmc"}) sf::remove_all(p); for (auto p : {"emummc", "sysmmc"}) poner(std::string("/atmosphere/hosts/") + p + ".txt", "bloqueo"); };
+    for (int lado : {1, 0})
+        for (bool conRed : {true, false})
+            for (bool conOtra : {true, false})
+                for (bool pack : {true, false}) {
+                    using namespace openpakOqb;
+                    const std::string q = std::string("red lado ") + (lado ? "emu" : "sys") + (conRed ? " activa" : " apagada") + (conOtra ? " y en la otra" : "") + (pack ? ", pack" : ", nexus");
+                    const std::string &esta = lado ? EMU : SYS, &otra = lado ? SYS : EMU;
+                    for (bool falla : {false, true}) {
+                        limpia(false); oqb_lado_emummc = lado; fallaActivar = "";
+                        borraElPack(); instalarAtmosphere("op-normal"); reinicia();
+                        if (conRed) activar();
+                        if (conOtra) poner(otra, "");
+                        planO.red = conRed; planO.redOtra = conOtra; activaciones = 0; fallaActivar = falla ? "sin internet" : "";
+                        if (pack) { ponerPack("pack2", false); borraElPack(); } else nexus();
+                        std::vector<std::string> fallos; acople::ponerOpenPak(planO, fallos); reinicia();
+                        const bool hacia = conRed && pack, bienRed = conRed && !(falla && pack);
+                        ok(de(P3) == (pack ? "op-normal" : "op-nexus"), q + ": Atmosphère " + de(P3));
+                        ok(activaciones == (hacia ? 1 : 0), q + ": se activó " + std::to_string(activaciones));
+                        ok(openpak_enabled() == bienRed && existe(esta) == bienRed, q + ": la red no quedó como estaba");
+                        ok(existe(otra) == (conOtra && !pack), q + ": se tocó la otra NAND");
+                        std::vector<std::string> debe; if (hacia && falla) debe.push_back("fallo_red:sin internet"); if (conOtra && pack) debe.push_back("fallo_otra:");
+                        ok(fallos == debe, q + ": lo que se dice al final");
+                        ok(error.empty(), q + ": error suelto");
+                    }
+                    // Si el Atmosphère no se pudo poner, la red tampoco: apuntaría a certificados que nadie usa.
+                    limpia(false); oqb_lado_emummc = lado; fallaActivar = ""; instalarAtmosphere("op-normal"); reinicia(); if (conRed) activar();
+                    planO.red = conRed; planO.redOtra = false; activaciones = 0; ponerPack("pack2", false); borraElPack(); fallaBajar = "op-normal";
+                    std::vector<std::string> fallos; acople::ponerOpenPak(planO, fallos);
+                    ok(activaciones == 0 && !openpak_enabled() && fallos.size() == 1 && fallos[0].rfind("fallo_openpak", 0) == 0, q + ": sin Atmosphère no hay red");
+                }
+    openpakOqb::oqb_lado_emummc = 1; planO.red = planO.redOtra = false;
     std::cout << bien << " bien, " << mal << " mal\n"; return mal != 0;
 }

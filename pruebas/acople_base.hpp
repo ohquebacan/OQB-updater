@@ -68,4 +68,5 @@ namespace fwd { bool exists(const std::string&) { return false; } std::string re
 int crearAcceso() { return 0; }
 namespace brls { namespace i18n { std::string getStr(const std::string& k) { return k; } } }
 std::string t(const std::string& k) { return k; }
+std::string textoSim(const std::string& k, const std::string& a = "") { return k.substr(k.rfind('/') + 1) + ":" + a; }
 struct NexusTab { struct Reponer { std::string url, fecha; }; static bool instalado(), conOverclock(), pasarAjustesHoc(const std::string&, const std::string&); static std::string reponer(const Reponer&); };

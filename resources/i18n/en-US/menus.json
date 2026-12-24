@@ -1834,6 +1834,8 @@
         "fallo_titulo": "Something still needs to be put back",
         "fallo_sub": "The main install went fine: you can restart safely.",
         "fallo_openpak": "OpenPak could not be put back: {}. After restarting, install it from its section.",
+        "fallo_red": "OpenPak is installed but turned off: {}. After restarting, turn it on from its section.",
+        "fallo_otra": "OpenPak is now off on the other storage (sysMMC or emuMMC), where you also had it. Boot into it and turn it on from its section.",
         "fallo_nexus": "Nexus Bacán could not be put back: {}. Your games are still on the USB; after restarting, install it from its section."
     },
     "openpak": {

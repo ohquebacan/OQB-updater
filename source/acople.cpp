@@ -89,7 +89,12 @@ namespace acople {
     void ponerOpenPak(const openpakOqb::Reponer& plan, std::vector<std::string>& fallos)
     {
         const std::string error = openpakOqb::reponer(plan);
-        if (!error.empty()) fallos.push_back(i18n::getStr("menus/acople/fallo_openpak", error));
+        if (!error.empty()) {
+            fallos.push_back(i18n::getStr("menus/acople/fallo_openpak", error));
+            return;
+        }
+        if (const std::string red = openpakOqb::reponerRed(plan); !red.empty()) fallos.push_back(i18n::getStr("menus/acople/fallo_red", red));
+        if (openpakOqb::apagadoEnLaOtra(plan)) fallos.push_back(i18n::getStr("menus/acople/fallo_otra"));
     }
 
     // --- Elegir -------------------------------------------------------------

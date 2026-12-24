@@ -1855,6 +1855,8 @@
         "fallo_titulo": "Falta algo por volver a poner",
         "fallo_sub": "La instalación principal quedó bien: puedes reiniciar sin problema.",
         "fallo_openpak": "OpenPak no se pudo volver a poner: {}. Después de reiniciar, instálalo desde su sección.",
+        "fallo_red": "OpenPak quedó instalado, pero apagado: {}. Después de reiniciar, actívalo desde su sección.",
+        "fallo_otra": "OpenPak quedó apagado en la otra memoria (sysMMC o emuMMC), donde también lo tenías. Arranca en ella y actívalo desde su sección.",
         "fallo_nexus": "Nexus Bacán no se pudo volver a poner: {}. Tus juegos siguen en el USB; después de reiniciar, instálalo desde su sección."
     },
     "openpak": {

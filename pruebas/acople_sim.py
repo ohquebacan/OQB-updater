@@ -19,10 +19,18 @@ def consts(s, nombres):
 
 A = 'namespace acople { bool espera(const std::string& ruta) { return ruta == "/atmosphere/package3" || ruta == "/atmosphere/stratosphere.romfs"; }\n' + \
     ''.join(func(ac, f) for f in ('std::string vigente(', 'static bool copiar(', 'bool respaldar(', 'bool deshacer(', 'std::string tomarError(')) + '}\n'
-O = 'namespace openpakOqb { struct Reponer { bool tenia=false,puede=false; std::string motivo; std::vector<std::pair<std::string,std::string>> urls; };\n' + \
+# La red de OpenPak: activar() de verdad habla con la consola y con internet; aqui deja lo mismo en la SD.
+RED = '''int oqb_lado_emummc = 1, activaciones = 0; std::string fallaActivar;
+int nivelLado() { return 2; }
+''' + func(ox, 'std::string marcaLado()') + '''
+void activar() { error.clear(); ++activaciones; if (!fallaActivar.empty()) { error = fallaActivar; return; } poner(oqb_lado_emummc ? "/atmosphere/hosts/emummc.txt" : "/atmosphere/hosts/sysmmc.txt", "openpak"); poner("/atmosphere/exefs_patches_emummc/openpak_x/1.ips", "p"); poner(marcaLado(), ""); }
+bool openpak_enabled() { return leer(oqb_lado_emummc ? "/atmosphere/hosts/emummc.txt" : "/atmosphere/hosts/sysmmc.txt") == "openpak"; }
+'''
+AP = 'namespace acople {\n' + func(ac, 'void ponerOpenPak(').replace('i18n::getStr', 'textoSim') + '}\n'
+O = 'namespace openpakOqb { struct Reponer { bool tenia=false,puede=false; bool red=false,redOtra=false; std::string motivo; std::vector<std::pair<std::string,std::string>> urls; };\n' + \
     consts(ox, ['PACKAGE3', 'FUSEE', 'HOC_KIP', 'RESPALDO', 'RESPALDO_REG', 'HOC_AJUSTES', 'PISADOS']) + \
-    'std::string error; std::vector<std::string> notas; bool parchesMirados=false; std::atomic<int> fase{0};\n' + \
-    ''.join(func(ox, f) for f in ('void terminar()', 'void instalarAtmosphere(', 'void olvidarRespaldo()', 'void apartarRespaldo(', 'void recuperarRespaldo(', 'std::string reponer(const Reponer', 'void quitarAtmosphere()')) + '}\n'
+    'std::string error; std::vector<std::string> notas; bool parchesMirados=false; std::atomic<int> fase{0};\n' + RED + \
+    ''.join(func(ox, f) for f in ('void terminar()', 'void instalarAtmosphere(', 'void olvidarRespaldo()', 'void apartarRespaldo(', 'void recuperarRespaldo(', 'std::string reponer(const Reponer', 'std::string reponerRed(', 'bool apagadoEnLaOtra(', 'void quitarAtmosphere()')) + '}\n'
 volver = func(nx, 'frame->addStage(new WorkerPage(frame, "menus/nexus/volver_trabajando"_i18n, [reg]() ')
 volver = 'void volverSim() { const auto reg = registro();' + volver[volver.index('{') + 1:]
 N = consts(nx, ['REGISTRO', 'RESPALDO', 'INI', 'NRO', 'OVL', 'FUSEE', 'HOC_KIP', 'EXOSPHERE', 'ZIP_OC', 'RESPALDO_OPENPAK', 'PISADOS', 'SYS_ICON', 'SYS_ICON_RESPALDO', 'KIP_NEXUS', 'LINEA_KIP_NEXUS', 'TABLA_HOC']) + \
@@ -30,7 +38,7 @@ N = consts(nx, ['REGISTRO', 'RESPALDO', 'INI', 'NRO', 'OVL', 'FUSEE', 'HOC_KIP',
 N = N.replace('size_t ultimos = 0', 'size_t ultimos')
 NT = ''.join(func(nx, f) for f in ('bool NexusTab::instalado()', 'bool NexusTab::conOverclock()', 'bool NexusTab::pasarAjustesHoc(', 'std::string NexusTab::reponer('))
 
-cpp = open(f'{R}/pruebas/acople_base.hpp').read() + A + 'namespace openpakOqb { struct Reponer; void olvidarRespaldo(); void apartarRespaldo(const std::string&); void recuperarRespaldo(const std::string&); }\nnamespace {\n' + 'std::string leerTodo(const std::string&, size_t ultimos = 0);\n' + N + '}\n' + NT + O + open(f'{R}/pruebas/acople_casos.hpp').read()
+cpp = open(f'{R}/pruebas/acople_base.hpp').read() + A + 'namespace openpakOqb { struct Reponer; void olvidarRespaldo(); void apartarRespaldo(const std::string&); void recuperarRespaldo(const std::string&); }\nnamespace {\n' + 'std::string leerTodo(const std::string&, size_t ultimos = 0);\n' + N + '}\n' + NT + O + AP + open(f'{R}/pruebas/acople_casos.hpp').read()
 os.makedirs(f'{R}/build-prueba', exist_ok=True)
 open(f'{R}/build-prueba/sim.cpp', 'w').write(cpp)
 subprocess.run(['docker', 'run', '--rm', '-v', f'{R}:/r:ro', 'devkitpro/devkita64:20260219', 'sh', '-c',

@@ -79,6 +79,8 @@ namespace openpakOqb {
     struct Reponer
     {
         bool tenia = false;   // había OpenPak
+        bool red = false;     // y estaba activado en esta NAND
+        bool redOtra = false; // o en la otra
         bool puede = false;
         std::string motivo;   // por qué no
         std::vector<std::pair<std::string, std::string>> urls;  // variante -> enlace
@@ -86,6 +88,12 @@ namespace openpakOqb {
     Reponer planReponer(const nlohmann::ordered_json& nxlinks, const std::string& atmosphereNuevo);
     // En un trabajo, con lo nuevo ya extraído. Devuelve el error; con uno, queda lo nuevo sin OpenPak.
     std::string reponer(const Reponer& plan);
+    /* Instalar un pack borra de la SD lo que el pack no trae, y ahí van los
+       certificados, los parches y las reglas de OpenPak: sin esto quedaba puesto
+       pero apagado. Lo activa otra vez en esta NAND, si lo estaba. Devuelve el error. */
+    std::string reponerRed(const Reponer& plan);
+    // Estaba activado en la otra NAND y ya no: solo se puede activar arrancando en ella.
+    bool apagadoEnLaOtra(const Reponer& plan);
 
     /* El respaldo es de lo que había debajo de OpenPak. Al cambiar eso deja de servir:
        con un pack se olvida; con Nexus se guarda junto al suyo y vuelve con él. */

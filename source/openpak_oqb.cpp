@@ -512,6 +512,8 @@ namespace openpakOqb {
         const Estado e = leer(nxlinks);
         plan.tenia = e.atmosphereSd || e.activo || e.activoOtra;
         if (!plan.tenia) return plan;
+        plan.red = e.activo;
+        plan.redOtra = e.activoOtra;
         for (const char* v : {"normal", "oc", "nexus", "nexus-oc"})
             if (const std::string u = urlAtmosphere(nxlinks, v); !u.empty()) plan.urls.emplace_back(v, u);
         std::string ams = AMS_OPENPAK;
@@ -592,6 +594,21 @@ namespace openpakOqb {
         olvidarRespaldo();
         estadoPack::anotarInstalado();
         return e;
+    }
+
+    std::string reponerRed(const Reponer& plan)
+    {
+        // Con Nexus no se borra nada: si sigue activo, no hay nada que hacer.
+        if (!plan.red || (openpak_enabled() && (nivelLado() < 2 || existe(marcaLado())))) return "";
+        activar();
+        const std::string e = error;
+        error.clear();
+        return e;
+    }
+
+    bool apagadoEnLaOtra(const Reponer& plan)
+    {
+        return plan.redOtra && !existe(std::string("/atmosphere/config/openpak/") + (oqb_lado_emummc ? "activo_sysmmc" : "activo_emummc"));
     }
 
     void quitarAtmosphere()
