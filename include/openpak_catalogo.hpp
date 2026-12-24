@@ -60,5 +60,8 @@ namespace openpakCatalogo {
     };
     // false si no es el archivo de estado.
     bool leerEnVivo(const std::string& json, EnVivo& out);
+    /* OpenPak cuenta cualquier cosa abierta en una consola conectada: también YouTube
+       o un juego de un jugador. Se quitan los que su catálogo marca sin multijugador. */
+    void quitarSinOnline(EnVivo& v, const std::vector<Titulo>& catalogo);
 
 }  // namespace openpakCatalogo

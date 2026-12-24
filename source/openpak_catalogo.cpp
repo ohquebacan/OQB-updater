@@ -218,4 +218,15 @@ namespace openpakCatalogo {
         return true;
     }
 
+    void quitarSinOnline(EnVivo& v, const std::vector<Titulo>& catalogo)
+    {
+        const auto fuera = [&catalogo](const EnVivo::Juego& j) {
+            return std::any_of(catalogo.begin(), catalogo.end(), [&j](const Titulo& t) {
+                if (t.nivel != Nivel::SinOnline) return false;
+                return std::any_of(t.ids.begin(), t.ids.end(), [&j](std::uint64_t id) { return id && (id == j.id || id == j.icono); });
+            });
+        };
+        v.juegos.erase(std::remove_if(v.juegos.begin(), v.juegos.end(), fuera), v.juegos.end());
+    }
+
 }  // namespace openpakCatalogo

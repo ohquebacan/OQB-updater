@@ -7,6 +7,8 @@
 #include <thread>
 #include <vector>
 
+#include "openpak_catalogo.hpp"
+
 /* Compatibilidad de juegos con OpenPak: su catálogo, cruzado aquí mismo con los
    juegos instalados (la lista de juegos no sale de la consola). Se baja como
    mucho una vez al día, al abrir la sección; sin internet vale lo guardado. */
@@ -37,9 +39,9 @@ namespace openpakJuegos {
     };
 
     /* Los juegos instalados y los demás ids con que OpenPak conoce a cada uno (uno
-       por región). No baja nada; `completo` es false si el catálogo no se pudo leer
-       ahora. */
-    std::set<unsigned long long> instalados(bool& completo);
+       por región). `catalogo` recibe el guardado: no baja nada, y queda vacío si no
+       se pudo leer ahora. */
+    std::set<unsigned long long> instalados(std::vector<openpakCatalogo::Titulo>& catalogo);
     std::string carpetaCaratulas();
 
     // Sube cada vez que se cierra la página: los cambios ya se vieron.

@@ -128,16 +128,16 @@ namespace openpakJuegos {
 
     std::string carpetaCaratulas() { return carpetaIconos(); }
 
-    std::set<unsigned long long> instalados(bool& completo)
+    std::set<unsigned long long> instalados(std::vector<Titulo>& titulos)
     {
         const std::atomic<bool> no{false};
         const std::set<u64> puestos = leerInstalados(no);
         std::set<unsigned long long> out(puestos.begin(), puestos.end());
-        std::vector<Titulo> titulos;
+        titulos.clear();
         std::int64_t fecha = 0;
         // Si la sección está bajando el catálogo, no se la espera.
         std::unique_lock<std::mutex> lock(g_archivos, std::try_to_lock);
-        completo = lock.owns_lock() && leerGuardado(leerArchivo(rutaCatalogo()), titulos, fecha);
+        if (lock.owns_lock()) leerGuardado(leerArchivo(rutaCatalogo()), titulos, fecha);
         for (const auto& x : titulos)
             if (instaladoComo(x, puestos)) out.insert(x.ids.begin(), x.ids.end());
         return out;

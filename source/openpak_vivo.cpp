@@ -99,15 +99,22 @@ namespace {
         void trabajar()
         {
             std::set<std::uint64_t> vistas;
-            bool completo = false;
+            std::vector<openpakCatalogo::Titulo> catalogo;
             int fallos = 0;
             while (!this->cancelar) {
+                // Antes que nada, para que la lista salga ya sin lo que no es en línea.
+                if (catalogo.empty()) {
+                    auto mios = openpakJuegos::instalados(catalogo);
+                    std::lock_guard<std::mutex> lock(this->m);
+                    this->foto.instalados = std::move(mios);
+                }
                 std::string s;
                 EnVivo vivo;
                 const bool bien = util::hayInternet() && download::textoCancelable("https://openpak.org/status/live.json", s, 10, 256u << 10, this->cancelar) == 200 &&
                                   openpakCatalogo::leerEnVivo(s, vivo);
                 if (this->cancelar) return;
                 fallos = bien ? 0 : fallos + 1;
+                openpakCatalogo::quitarSinOnline(vivo, catalogo);
                 {
                     std::lock_guard<std::mutex> lock(this->m);
                     this->foto.intento = true;
@@ -117,12 +124,6 @@ namespace {
                         this->foto.vivo = vivo;
                         ++this->foto.vuelta;
                     }
-                }
-                if (bien && !completo) {
-                    auto mios = openpakJuegos::instalados(completo);
-                    std::lock_guard<std::mutex> lock(this->m);
-                    this->foto.instalados = std::move(mios);
-                    ++this->foto.cambio;
                 }
                 for (const auto& j : vivo.juegos) {
                     if (this->cancelar) return;
