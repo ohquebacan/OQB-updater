@@ -56,7 +56,9 @@ namespace openpakOqb {
         // Con OpenPak (fase 1), solo en emuMMC y por NAND (normal, OC, Nexus, Nexus OC).
         const std::set<uint32_t> REVISIONES = {0xd1f69a31, 0xe6b5c60c, 0x3a4dbe99, 0xfa0c4511,
                                                0xb69c9057, 0x76aff447, 0x31658c69, 0x4c7c4a21,
-                                               0x2b40793f, 0xfce8573d, 0x85f4cbce, 0x05a1e391};
+                                               0x2b40793f, 0xfce8573d, 0x85f4cbce, 0x05a1e391,
+                                               0x28f5f87b, 0x0fc0502e,  // Nexus 1.8.0 y Nexus OC 1.8.0
+                                               0x6480d1ad, 0xfce27c15, 0xe61d1d77, 0xcae289cf};  // con la lista de arranque arreglada
 
         // Para esta versión de prueba. El catálogo manda si trae la clave.
         const nlohmann::ordered_json URLS = {
@@ -290,11 +292,14 @@ namespace openpakOqb {
         const uint32_t sd = estadoPack::revisionPackage3(PACKAGE3);
         const bool hayAio = existe(PACKAGE3_AIO);
         const uint32_t aio = hayAio ? estadoPack::revisionPackage3(PACKAGE3_AIO) : 0;
-        const bool sdOk = sd != 0 && revs.count(sd);
+        /* El que corre lo dice solo (oqb_openpak_por_lado): vale aunque su revisión
+           sea más nueva que esta lista. */
+        const bool corre = !hayAio && e.nivelLado >= 1;
+        const bool sdOk = sd != 0 && (revs.count(sd) || corre);
         e.atmosphereSd = sdOk || (aio != 0 && revs.count(aio));
         e.aioPendiente = hayAio && aio != 0 && revs.count(aio);
         e.reiniciarRed = cambiado;
-        e.atmosphereEnUso = sdOk && !hayAio && (existe(EXOSPHERE_SD) || revisionEnUso() == sd);
+        e.atmosphereEnUso = sdOk && !hayAio && (corre || existe(EXOSPHERE_SD) || revisionEnUso() == sd);
         e.respaldo = existe(RESPALDO_REG);
         e.activo = openpak_enabled();
         e.sysmmcEnLinea = sysmmcEnLinea();
