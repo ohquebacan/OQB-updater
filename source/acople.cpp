@@ -5,6 +5,7 @@
 
 #include "confirm_page.hpp"
 #include "fs.hpp"
+#include "iconos_oqb.hpp"
 #include "nexus_tab.hpp"
 #include "openpak_pasos.hpp"
 #include "openpak_tab.hpp"
@@ -42,25 +43,7 @@ namespace acople {
                 const Pieza z = encendido ? Pieza::Hecha : Pieza::Falta;
                 openpakPasos::dibujarLogo(p, cx - lado / 2, cy - lado / 2, lado, {z, z, z});
             }
-            else {
-                // El logo de Nexus Bacán, con las medidas de su ícono (166 x 133).
-                const float k = lado / 166.0f, x = cx - lado / 2, y = cy - 133.0f * k / 2;
-                const NVGcolor c = encendido ? Pincel::suave(oqb::oscuro() ? nvgRGB(192, 168, 238) : nvgRGB(112, 82, 176), p.alfa) : Pincel::suave(p.tenue, 0.45f);
-                nvgBeginPath(p.vg);
-                nvgMoveTo(p.vg, x, y);
-                nvgLineTo(p.vg, x + 29 * k, y);
-                nvgLineTo(p.vg, x + 29 * k, y + 108 * k);
-                nvgLineTo(p.vg, x + 137 * k, y + 108 * k);
-                nvgLineTo(p.vg, x + 137 * k, y);
-                nvgLineTo(p.vg, x + 166 * k, y);
-                nvgLineTo(p.vg, x + 166 * k, y + 133 * k);
-                nvgLineTo(p.vg, x, y + 133 * k);
-                nvgClosePath(p.vg);
-                nvgRect(p.vg, x + 48 * k, y + 43 * k, 26 * k, 27 * k);
-                nvgRect(p.vg, x + 91 * k, y + 43 * k, 26 * k, 27 * k);
-                nvgFillColor(p.vg, c);
-                nvgFill(p.vg);
-            }
+            else iconos::nexusBacan(p.vg, cx - lado / 2, cy - lado / 2, lado, p.alfa, encendido);
         }
     }  // namespace
 
@@ -158,7 +141,7 @@ namespace acople {
             const float y = ARRIBA + i * PASO, cy = y + ALTO / 2;
             const bool puede = c.motivo.empty(), si = puede && *c.elegida;
             p.caja(130.0f, y, 1020.0f, ALTO, this->foco == i);
-            logo(p, c.que, 192.0f, cy, c.que == Tarjeta::Que::Nexus ? 60.0f : 66.0f, si);
+            logo(p, c.que, 192.0f, cy, c.que == Tarjeta::Que::Nexus ? 72.0f : 66.0f, si);
             p.izq(258.0f, y + 34.0f, nombre(c.que), 23.0f, si ? p.texto : p.tenue, 400.0f);
             p.parrafo(258.0f, y + 56.0f, puede ? (si ? c.si : c.no) : frase(c.motivo), 17.0f, puede ? p.claro : coral, 640.0f, 23.0f);
             if (puede) {

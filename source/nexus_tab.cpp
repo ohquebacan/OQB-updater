@@ -31,6 +31,7 @@
 #include "ventana_aviso.hpp"
 #include "forwarder.hpp"
 #include "fs.hpp"
+#include "iconos_oqb.hpp"
 #include "nexus_eject.hpp"
 #include "oqb_theme.hpp"
 #include "pack_list_item.hpp"
@@ -1021,24 +1022,7 @@ namespace {
         if (lado <= 0.0f) return 32.0f;
 
         // El icono de la app en el HOME, con sus medidas (256 x 256).
-        const float ix = x + 28.0f, iy = y + (h - lado) / 2, e = lado / 256.0f;
-        const NVGcolor neon = conAlfa(nvgRGB(191, 232, 4));
-        nvgBeginPath(vg);
-        nvgRoundedRect(vg, ix, iy, lado, lado, lado * 0.18f);
-        nvgFillColor(vg, conAlfa(nvgRGB(14, 13, 18)));
-        nvgFill(vg);
-        nvgStrokeColor(vg, neon);
-        nvgStrokeWidth(vg, 2.0f);
-        nvgStroke(vg);
-        nvgBeginPath(vg);
-        nvgMoveTo(vg, ix + 45 * e, iy + 61 * e);
-        for (const auto& [px, py] : {std::pair{74, 61}, {74, 168}, {181, 168}, {181, 61}, {210, 61}, {210, 194}, {45, 194}})
-            nvgLineTo(vg, ix + px * e, iy + py * e);
-        nvgClosePath(vg);
-        nvgRect(vg, ix + 94 * e, iy + 104 * e, 25 * e, 27 * e);
-        nvgRect(vg, ix + 137 * e, iy + 104 * e, 25 * e, 27 * e);
-        nvgFillColor(vg, neon);
-        nvgFill(vg);
+        iconos::nexusBacan(vg, x + 28.0f, y + (h - lado) / 2, lado, conAlfa(nvgRGB(255, 255, 255)).a);
         return 28.0f + lado + 30.0f;
     }
 

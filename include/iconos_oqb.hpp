@@ -86,4 +86,30 @@ namespace iconos {
         nvgStroke(vg);
     }
 
+    /* El icono de Nexus Bacán: negro con la U neon, con las medidas del que tiene en
+       el HOME (256 x 256). Apagado, todo en gris. */
+    inline void nexusBacan(NVGcontext* vg, float x, float y, float lado, float alfa, bool encendido = true)
+    {
+        const float e = lado / 256.0f;
+        NVGcolor u = encendido ? nvgRGB(191, 232, 4) : nvgRGB(120, 122, 126), fondo = nvgRGB(14, 13, 18);
+        u.a = alfa;
+        fondo.a = alfa * (encendido ? 1.0f : 0.55f);
+        nvgBeginPath(vg);
+        nvgRoundedRect(vg, x, y, lado, lado, lado * 0.18f);
+        nvgFillColor(vg, fondo);
+        nvgFill(vg);
+        nvgStrokeColor(vg, u);
+        nvgStrokeWidth(vg, 2.0f);
+        nvgStroke(vg);
+        constexpr int PUNTOS[7][2] = {{74, 61}, {74, 168}, {181, 168}, {181, 61}, {210, 61}, {210, 194}, {45, 194}};
+        nvgBeginPath(vg);
+        nvgMoveTo(vg, x + 45 * e, y + 61 * e);
+        for (const auto& p : PUNTOS) nvgLineTo(vg, x + p[0] * e, y + p[1] * e);
+        nvgClosePath(vg);
+        nvgRect(vg, x + 94 * e, y + 104 * e, 25 * e, 27 * e);
+        nvgRect(vg, x + 137 * e, y + 104 * e, 25 * e, 27 * e);
+        nvgFillColor(vg, u);
+        nvgFill(vg);
+    }
+
 }  // namespace iconos
