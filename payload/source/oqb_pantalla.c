@@ -11,11 +11,13 @@
 
 #define ANCHO 1280
 #define ALTO  720
-#define FONDO 0xFF060609
+// Negro puro: la pantalla ya llega asi y no hay que pintar un millon de puntos.
+#define FONDO 0xFF000000
 #define X_TEXTO 67
 
 static u32 acento = 0xFFCCFF00;
 static u32 idioma = 0;
+static bool hay_texto = false;
 
 static u32 mezcla(u32 c, u32 a)
 {
@@ -37,9 +39,13 @@ static void pieza(u32 i, int x, int y, u32 color)
 	if (i >= oqb_n_piezas)
 		return;
 	const oqb_pieza_t *p = &oqb_piezas[i];
-	u32 tonos[16];
-	for (u32 a = 0; a < 16; a++)
-		tonos[a] = mezcla(color, a);
+	static u32 tonos[16], de_color = 0;
+	if (de_color != color)
+	{
+		for (u32 a = 0; a < 16; a++)
+			tonos[a] = mezcla(color, a);
+		de_color = color;
+	}
 
 	u32 n = 0, total = (u32)p->w * p->h, cx = 0, cy = 0;
 	for (u32 o = p->off; n < total && o < oqb_n_datos; o++)
@@ -98,7 +104,7 @@ void oqb_configurar(const char *txt, u32 largo)
 void oqb_fondo()
 {
 	static const u32 azules[4] = {0xFF2A7DBE, 0xFF35A0D2, 0xFF3BBEDC, 0xFF42E0E8};
-	gfx_clear_color(FONDO);
+	hay_texto = false;
 	for (u32 f = 0; f < OQB_OJO_FILAS; f++)
 		for (u32 c = 0; c < OQB_OJO_COLS; c++)
 		{
@@ -117,9 +123,10 @@ void oqb_estado(u32 estado, u32 barras)
 	const u16 *t = oqb_textos[estado][idioma];
 	const bool falla = estado >= OQB_FALLA_SD;
 
-	for (int x = X_TEXTO - 4; x < 474; x++)
+	for (int x = X_TEXTO - 4; hay_texto && x < 474; x++)
 		for (int y = 415; y < 585; y++)
 			punto(x, y, FONDO);
+	hay_texto = true;
 
 	texto(t[0], X_TEXTO, 461, falla ? 0xFFFF9E66 : 0xFFFFFFFF);
 	for (u32 i = 1; i < 4; i++)

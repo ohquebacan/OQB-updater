@@ -41,7 +41,7 @@ extern const u16 oqb_textos[OQB_N_TEXTOS][2][4];
 
 // Lo que escribe la app antes de reiniciar: "CCFF00 es". Lo que no se entienda se ignora.
 void oqb_configurar(const char *txt, u32 largo);
-// El fondo entero: el ojo y el logo.
+// El fondo entero: el ojo y el logo. La pantalla tiene que estar en negro.
 void oqb_fondo();
 // El texto de un estado y, si no es una falla, cuantas barras (de 3) van encendidas.
 void oqb_estado(u32 estado, u32 barras);

@@ -251,8 +251,23 @@ static void leer_apariencia()
 	f_close(&fp);
 }
 
+/* Cuanto tarda cada parte, en ms desde que arranca el chip. Solo si el archivo
+   ya existe en la SD: nadie lo tiene salvo quien lo pone para medir. */
+static void anotar_tiempos(const u32 *t)
+{
+	FIL fp;
+	char txt[128];
+	UINT n = 0;
+	if (f_open(&fp, "config/aio-switch-updater/reinicio-tiempos.txt", FA_WRITE | FA_OPEN_EXISTING))
+		return;
+	s_printf(txt, "inicio %d sd %d pantalla %d archivos %d dibujo %d\n", t[0], t[1], t[2], t[3], t[4]);
+	f_write(&fp, txt, strlen(txt), &n);
+	f_close(&fp);
+}
+
 void ipl_main()
 {
+	u32 t[5];
 	// Do initial HW configuration. This is compatible with consecutive reruns without a reset.
 	hw_init();
 
@@ -270,8 +285,12 @@ void ipl_main()
 	// Set bootloader's default configuration.
 	set_default_configuration();
 
+	t[0] = get_tmr_ms();
+
 	// Mount SD Card.
 	h_cfg.errors |= !sd_mount() ? ERR_SD_BOOT_EN : 0;
+
+	t[1] = get_tmr_ms();
 
 	TConf.minervaEnabled = !minerva_init();
 	TConf.FSBuffSize = (TConf.minervaEnabled) ? 0x800000 : 0x10000;
@@ -303,6 +322,8 @@ void ipl_main()
 
 	hidInit();
 	_show_errors();
+	t[2] = get_tmr_ms();
+
 	/* Primero los archivos y despues la pantalla: en una consola con modchip este
 	   payload esta en el lugar de payload.bin hasta que se cambia, y nada de lo
 	   que se dibuja puede impedir que eso pase. */
@@ -321,7 +342,10 @@ void ipl_main()
 
 		leer_apariencia();
 	}
+	else
+		gfx_clear_color(0xFF000000); // puede haber quedado un error escrito
 
+	t[3] = get_tmr_ms();
 	oqb_fondo();
 	if (!bien)
 		oqb_estado((h_cfg.errors & ERR_SD_BOOT_EN) ? OQB_FALLA_SD : OQB_FALLA_OTRA, 0);
@@ -333,7 +357,11 @@ void ipl_main()
 		else {
 			for (u32 i = 1; i <= 3; i++) {
 				oqb_estado(OQB_APLICANDO, i);
-				usleep(500000);
+				if (i == 1) {
+					t[4] = get_tmr_ms();
+					anotar_tiempos(t);
+				}
+				usleep(450000);
 			}
 			oqb_estado(OQB_LISTO, 3);
 			usleep(700000);
