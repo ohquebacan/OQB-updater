@@ -122,4 +122,13 @@ namespace openpakPasos {
         bool grande;
     };
 
+    // Cómo vincular el usuario de la consola: cuatro pasos con su dibujo.
+    class Guia : public vista::Vista
+    {
+    protected:
+        void pintar(const vista::Pincel& p) override;
+    };
+
+    void abrirGuia();
+
 }  // namespace openpakPasos

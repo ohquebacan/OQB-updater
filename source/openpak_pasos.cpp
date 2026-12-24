@@ -261,6 +261,7 @@ namespace openpakPasos {
                 this->grande = !this->grande;
                 this->ayuda(brls::Key::Y, t(this->grande ? "pa_ver_menos" : "pa_ver_codigo"));
             });
+        else if (this->d.boton.empty()) this->accion(t("cu_ver_como"), brls::Key::A, abrirGuia);
     }
 
     void Cuenta::pintar(const Pincel& p)
@@ -282,9 +283,70 @@ namespace openpakPasos {
             p.izq(x + lado + 20.0f, y + lado / 2 + 14.0f, this->d.pie, 16.0f, p.tenue, 170.0f);
         }
         columna(p, this->d.titulo, this->etiqueta, this->vinculada, this->d.sub, this->d.filas, this->grande ? 510.0f : 620.0f);
+        if (!this->vinculada && this->d.boton.empty()) {
+            // El paso 2, resaltado, con lo que abre la guía.
+            const float y = 324.0f, h = 76.0f, der = 1150.0f;
+            p.borde(512.0f, y, der - 512.0f + 8.0f, h, 12.0f, p.acento, 2.0f);
+            const std::string ver = "\uE0E0 " + t("cu_ver_como");
+            const float w = p.pildora(0, 0, ver, p.acento, false);
+            p.pildora(der - 14.0f - w, y + h / 2, ver, p.acento);
+            this->toque(512.0f, y, der - 504.0f, h, abrirGuia);
+            return;
+        }
         if (this->d.boton.empty()) return;
         p.boton(BOTON, BOTON_Y, this->d.boton, true);
         this->toque(BOTON - 178.0f, BOTON_Y - 28.0f, 356.0f, 56.0f, this->alPulsar);
     }
+
+    void Guia::pintar(const Pincel& p)
+    {
+        p.izq(130.0f, 140.0f, t("gu_titulo"), 28.0f, p.texto);
+        p.izq(130.0f, 176.0f, t("gu_sub"), 18.0f, p.tenue);
+        const NVGcolor fondo = Pincel::suave(p.claro, 0.08f), linea = Pincel::suave(p.claro, 0.18f);
+        for (int i = 0; i < 4; ++i) {
+            const float x = 130.0f + i * 262.0f, y = 210.0f, w = 242.0f, h = 160.0f, cx = x + w / 2;
+            p.rect(x, y, w, h, 14.0f, fondo);
+            if (i == 0) {
+                // Ajustes del sistema › Usuarios › Vincular cuenta Nintendo.
+                p.izq(x + 14.0f, y + 20.0f, t("gu_ajustes"), 13.0f, p.tenue, w - 28.0f);
+                p.borde(x + 14.0f, y + 36.0f, 92.0f, 26.0f, 6.0f, p.acento, 2.0f);
+                p.izq(x + 22.0f, y + 49.0f, t("gu_usuarios"), 14.0f, p.texto, 80.0f);
+                for (int k = 0; k < 3; ++k) p.rect(x + 22.0f, y + 76.0f + k * 22.0f, 60.0f, 8.0f, 4.0f, linea);
+                p.rect(x + 116.0f, y + 36.0f, w - 130.0f, 26.0f, 6.0f, linea);
+                p.izq(x + 124.0f, y + 49.0f, t("gu_tu_usuario"), 14.0f, p.texto, w - 146.0f);
+                p.borde(x + 116.0f, y + 72.0f, w - 130.0f, 46.0f, 6.0f, p.acento, 2.0f);
+                p.parrafo(x + 124.0f, y + 78.0f, t("gu_vincular"), 13.0f, p.texto, w - 146.0f, 17.0f);
+            }
+            else if (i == 1) {
+                p.centro(cx, y + 28.0f, "OpenPak", 15.0f, p.acento, w);
+                p.rect(cx - 46.0f, y + 46.0f, 92.0f, 92.0f, 8.0f, p.texto);
+                for (int a = 0; a < 3; ++a)
+                    for (int b = 0; b < 3; ++b)
+                        if ((a + b) % 2 == 0) p.rect(cx - 38.0f + a * 26.0f, y + 54.0f + b * 26.0f, 24.0f, 24.0f, 3.0f, Pincel::suave(p.tenue, 0.9f));
+            }
+            else if (i == 2) {
+                p.borde(cx - 40.0f, y + 14.0f, 80.0f, 132.0f, 14.0f, Pincel::suave(p.claro, 0.4f), 3.0f);
+                p.centro(cx, y + 42.0f, "OpenPak", 12.0f, p.acento, 70.0f);
+                p.rect(cx - 28.0f, y + 60.0f, 56.0f, 10.0f, 3.0f, linea);
+                p.rect(cx - 28.0f, y + 78.0f, 56.0f, 10.0f, 3.0f, linea);
+                p.rect(cx - 28.0f, y + 98.0f, 56.0f, 18.0f, 9.0f, p.acento);
+            }
+            else {
+                p.centro(cx, y + 62.0f, "482 913", 36.0f, p.texto, w);
+                p.pildora(cx - p.pildora(0, 0, t("gu_aceptar"), p.acento, false) / 2, y + 112.0f, t("gu_aceptar"), p.acento);
+            }
+            const std::string n = std::to_string(i + 1);
+            if (i == 0) p.numero(x + 16.0f, y + h + 32.0f, 1);
+            else {
+                p.punto(x + 16.0f, y + h + 32.0f, 16.0f, Pincel::suave(p.tenue, 0.15f));
+                p.centro(x + 16.0f, y + h + 32.0f, n, 16.0f, p.claro, 30.0f);
+            }
+            p.izq(x + 42.0f, y + h + 32.0f, t("gu_" + n), 18.0f, p.texto, w - 42.0f);
+            p.parrafo(x, y + h + 56.0f, t("gu_" + n + "b"), 15.0f, p.tenue, w, 21.0f);
+        }
+        p.parrafo(130.0f, 572.0f, t("gu_nuevo"), 15.0f, p.tenue, 1020.0f, 21.0f);
+    }
+
+    void abrirGuia() { vista::abrir(t("gu_ventana"), new Guia()); }
 
 }  // namespace openpakPasos
