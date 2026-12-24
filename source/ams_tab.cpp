@@ -1,5 +1,7 @@
 #include <algorithm>
 #include "ams_tab.hpp"
+#include "acople.hpp"
+#include "openpak_oqb.hpp"
 #include "estado_pack.hpp"
 #include <memory>
 #include "nexus_tab.hpp"
@@ -227,6 +229,28 @@ void AmsTab::CreateStagedFrames(const std::string& text, const std::string& url,
     }
     else
         stagedFrame->addStage(new ConfirmPage(stagedFrame, text));
+    /* Nexus Bacán y OpenPak: el pack los quita (trae su package3 y su
+       system_settings.ini). Si estaban, se elige aqui si se vuelven a poner, y se
+       hace solo despues del pack y antes del reinicio. Si alguno no se puede (otro
+       Atmosphère, firmware sin probar), la misma pantalla dice por que. */
+    NexusTab::Reponer nexus;
+    openpakOqb::Reponer openpak;
+    auto conNexus = std::make_shared<bool>(false), conOpenPak = std::make_shared<bool>(false);
+    if (this->type == contentType::ams_cfw && !packKey.empty()) {
+        nexus = NexusTab::planReponer(this->nxlinks, this->getPackVersions(), packName, packKey);
+        openpak = openpakOqb::planReponer(this->nxlinks, NexusTab::amsDePack(packName));
+        *conNexus = nexus.tenia && nexus.puede;
+        *conOpenPak = openpak.tenia && openpak.puede;
+        if (nexus.tenia || openpak.tenia) {
+            acople::Datos a;
+            a.sub = "menus/acople/sub_pack"_i18n;
+            a.base = "menus/acople/pack"_i18n;
+            if (nexus.tenia) a.tarjetas.push_back({acople::Tarjeta::Que::Nexus, "menus/acople/nx_si"_i18n, "menus/acople/nx_no"_i18n, nexus.motivo, conNexus});
+            if (openpak.tenia) a.tarjetas.push_back({acople::Tarjeta::Que::OpenPak, "menus/acople/op_si"_i18n, "menus/acople/op_no"_i18n, openpak.motivo, conOpenPak});
+            a.boton = "menus/acople/instalar"_i18n;
+            stagedFrame->addStage(new acople::Elegir(stagedFrame, a));
+        }
+    }
     /* El tema o menu alternativo se conserva siempre al actualizar el pack: sin
        cambiar de firmware sigue funcionando, y borrarlo obligaba a ponerlo de nuevo
        cada vez. Se quita al bajar un firmware (firmware_page). */
@@ -235,7 +259,7 @@ void AmsTab::CreateStagedFrames(const std::string& text, const std::string& url,
             deep_clean::logPaso("=== inicio instalacion pack");
             util::downloadArchive(url, this->type);
         }));
-    // Si el pack sale bien, despues se puede volver a poner Nexus (ver mas abajo).
+    // Si el pack sale bien, despues se vuelve a poner lo elegido (ver mas abajo).
     auto packBien = std::make_shared<bool>(false);
     stagedFrame->addStage(
         new WorkerPage(stagedFrame, "menus/common/extracting"_i18n, [this, packKey, packDate, packBien]() {
@@ -248,29 +272,23 @@ void AmsTab::CreateStagedFrames(const std::string& text, const std::string& url,
                 packVersion::recordInstalled(packKey, packDate);
                 revisarConsola::guardarLista(AMS_FILENAME, packKey, packDate);  // para «Revisar consola»
                 estadoPack::anotarInstalado();  // para saber despues si quedo en uso
+                if (this->type == contentType::ams_cfw && !packKey.empty()) openpakOqb::olvidarRespaldo();  // era del pack anterior
                 /* El pack trae hekate en inglés: se pone en el idioma de la consola. */
                 if (this->type == contentType::ams_cfw && !packKey.empty()) hekateIdioma::trasInstalarPack();
                 btFirmware::alAbrir();  // por si la instalación se llevó el firmware de la radio
                 *packBien = true;
             }
         }));
-    /* Nexus Bacán: el pack lo quita (cambia package3 y system_settings.ini). Si
-       estaba, se ofrece volver a ponerlo aqui mismo, antes del reinicio, para
-       que los juegos del USB sigan abriendo. Solo si el firmware esta en la
-       lista de Nexus y el Atmosphère del pack es el mismo de Nexus; si no, se
-       explica por que y no se toca nada. */
-    if (this->type == contentType::ams_cfw && !packKey.empty()) {
-        const NexusTab::Reponer plan = NexusTab::planReponer(this->nxlinks, this->getPackVersions(), packName, packKey);
-        if (plan.tenia && plan.puede) {
-            auto si = std::make_shared<bool>(false);
-            stagedFrame->addStage(new DialoguePage_optional(stagedFrame, "menus/nexus/reponer_pregunta"_i18n, si));
-            stagedFrame->addStage(new WorkerPage(stagedFrame, "menus/nexus/reponer_trabajando"_i18n, [si, packBien, plan]() {
-                if (*si && *packBien) NexusTab::reponer(plan);
-                ProgressEvent::instance().setStep(ProgressEvent::instance().getMax());
-            }));
-        }
-        else if (plan.tenia)
-            stagedFrame->addStage(new ConfirmPage(stagedFrame, fmt::format("menus/nexus/reponer_no"_i18n, plan.motivo)));
+    // Lo que se eligio volver a poner. Un fallo aqui no corta: el pack ya quedo instalado.
+    if (*conNexus || *conOpenPak) {
+        auto fallos = std::make_shared<std::vector<std::string>>();
+        stagedFrame->addStage(new WorkerPage(stagedFrame, "menus/acople/trabajando"_i18n, [conNexus, conOpenPak, packBien, nexus, openpak, fallos]() {
+            if (!*packBien) return;
+            if (*conNexus)
+                if (const std::string error = NexusTab::reponer(nexus); !error.empty()) fallos->push_back(i18n::getStr("menus/acople/fallo_nexus", error));
+            if (*conOpenPak) acople::ponerOpenPak(openpak, *fallos);
+        }));
+        stagedFrame->addStage(new acople::Fallos(stagedFrame, fallos));
     }
     if (hekate) {
         stagedFrame->addStage(

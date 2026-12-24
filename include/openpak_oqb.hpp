@@ -73,6 +73,26 @@ namespace openpakOqb {
     struct JuegoConParche { std::string nombre; std::vector<unsigned long long> ids; };
     std::vector<JuegoConParche> juegosConParche(const std::vector<std::string>& parches);
 
+    /* Un pack o Nexus pisan el Atmosphère con OpenPak: si estaba, se puede volver a
+       poner en la misma instalación. Solo si el firmware sirve y lo nuevo trae la
+       misma versión de Atmosphère que los zips de OpenPak. */
+    struct Reponer
+    {
+        bool tenia = false;   // había OpenPak
+        bool puede = false;
+        std::string motivo;   // por qué no
+        std::vector<std::pair<std::string, std::string>> urls;  // variante -> enlace
+    };
+    Reponer planReponer(const nlohmann::ordered_json& nxlinks, const std::string& atmosphereNuevo);
+    // En un trabajo, con lo nuevo ya extraído. Devuelve el error; con uno, queda lo nuevo sin OpenPak.
+    std::string reponer(const Reponer& plan);
+
+    /* El respaldo es de lo que había debajo de OpenPak. Al cambiar eso deja de servir:
+       con un pack se olvida; con Nexus se guarda junto al suyo y vuelve con él. */
+    void olvidarRespaldo();
+    void apartarRespaldo(const std::string& carpeta);
+    void recuperarRespaldo(const std::string& carpeta);
+
     // Enlace del Atmosphère con OpenPak para la variante, o "" si no hay.
     std::string urlAtmosphere(const nlohmann::ordered_json& nxlinks, const std::string& variante);
 

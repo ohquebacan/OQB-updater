@@ -14,6 +14,7 @@
 #include <fstream>
 #include <set>
 
+#include "acople.hpp"
 #include "actividad.hpp"
 #include "constants.hpp"
 #include "download.hpp"
@@ -68,7 +69,13 @@ namespace openpakOqb {
             {"nexus-oc", "https://github.com/ohquebacan/OQB-HATS-PACK/releases/download/openpak-prueba/OpenPak-OQB-nexus-oc.zip"},
         };
 
-        const char* const PISADOS[] = {PACKAGE3, FUSEE, HOC_KIP};
+        // Los zips de OpenPak son Atmosphère 1.12.3; el catálogo manda si trae "ams".
+        constexpr const char AMS_OPENPAK[] = "1.12.3";
+        // El overclock se guarda dentro del hoc.kip: se aparta para pasarlo al nuevo.
+        constexpr const char HOC_AJUSTES[] = "/config/aio-switch-updater/openpak/hoc-ajustes.kip";
+
+        // Todo lo que traen los zips (el loader de Nexus, solo los de Nexus).
+        const char* const PISADOS[] = {PACKAGE3, "/atmosphere/stratosphere.romfs", FUSEE, HOC_KIP, "/atmosphere/kips/nexus-loader.kip"};
 
         std::string error;
         std::vector<std::string> notas;
@@ -467,7 +474,7 @@ namespace openpakOqb {
                 if (hay) {
                     const std::string copia = std::string(RESPALDO) + (p + 1);
                     fs::createTree(copia.substr(0, copia.find_last_of('/') + 1));
-                    if (!fs::copyFile(p, copia)) {
+                    if (!acople::respaldar(p, copia)) {
                         error = "No se pudo respaldar " + std::string(p);
                         terminar();
                         return;
@@ -490,10 +497,101 @@ namespace openpakOqb {
         // La barra, a cero antes de cambiar de fase: si no, se vería el 100 % de la descarga.
         ProgressEvent::instance().setStep(0);
         fase = 3;
+        const bool conAjustes = existe(HOC_KIP) && acople::respaldar(HOC_KIP, HOC_AJUSTES);
         extract::extract(CUSTOM_FILENAME, ROOT_PATH, false);
+        if (conAjustes) NexusTab::pasarAjustesHoc(HOC_AJUSTES, HOC_KIP);
+        std::filesystem::remove(HOC_AJUSTES);
         std::filesystem::remove(CUSTOM_FILENAME);
         estadoPack::anotarInstalado();
         terminar();
+    }
+
+    Reponer planReponer(const nlohmann::ordered_json& nxlinks, const std::string& atmosphereNuevo)
+    {
+        Reponer plan;
+        const Estado e = leer(nxlinks);
+        plan.tenia = e.atmosphereSd || e.activo || e.activoOtra;
+        if (!plan.tenia) return plan;
+        for (const char* v : {"normal", "oc", "nexus", "nexus-oc"})
+            if (const std::string u = urlAtmosphere(nxlinks, v); !u.empty()) plan.urls.emplace_back(v, u);
+        std::string ams = AMS_OPENPAK;
+        if (const auto op = nxlinks.find("openpak"); op != nxlinks.end() && op->is_object() && op->contains("ams") && (*op)["ams"].is_string())
+            ams = (*op)["ams"].get<std::string>();
+        if (!e.firmwareOk) plan.motivo = brls::i18n::getStr("menus/acople/no_fw", e.firmware);
+        else if (atmosphereNuevo != ams) plan.motivo = brls::i18n::getStr("menus/acople/no_ams", atmosphereNuevo.empty() ? std::string("?") : atmosphereNuevo, ams);
+        plan.puede = plan.motivo.empty();
+        return plan;
+    }
+
+    void olvidarRespaldo()
+    {
+        fs::removeDir(RESPALDO);
+        std::error_code ec;
+        std::filesystem::remove(RESPALDO_REG, ec);
+    }
+
+    void apartarRespaldo(const std::string& carpeta)
+    {
+        if (!existe(RESPALDO_REG)) return;
+        std::error_code ec;
+        fs::createTree(carpeta);
+        fs::removeDir(carpeta + "respaldo");
+        std::filesystem::remove(carpeta + "respaldo.json", ec);
+        std::string de = RESPALDO;
+        de.pop_back();
+        std::filesystem::rename(de, carpeta + "respaldo", ec);
+        if (!ec) std::filesystem::rename(RESPALDO_REG, carpeta + "respaldo.json", ec);
+        // A medias no sirve: sin respaldo, OpenPak ofrece reinstalar el pack.
+        if (ec) {
+            fs::removeDir(carpeta + "respaldo");
+            olvidarRespaldo();
+        }
+    }
+
+    void recuperarRespaldo(const std::string& carpeta)
+    {
+        olvidarRespaldo();
+        if (!existe(carpeta + "respaldo.json") || !existe(carpeta + "respaldo")) return;
+        std::error_code ec;
+        fs::createTree("/config/aio-switch-updater/openpak/");
+        std::string a = RESPALDO;
+        a.pop_back();
+        std::filesystem::rename(carpeta + "respaldo", a, ec);
+        if (!ec) std::filesystem::rename(carpeta + "respaldo.json", RESPALDO_REG, ec);
+        if (ec) olvidarRespaldo();
+    }
+
+    std::string reponer(const Reponer& plan)
+    {
+        /* La variante se mira ahora, con el pack y Nexus ya puestos: si Nexus no se
+           pudo o no se quiso volver a poner, va la del pack. */
+        const bool oc = NexusTab::conOverclock();
+        const std::string variante = NexusTab::instalado() ? (oc ? "nexus-oc" : "nexus") : (oc ? "oc" : "normal");
+        std::string url;
+        for (const auto& [v, u] : plan.urls)
+            if (v == variante) url = u;
+        if (url.empty()) return brls::i18n::getStr("menus/openpak/no_url");
+        olvidarRespaldo();  // el de antes era de otro Atmosphère
+        ProgressEvent::instance().setStep(0);
+        instalarAtmosphere(url);
+        const std::string otro = acople::tomarError();
+        std::string e = error.empty() ? otro : error;
+        error.clear();
+        if (e.empty()) return e;
+        /* Desde la fase 3 ya se copiaron archivos: vuelve lo que se acababa de instalar,
+           para no arrancar con la mitad de cada uno. */
+        const nlohmann::ordered_json reg = fs::parseJsonFile(RESPALDO_REG);
+        if (fase >= 3 && reg.is_object())
+            for (const char* p : PISADOS) {
+                const std::string copia = std::string(RESPALDO) + (p + 1);
+                if (existe(copia)) {
+                    if (!acople::deshacer(copia, p)) e += " (" + std::string(p) + ")";
+                }
+                else if (!reg.value(p, true)) std::filesystem::remove(p);
+            }
+        olvidarRespaldo();
+        estadoPack::anotarInstalado();
+        return e;
     }
 
     void quitarAtmosphere()
@@ -508,7 +606,9 @@ namespace openpakOqb {
         }
         for (const char* p : PISADOS) {
             const std::string copia = std::string(RESPALDO) + (p + 1);
+            if (std::string(p) == HOC_KIP && existe(copia) && existe(p)) NexusTab::pasarAjustesHoc(p, copia);
             if (existe(copia)) {
+                std::filesystem::remove(std::string(p) + ".aio");  // si esperaba el reinicio, taparía la copia
                 // En la Switch, rename/copia encima de un archivo existente falla.
                 std::filesystem::remove(p);
                 if (!fs::copyFile(copia, p)) {

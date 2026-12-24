@@ -1,5 +1,8 @@
 #include "nexus_tab.hpp"
 
+#include "acople.hpp"
+#include "openpak_oqb.hpp"
+
 #include <switch.h>
 
 #include <algorithm>
@@ -75,6 +78,8 @@ namespace {
     constexpr const char EXOSPHERE[] = "/atmosphere/exosphere.bin";
     // En el zip, las versiones para el pack de overclock vienen aparte y solo se ponen si hace falta.
     constexpr const char ZIP_OC[] = "/nexus-oc/";
+    // El respaldo de OpenPak de antes de Nexus (es del pack): vuelve al quitar Nexus.
+    constexpr const char RESPALDO_OPENPAK[] = "/config/aio-switch-updater/nexus_respaldo/openpak/";
     // Lo escribe Nexus Bacán tras cada escaneo del USB (usb_resumen.cpp).
     constexpr const char RESUMEN_USB[] = "/config/nexusmanager/usb-juegos.json";
     constexpr const char* PISADOS[] = {"/atmosphere/package3", "/atmosphere/stratosphere.romfs", FUSEE, HOC_KIP, EXOSPHERE};
@@ -125,6 +130,7 @@ namespace {
             if (!o.write(b.data(), b.size())) return false;
         }
         std::error_code ec;
+        std::filesystem::remove(hacia, ec);  // en la Switch, rename no pisa uno existente
         std::filesystem::rename(tmp, hacia, ec);
         return !ec;
     }
@@ -538,7 +544,7 @@ namespace {
     /* Extrae el zip de Nexus ya descargado y deja todo listo: respaldo del pack
        (si Nexus no estaba), OC, system_settings.ini, hekate_ipl.ini y registro.
        Lo usan la instalacion de la seccion Nexus USB y la de despues de un pack. */
-    void extraerNexus(const std::string& url, const std::string& fecha, std::shared_ptr<std::string> sinAcceso)
+    void extraerNexus(const std::string& url, const std::string& fecha, std::shared_ptr<std::string> sinAcceso, bool trasPack = false)
     {
         if (!util::isArchive(CUSTOM_FILENAME)) {
             ProgressEvent::instance().setStatusCode(STATUS_INCOMPLETE_DOWNLOAD);
@@ -555,7 +561,8 @@ namespace {
            nueva encima, o puesto a mano), los archivos de ahora son de
            Nexus y no se respaldan. Sin respaldo, volver al pack normal lo
            reinstala desde Packs y firmwares. */
-        const bool yaEstaba = iniTieneUsb();
+        // Recien instalado un pack, lo que hay es del pack aunque el .ini siga con el USB.
+        const bool yaEstaba = !trasPack && iniTieneUsb();
         if (!yaEstaba) {
             fs::removeDir(RESPALDO);
             fs::createTree(std::string(RESPALDO) + "atmosphere/");
@@ -565,11 +572,13 @@ namespace {
             for (const char* p : PISADOS) {
                 const bool hay = existe(p);
                 habia[p] = hay;
-                if (hay) fs::copyFile(p, std::string(RESPALDO) + (p + 1));
+                if (hay) acople::respaldar(p, std::string(RESPALDO) + (p + 1));
             }
             reg["respaldo"] = habia;
             reg["pack_base"] = packVersion::current();
+            openpakOqb::apartarRespaldo(RESPALDO_OPENPAK);
         }
+        else openpakOqb::olvidarRespaldo();  // era de la version anterior de Nexus
         const bool habiaFusee = existe(FUSEE);
         /* Si el zip nuevo no trae el loader de Nexus (una versión anterior a
            la 1.4.0), no debe quedar el de antes ni su línea en hekate. */
@@ -613,7 +622,7 @@ namespace {
         ProgressEvent::instance().setStep(ProgressEvent::instance().getMax());
     }
 
-    void instalar(const std::string& url, const std::string& fecha, bool erista, const std::string& zipLocal = "", bool sinExplica = false)
+    void instalar(const std::string& url, const std::string& fecha, bool erista, const openpakOqb::Reponer& openpak, const std::string& zipLocal = "", bool sinExplica = false)
     {
         brls::StagedAppletFrame* frame = new MarcoEtapas();
         frame->setTitle("menus/nexus/instalar"_i18n);
@@ -632,6 +641,16 @@ namespace {
             d.respuesta = "menus/nexus/in_r"_i18n;
             d.boton = "menus/nexus/instalar_titulo"_i18n;
             frame->addStage(new Explica(frame, d));
+        }
+        // Tenia OpenPak: Nexus trae su propio Atmosphère y lo pisa. Se ofrece mantenerlo.
+        auto conOpenPak = std::make_shared<bool>(openpak.tenia && openpak.puede);
+        if (openpak.tenia) {
+            acople::Datos a;
+            a.sub = "menus/acople/sub_nexus"_i18n;
+            a.base = "Nexus Bacán";
+            a.tarjetas = {{acople::Tarjeta::Que::OpenPak, "menus/acople/op_si"_i18n, "menus/acople/op_no"_i18n, openpak.motivo, conOpenPak}};
+            a.boton = "menus/nexus/instalar_titulo"_i18n;
+            frame->addStage(new acople::Elegir(frame, a));
         }
         frame->addStage(new WorkerPage(frame, "menus/common/downloading"_i18n, [url, zipLocal]() {
             if (!zipLocal.empty() && existe(zipLocal)) {
@@ -660,6 +679,13 @@ namespace {
             }
             ProgressEvent::instance().setStep(ProgressEvent::instance().getMax());
         }));
+        if (openpak.tenia && openpak.puede) {
+            auto fallos = std::make_shared<std::vector<std::string>>();
+            frame->addStage(new WorkerPage(frame, "menus/acople/trabajando"_i18n, [openpak, conOpenPak, fallos]() {
+                if (*conOpenPak) acople::ponerOpenPak(openpak, *fallos);
+            }));
+            frame->addStage(new acople::Fallos(frame, fallos));
+        }
         frame->addStage(new ConfirmPage_AmsUpdate(frame, "menus/nexus/instalado_reinicia"_i18n, erista));
         brls::Application::pushView(frame);
     }
@@ -690,9 +716,13 @@ namespace {
                 const std::string copia = std::string(RESPALDO) + (p + 1);
                 // El overclock que se ajusto con Nexus puesto sigue igual con el hoc.kip original.
                 if (std::string(p) == HOC_KIP && existe(copia) && existe(p)) pasarAjustesHoc(p, copia);
-                if (existe(copia)) fs::copyFile(copia, p);
+                if (existe(copia)) {
+                    std::filesystem::remove(std::string(p) + ".aio");  // si esperaba el reinicio, taparia la copia
+                    fs::copyFile(copia, p);
+                }
                 else if (!reg["respaldo"].value(p, true)) std::filesystem::remove(p);
             }
+            openpakOqb::recuperarRespaldo(RESPALDO_OPENPAK);
             ponerUsbEnIni(false);
             ponerLoaderEnHekate(false);
             std::filesystem::remove(KIP_NEXUS);
@@ -1583,12 +1613,7 @@ NexusTab::Reponer NexusTab::planReponer(const nlohmann::ordered_json& nxlinks, c
        Nexus: el zip trae su propio package3, y uno de otra version encima de un
        pack para un firmware nuevo podria dejar la consola sin arrancar. El del
        pack sale de su nombre en el catalogo («... · AMS 1.12.2»). */
-    std::string amsPack;
-    {
-        std::smatch m;
-        static const std::regex re(R"(AMS\s*([0-9]+(?:\.[0-9]+)+))", std::regex::icase);
-        if (std::regex_search(packName, m, re)) amsPack = m[1].str();
-    }
+    const std::string amsPack = amsDePack(packName);
     const std::string amsNexus = texto(datos, "atmosphere");
     if (amsPack.empty() || amsNexus.empty() || amsPack != amsNexus) {
         plan.motivo = fmt::format("menus/nexus/reponer_ams"_i18n, amsPack.empty() ? "?" : amsPack, amsNexus.empty() ? "?" : amsNexus);
@@ -1603,11 +1628,42 @@ NexusTab::Reponer NexusTab::planReponer(const nlohmann::ordered_json& nxlinks, c
     return plan;
 }
 
-void NexusTab::reponer(const Reponer& plan)
+std::string NexusTab::amsDePack(const std::string& nombre)
+{
+    std::smatch m;
+    static const std::regex re(R"(AMS\s*([0-9]+(?:\.[0-9]+)+))", std::regex::icase);
+    return std::regex_search(nombre, m, re) ? m[1].str() : "";
+}
+
+bool NexusTab::conOverclock() { return packConOverclock(); }
+
+bool NexusTab::pasarAjustesHoc(const std::string& desde, const std::string& hacia) { return ::pasarAjustesHoc(desde, hacia); }
+
+std::string NexusTab::reponer(const Reponer& plan)
 {
     util::downloadArchive(plan.url, contentType::custom);
-    if (ProgressEvent::instance().getStatusCode() > 399) return;
-    extraerNexus(plan.url, plan.fecha, std::make_shared<std::string>());
+    std::string error = acople::tomarError();
+    if (!error.empty()) return error;
+    // Lo que se puede saber antes de tocar nada; de ahi en mas ya hay respaldo.
+    if (!util::isArchive(CUSTOM_FILENAME)) return util::getErrorMessage(STATUS_INCOMPLETE_DOWNLOAD);
+    if (!extract::hayEspacioPara(CUSTOM_FILENAME)) return util::getErrorMessage(STATUS_NO_SPACE);
+    extraerNexus(plan.url, plan.fecha, std::make_shared<std::string>(), true);
+    error = acople::tomarError();
+    if (error.empty()) return error;
+    /* Quedo a medias sobre un pack recien puesto: vuelve lo del pack, para no
+       arrancar con archivos de los dos. */
+    const nlohmann::ordered_json reg = registro();
+    for (const char* p : PISADOS) {
+        const std::string copia = std::string(RESPALDO) + (p + 1);
+        if (existe(copia)) {
+            if (!acople::deshacer(copia, p)) error += " (" + std::string(p) + ")";
+        }
+        else if (reg.contains("respaldo") && reg["respaldo"].is_object() && !reg["respaldo"].value(p, true)) std::filesystem::remove(p);
+    }
+    ponerUsbEnIni(false);
+    ponerLoaderEnHekate(false);
+    std::filesystem::remove(KIP_NEXUS);
+    return error;
 }
 
 void NexusTab::aplicarPrueba(nlohmann::ordered_json& nxlinks)
@@ -1734,7 +1790,12 @@ void NexusTab::armar()
         return t.find("[SEMI-STOCK CFW]") != std::string::npos && t.find("[EMUNAND CFW]") != std::string::npos;
     };
     const bool sinPackOqb = clavePack.empty() && !pareceNuestro();
-    auto intentar = [bloqueo, url, publicada, erista, zipLocal, reinstalarPack, sinPackOqb, clavePack]() {
+    /* Si tiene OpenPak, Nexus lo pisa: el plan para volver a ponerlo se mira al
+       instalar (solo su parte del catalogo, que entero pesa cerca de 1 MB). */
+    nlohmann::ordered_json deOpenPak = nlohmann::ordered_json::object();
+    if (this->nxlinks.is_object() && this->nxlinks.contains("openpak")) deOpenPak["openpak"] = this->nxlinks["openpak"];
+    const auto planOpenPak = [deOpenPak, ams = texto(datos, "atmosphere")]() { return openpakOqb::planReponer(deOpenPak, ams); };
+    auto intentar = [bloqueo, url, publicada, erista, zipLocal, reinstalarPack, sinPackOqb, clavePack, planOpenPak]() {
         const std::string b = bloqueo();
         /* Nexus se publica probado con el pack al día (Atmosphère, hekate y su
            emummc van juntos): sobre un pack viejo es probable que la emuNAND no
@@ -1755,8 +1816,8 @@ void NexusTab::armar()
                     if (!reinstalarPack || !reinstalarPack(clavePack)) aviso("menus/nexus/pack_oc_manual"_i18n);
                 });
             });
-            d->addButton("menus/nexus/sin_pack_igual"_i18n, [d, url, publicada, erista, zipLocal](brls::View*) {
-                d->close([url, publicada, erista, zipLocal]() { instalar(url, publicada, erista, zipLocal, true); });
+            d->addButton("menus/nexus/sin_pack_igual"_i18n, [d, url, publicada, erista, planOpenPak, zipLocal](brls::View*) {
+                d->close([url, publicada, erista, planOpenPak, zipLocal]() { instalar(url, publicada, erista, planOpenPak(), zipLocal, true); });
             });
             d->setCancelable(true);
             d->open();
@@ -1764,13 +1825,13 @@ void NexusTab::armar()
         else if (sinPackOqb) {
             VentanaAviso* d = new VentanaAviso("menus/nexus/sin_pack_oqb"_i18n);
             d->addButton("menus/nexus/sin_pack_atras"_i18n, [d](brls::View*) { d->close(); });
-            d->addButton("menus/nexus/sin_pack_igual"_i18n, [d, url, publicada, erista, zipLocal](brls::View*) {
-                d->close([url, publicada, erista, zipLocal]() { instalar(url, publicada, erista, zipLocal, true); });
+            d->addButton("menus/nexus/sin_pack_igual"_i18n, [d, url, publicada, erista, planOpenPak, zipLocal](brls::View*) {
+                d->close([url, publicada, erista, planOpenPak, zipLocal]() { instalar(url, publicada, erista, planOpenPak(), zipLocal, true); });
             });
             d->setCancelable(true);
             d->open();
         }
-        else instalar(url, publicada, erista, zipLocal);
+        else instalar(url, publicada, erista, planOpenPak(), zipLocal);
     };
 
     if (!activo) {

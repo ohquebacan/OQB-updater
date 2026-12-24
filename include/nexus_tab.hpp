@@ -47,8 +47,14 @@ public:
     };
     static Reponer planReponer(const nlohmann::ordered_json& nxlinks, const nlohmann::ordered_json& packVersions,
                                const std::string& packName, const std::string& packKey);
-    // Descarga e instala (se llama desde un WorkerPage).
-    static void reponer(const Reponer& plan);
+    // Descarga e instala (se llama desde un WorkerPage). Devuelve el error; con uno, queda el pack solo.
+    static std::string reponer(const Reponer& plan);
+    // La version del Atmosphère de un pack, de su nombre en el catalogo («... · AMS 1.12.3»).
+    static std::string amsDePack(const std::string& nombre);
+    // El pack de la consola es el de overclock.
+    static bool conOverclock();
+    // Pasa los ajustes del overclock de un hoc.kip a otro (de la misma version).
+    static bool pasarAjustesHoc(const std::string& desde, const std::string& hacia);
 
     /* Prueba sin publicar: si existe /config/aio-switch-updater/nexus_bacan_prueba.json,
        reemplaza la entrada "nexus_bacan" del catalogo. Puede traer "zip_local"
