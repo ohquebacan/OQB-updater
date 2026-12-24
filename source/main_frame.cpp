@@ -651,7 +651,7 @@ MainFrame::MainFrame() : TabFrame()
     /* Ports (4.6.0): fuera de Apps, en su propia seccion, con los juegos en
        varias partes ya agrupados. Solo si el catalogo trae "ports". */
     if (!util::getBoolValue(hideStatus, "apps") && ports::disponible(nxlinks)) {
-        this->addTab("menus/ports/menu"_i18n, new PortsPage(nxlinks));
+        this->addTab("menus/ports/menu"_i18n, new PortsPage(nxlinks, this->donationUrl));
         entrada(iconos::Icono::Ports);
         arranque::marca("ventana: pestaña ports");
     }

@@ -9,6 +9,8 @@
 #include <string>
 #include <vector>
 
+#include "paginas_comunes.hpp"
+
 /* Pestana Ports (4.6.0): los ports del catalogo como grilla
    de portadas, con chips (L/R) y buscador (X). Los que vienen en varias partes
    («X (PARTE 1)», «X (PARTE 2)») son un solo juego: el catalogo los agrupa en
@@ -119,11 +121,12 @@ namespace ports {
 class PortsPage : public brls::View
 {
 public:
-    explicit PortsPage(const nlohmann::ordered_json& nxlinks);
+    PortsPage(const nlohmann::ordered_json& nxlinks, const std::string& donacion);
     ~PortsPage() override;
 
     void draw(NVGcontext* vg, int x, int y, unsigned width, unsigned height, brls::Style* style, brls::FrameContext* ctx) override;
     void layout(NVGcontext* vg, brls::Style* style, brls::FontStash* stash) override {}
+    void willAppear(bool resetState = false) override;
     brls::View* getDefaultFocus() override { return this; }
     bool onTouchDrag(float dx, float dy, bool fin) override;
 
@@ -149,6 +152,16 @@ private:
     int carr = 0;
     double carrCambio = 0;
     std::vector<int> destacados() const;
+    /* Lo que pasa por el carrusel: los destacados y, entre ellos, la tarjeta para
+       apoyar el proyecto (DONAR), con su QR. Cada vez que se entra cambia de lugar
+       (una de cada tres va primera) y de frase. */
+    static constexpr int DONAR = -1;
+    std::vector<int> tarjetas() const;
+    void sortearDonar();
+    void dibujarDonar(NVGcontext* vg, brls::FrameContext* ctx, float x, float y, float w, float h, bool grande);
+    const std::string donacion;
+    const vista::Qr qrDonar;
+    unsigned lugarDonar = 0, fraseDonar = 0;
     bool hayCarrusel() const;
     /* Stick derecho: recorre la lista rapido, con una barra al costado.
        ZL/ZR: saltan de grupo en grupo segun el orden (letra, mes, tamano). */

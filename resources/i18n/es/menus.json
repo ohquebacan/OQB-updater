@@ -477,6 +477,9 @@
         "listo_sub": "Todo listo para usarse."
     },
     "donar": {
+        "card_1": "OQB Updater es gratis. Escanea y colabora con lo que quieras.",
+        "card_2": "¿Te ahorró tiempo? Un café ayuda a seguir mejorándola.",
+        "card_3": "¿Te gusta la app? Escanea el código y dale una mano.",
         "title": "Invítanos un café",
         "later": "En otra ocasión",
         "support_title": "Apoya el proyecto",

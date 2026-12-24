@@ -1,6 +1,8 @@
 #include "ventana_aviso.hpp"
 #include "ports_page.hpp"
 
+#include "donar_page.hpp"
+
 #include <algorithm>
 #include <sys/stat.h>
 #include <cstring>
@@ -2027,7 +2029,7 @@ namespace ports {
 
 }  // namespace ports
 
-PortsPage::PortsPage(const nlohmann::ordered_json& nxlinks) : nxlinks(nxlinks)
+PortsPage::PortsPage(const nlohmann::ordered_json& nxlinks, const std::string& donacion) : nxlinks(nxlinks), donacion(donacion), qrDonar(donacion)
 {
 #ifdef PRUEBA_ETIQUETAS
     // Solo en compilaciones de prueba: las etiquetas desde la SD si el catalogo no las trae.
@@ -2085,7 +2087,7 @@ PortsPage::PortsPage(const nlohmann::ordered_json& nxlinks) : nxlinks(nxlinks)
         if (this->panelCat) return true;
         if (this->stickActivo()) return true;
         if (this->enCarrusel) {
-            const int n = this->destacados().size();
+            const int n = this->tarjetas().size();
             if (n > 0) this->carr = (this->carr + 1) % n;
             this->carrCambio = ahora();
             return true;
@@ -2172,8 +2174,11 @@ PortsPage::PortsPage(const nlohmann::ordered_json& nxlinks) : nxlinks(nxlinks)
             return true;
         }
         if (this->enCarrusel) {
-            const auto d = this->destacados();
-            if (!d.empty()) ports::abrir(this->nxlinks, this->todos[d[this->carr % d.size()]]);
+            const auto d = this->tarjetas();
+            if (d.empty()) return true;
+            const int cual = d[this->carr % d.size()];
+            if (cual == DONAR) donar::abrir(this->donacion, false);
+            else ports::abrir(this->nxlinks, this->todos[cual]);
             return true;
         }
         const auto v = this->visibles();
@@ -2304,6 +2309,64 @@ std::vector<int> PortsPage::destacados() const
         return fa < fb;
     });
     return out;
+}
+
+std::vector<int> PortsPage::tarjetas() const
+{
+    std::vector<int> out = this->destacados();
+    // Dentro de una categoria se ven solo sus juegos.
+    if (this->donacion.empty() || out.empty() || this->cat.tipo != 0) return out;
+    // De cada tres veces, una va primera; las otras, en cualquier lugar de los que siguen.
+    const size_t lugar = this->lugarDonar % 3 == 0 ? 0 : 1 + (this->lugarDonar / 3) % out.size();
+    out.insert(out.begin() + lugar, DONAR);
+    return out;
+}
+
+void PortsPage::sortearDonar()
+{
+    u32 azar[2] = {};
+    randomGet(azar, sizeof(azar));
+    this->lugarDonar = azar[0];
+    this->fraseDonar = azar[1] % 3;
+}
+
+void PortsPage::willAppear(bool resetState)
+{
+    brls::View::willAppear(resetState);
+    // Al volver de una tarjeta del carrusel se queda como estaba: no cambia lo elegido.
+    if (this->enCarrusel) return;
+    this->sortearDonar();
+    this->carr = 0;
+    this->carrCambio = ahora();
+}
+
+/* La tarjeta para apoyar el proyecto: el QR donde va la portada. En las de al
+   lado, mas chica, solo el codigo y el titulo; con A se ve entera. */
+void PortsPage::dibujarDonar(NVGcontext* vg, brls::FrameContext* ctx, float x, float y, float w, float h, bool grande)
+{
+    using vista::Pincel;
+    const Pincel p = Pincel::de(vg, ctx, this);
+    p.rect(x, y, w, h, 18.0f, this->a(oqb::tarjetaFila()));
+    p.rect(x, y, w, h, 18.0f, Pincel::suave(p.fuerte, 0.12f));
+    p.borde(x, y, w, h, 18.0f, Pincel::suave(p.fuerte, 0.55f), 1.5f);
+    const std::string titulo = "menus/donar/title"_i18n;
+    if (!grande) {
+        const float lado = 108.0f;
+        this->qrDonar.dibujar(p, x + (w - lado) / 2, y + 10.0f, lado);
+        p.centro(x + w / 2, y + 133.0f, titulo, 15.0f, p.texto, w - 20.0f);
+        p.centro(x + w / 2, y + 152.0f, "menus/donar/support_title"_i18n, 13.0f, p.acento, w - 20.0f);
+        return;
+    }
+    const float lado = 148.0f, margen = 10.0f, tx = x + margen + lado + 18.0f, tw = x + w - 16.0f - tx;
+    this->qrDonar.dibujar(p, x + margen, y + margen, lado);
+    p.izq(tx, y + 28.0f, "menus/donar/support_title"_i18n, 14.0f, p.acento, tw);
+    if (const int letra = vista::letraGrande(vg); letra >= 0) nvgFontFaceId(vg, letra);
+    p.izq(tx, y + 59.0f, titulo, 33.0f, p.texto, tw);
+    nvgFontFaceId(vg, ctx->fontStash->regular);
+    const std::string frase = i18n::getStr("menus/donar/card_" + std::to_string(this->fraseDonar + 1));
+    // Hasta tres renglones: en otros idiomas, la letra baja un punto.
+    const float tam = p.parrafo(tx, 0.0f, frase, 15.0f, p.claro, tw, 21.0f, false) > 63.0f ? 13.5f : 15.0f;
+    p.parrafo(tx, y + 86.0f, frase, tam, p.claro, tw, tam * 1.4f);
 }
 
 bool PortsPage::hayCarrusel() const
@@ -2500,7 +2563,7 @@ void PortsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
         this->stickX = st.x / 32767.0f;
         this->stickY = st.y / 32767.0f;
     }
-    const auto dest = this->destacados();
+    const auto dest = this->tarjetas();
     if (this->carr >= (int)dest.size()) this->carr = 0;
     if (!this->hayCarrusel()) this->enCarrusel = false;
     if (conFoco && !this->enCarrusel) {
@@ -2628,7 +2691,7 @@ void PortsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
         const float chicoW = (lw - grandeW - 2 * gap) / 2;
         const int n = dest.size();
         for (int k = 0; k < std::min(3, n); ++k) {
-            ports::Port& p = this->todos[dest[(this->carr + k) % n]];
+            const int cual = dest[(this->carr + k) % n];
             const float cx = k == 0 ? lx : lx + grandeW + gap + (k - 1) * (chicoW + gap);
             const float w = k == 0 ? grandeW : chicoW;
             Desliz::zona(this, cx, ly, w, alto, zonaTop, chipsY, [this, k, n] {
@@ -2637,6 +2700,18 @@ void PortsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
                 this->carrCambio = ahora();
                 pulsar(GLFW_GAMEPAD_BUTTON_A);
             });
+            if (k == 0 && this->enCarrusel && conFoco) {
+                nvgBeginPath(vg);
+                nvgRoundedRect(vg, cx - 5.0f, ly - 5.0f, w + 10.0f, alto + 10.0f, 22.0f);
+                nvgStrokeColor(vg, foco);
+                nvgStrokeWidth(vg, 3.0f);
+                nvgStroke(vg);
+            }
+            if (cual == DONAR) {
+                this->dibujarDonar(vg, ctx, cx, ly, w, alto, k == 0);
+                continue;
+            }
+            ports::Port& p = this->todos[cual];
             // La portada difuminada de fondo, oscurecida para que se lea encima.
             const int img = this->portada(vg, p), detras = this->fondoDe(vg, p);
             nvgBeginPath(vg);
@@ -2652,13 +2727,6 @@ void PortsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
             nvgStrokeColor(vg, this->a(oqb::velo(75)));
             nvgStrokeWidth(vg, 1.5f);
             nvgStroke(vg);
-            if (k == 0 && this->enCarrusel && conFoco) {
-                nvgBeginPath(vg);
-                nvgRoundedRect(vg, cx - 5.0f, ly - 5.0f, w + 10.0f, alto + 10.0f, 22.0f);
-                nvgStrokeColor(vg, foco);
-                nvgStrokeWidth(vg, 3.0f);
-                nvgStroke(vg);
-            }
             const float lado = k == 0 ? 140.0f : 100.0f;
             const float ix = k == 0 ? cx + 14.0f : cx + (w - lado) / 2, iy = ly + (k == 0 ? 14.0f : 10.0f);
             nvgBeginPath(vg);

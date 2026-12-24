@@ -21,7 +21,7 @@ namespace {
     class Cafe : public vista::Vista
     {
     public:
-        explicit Cafe(const std::string& url) : qr(url)
+        Cafe(const std::string& url, bool espera) : qr(url), espera(espera ? ESPERA : 0)
         {
             this->accion("menus/donar/later"_i18n, brls::Key::A, [this] { this->cerrar(); });
             this->accion("brls/hints/back"_i18n, brls::Key::B, [this] { this->cerrar(); });
@@ -156,12 +156,13 @@ namespace {
             nvgRestore(vg);
         }
 
-        long falta() const { return ESPERA - (long)std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - this->desde).count(); }
+        long falta() const { return this->espera - (long)std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - this->desde).count(); }
         void cerrar()
         {
             if (this->falta() <= 0) brls::Application::popView();
         }
         const vista::Qr qr;
+        const long espera;
         const std::chrono::steady_clock::time_point desde = std::chrono::steady_clock::now();
     };
 
@@ -169,7 +170,7 @@ namespace {
 
 namespace donar {
 
-    void abrir(const std::string& url) { vista::abrir("menus/donar/support_title"_i18n, new Cafe(url)); }
+    void abrir(const std::string& url, bool espera) { vista::abrir("menus/donar/support_title"_i18n, new Cafe(url, espera)); }
 
     void showIfDue(const std::string& url)
     {

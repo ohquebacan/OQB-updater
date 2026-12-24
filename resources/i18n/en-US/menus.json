@@ -456,6 +456,9 @@
         "listo_sub": "Everything is ready to use."
     },
     "donar": {
+        "card_1": "OQB Updater is free. Scan it and give whatever you like.",
+        "card_2": "Did it save you time? A coffee helps keep it improving.",
+        "card_3": "Do you like the app? Scan the code and lend a hand.",
         "title": "Buy us a coffee",
         "later": "Maybe later",
         "support_title": "Support the project",
