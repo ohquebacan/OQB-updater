@@ -285,7 +285,7 @@ bool OpenPakTab::working(const nlohmann::ordered_json& nxlinks)
 bool OpenPakTab::necesita() { return algoPendiente; }
 
 NVGcolor OpenPakTab::colorTitulos() { return oqb::oscuro() ? nvgRGB(84, 214, 196) : nvgRGB(10, 116, 104); }
-NVGcolor OpenPakTab::colorAviso() { return oqb::oscuro() ? nvgRGB(242, 211, 152) : nvgRGB(122, 86, 30); }
+NVGcolor OpenPakTab::colorAviso() { return oqb::oscuro() ? nvgRGB(255, 158, 102) : nvgRGB(178, 78, 20); }
 
 std::string OpenPakTab::firmaTodo(const openpakOqb::Estado& e) const
 {
@@ -453,7 +453,7 @@ namespace {
                 for (const Paso& p : this->pasos) {
                     nvgBeginPath(vg);
                     nvgRoundedRect(vg, bx, y + 171.0f, 34.0f, 8.0f, 4.0f);
-                    nvgFillColor(vg, this->a(p.listo ? oqb::verdeTexto() : !p.accion.empty() ? oqb::acentoFuerte() : oqb::velo(60)));
+                    nvgFillColor(vg, this->a(p.listo ? oqb::verdeTexto() : aviso));
                     nvgFill(vg);
                     bx += 44.0f;
                 }
@@ -471,8 +471,9 @@ namespace {
                 nvgRoundedRect(vg, px, py, PASO, 60.0f, 14.0f);
                 nvgFillColor(vg, this->a(oscuro ? nvgRGB(24, 33, 36) : nvgRGB(250, 253, 253)));
                 nvgFill(vg);
+                // Lo que falta, en coral; del tema, solo el botón del paso que toca.
                 const bool toca = !p.accion.empty();
-                NVGcolor c = p.listo ? oqb::verdeTexto() : toca ? oqb::acentoClaro() : aviso;
+                NVGcolor c = p.listo ? oqb::verdeTexto() : aviso;
                 if (!p.listo) {
                     NVGcolor orilla = c;
                     orilla.a = toca ? 0.8f : 0.45f;

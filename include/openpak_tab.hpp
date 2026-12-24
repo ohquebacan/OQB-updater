@@ -42,7 +42,7 @@ public:
 
     // Falta algo que hacer (reiniciar, reaplicar…): el menú la marca en dorado.
     static bool necesita();
-    // Los de OpenPak: el verde agua de los títulos y el arena de lo que falta.
+    // Los de OpenPak: el verde agua de los títulos y el coral de lo que falta.
     static NVGcolor colorTitulos();
     static NVGcolor colorAviso();
 

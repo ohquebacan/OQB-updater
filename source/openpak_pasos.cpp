@@ -131,7 +131,10 @@ namespace openpakPasos {
         for (int i = 0; i < 3; ++i) {
             nvgBeginPath(vg);
             nvgRoundedRect(vg, px, cy - 4.0f, ancho, 8.0f, 4.0f);
-            nvgFillColor(vg, this->a(this->logo[i] == Pieza::Hecha ? oqb::verdeTexto() : i == this->paso ? oqb::acentoFuerte() : oqb::velo(45)));
+            // Como en la portada: lo que falta, en coral; el de esta pantalla, más vivo.
+            NVGcolor c = this->logo[i] == Pieza::Hecha ? oqb::verdeTexto() : OpenPakTab::colorAviso();
+            if (this->logo[i] != Pieza::Hecha && i != this->paso) c.a = 0.35f;
+            nvgFillColor(vg, this->a(c));
             nvgFill(vg);
             px += ancho + hueco;
         }
