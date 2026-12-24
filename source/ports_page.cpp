@@ -2316,8 +2316,10 @@ std::vector<int> PortsPage::tarjetas() const
     std::vector<int> out = this->destacados();
     // Dentro de una categoria se ven solo sus juegos.
     if (this->donacion.empty() || out.empty() || this->cat.tipo != 0) return out;
-    // De cada tres veces, una va primera; las otras, en cualquier lugar de los que siguen.
-    const size_t lugar = this->lugarDonar % 3 == 0 ? 0 : 1 + (this->lugarDonar / 3) % out.size();
+    /* Casi siempre entre las tres que se ven al entrar: la mitad de las veces primera y
+       35 % segunda o tercera. El resto, más adelante. */
+    const size_t suerte = this->lugarDonar % 100, resto = this->lugarDonar / 100, n = out.size();
+    const size_t lugar = suerte < 50 ? 0 : suerte < 85 || n < 3 ? std::min(n, 1 + resto % 2) : 3 + resto % (n - 2);
     out.insert(out.begin() + lugar, DONAR);
     return out;
 }

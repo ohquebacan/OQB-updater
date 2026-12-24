@@ -154,7 +154,7 @@ private:
     std::vector<int> destacados() const;
     /* Lo que pasa por el carrusel: los destacados y, entre ellos, la tarjeta para
        apoyar el proyecto (DONAR), con su QR. Cada vez que se entra cambia de lugar
-       (una de cada tres va primera) y de frase. */
+       (casi siempre entre las tres primeras) y de frase. */
     static constexpr int DONAR = -1;
     std::vector<int> tarjetas() const;
     void sortearDonar();
