@@ -2171,6 +2171,13 @@
         "o_quitar_sub": "Vuelve lo que tenías antes"
     },
     "openpak_vivo": {
+        "ver_todo": "Ver todo",
+        "ver_online": "Solo en línea",
+        "sin_online": "Sin online",
+        "sub_todo": "{} con algo abierto · {} juegos y apps",
+        "nadie_online": "Nadie está en un juego en línea ahora mismo. Toca X para ver todo lo que hay abierto.",
+        "en_linea": "en línea",
+        "sin_nada": "Conectados sin nada abierto",
         "ventana": "OpenPak · En línea ahora",
         "personas": "personas en línea",
         "persona": "persona en línea",

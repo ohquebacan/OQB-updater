@@ -218,7 +218,7 @@ namespace openpakCatalogo {
         return true;
     }
 
-    void quitarSinOnline(EnVivo& v, const std::vector<Titulo>& catalogo)
+    void marcarSinOnline(EnVivo& v, const std::vector<Titulo>& catalogo)
     {
         const auto fuera = [&catalogo](const EnVivo::Juego& j) {
             return std::any_of(catalogo.begin(), catalogo.end(), [&j](const Titulo& t) {
@@ -226,7 +226,12 @@ namespace openpakCatalogo {
                 return std::any_of(t.ids.begin(), t.ids.end(), [&j](std::uint64_t id) { return id && (id == j.id || id == j.icono); });
             });
         };
-        v.juegos.erase(std::remove_if(v.juegos.begin(), v.juegos.end(), fuera), v.juegos.end());
+        for (auto& j : v.juegos) j.conOnline = !fuera(j);
+    }
+
+    void quitarSinOnline(EnVivo& v)
+    {
+        v.juegos.erase(std::remove_if(v.juegos.begin(), v.juegos.end(), [](const auto& j) { return !j.conOnline; }), v.juegos.end());
     }
 
 }  // namespace openpakCatalogo

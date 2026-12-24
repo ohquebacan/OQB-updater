@@ -103,6 +103,7 @@ namespace vista {
         bool conFoco = true;
         void lista(const Pincel& p, const Zona& z);
         void elegir(int i);
+        void alInicio() { this->elegida = 0, this->pos = this->meta = 0.0f; }  // la lista es otra
         int elegida = 0;
 
     private:

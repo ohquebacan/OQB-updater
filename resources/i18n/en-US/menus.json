@@ -2150,6 +2150,13 @@
         "o_quitar_sub": "Brings back what you had"
     },
     "openpak_vivo": {
+        "ver_todo": "Show all",
+        "ver_online": "Online games only",
+        "sin_online": "No online",
+        "sub_todo": "{} with something open · {} games and apps",
+        "nadie_online": "Nobody is in an online game right now. Press X to see everything that is open.",
+        "en_linea": "online",
+        "sin_nada": "Connected with nothing open",
         "ventana": "OpenPak · Online now",
         "personas": "people online",
         "persona": "person online",

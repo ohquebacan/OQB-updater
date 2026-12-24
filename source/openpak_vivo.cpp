@@ -2,6 +2,7 @@
 
 #include <borealis.hpp>
 
+#include <algorithm>
 #include <atomic>
 #include <condition_variable>
 #include <filesystem>
@@ -39,7 +40,7 @@ namespace {
             unsigned cambio = 0;  // sube cada vez que algo de esto cambia
             unsigned vuelta = 0;  // sube con cada lectura buena
             bool intento = false, fallo = false;
-            EnVivo vivo;
+            EnVivo todos, vivo;  // todo lo abierto, y solo lo que se juega en línea
             std::set<unsigned long long> instalados;
         };
 
@@ -114,17 +115,20 @@ namespace {
                                   openpakCatalogo::leerEnVivo(s, vivo);
                 if (this->cancelar) return;
                 fallos = bien ? 0 : fallos + 1;
-                openpakCatalogo::quitarSinOnline(vivo, catalogo);
+                openpakCatalogo::marcarSinOnline(vivo, catalogo);
                 {
                     std::lock_guard<std::mutex> lock(this->m);
                     this->foto.intento = true;
                     this->foto.fallo = !bien;
                     ++this->foto.cambio;
                     if (bien) {
-                        this->foto.vivo = vivo;
+                        this->foto.todos = this->foto.vivo = vivo;
+                        openpakCatalogo::quitarSinOnline(this->foto.vivo);
                         ++this->foto.vuelta;
                     }
                 }
+                // Primero las de la lista que se abre.
+                std::stable_partition(vivo.juegos.begin(), vivo.juegos.end(), [](const auto& j) { return j.conOnline; });
                 for (const auto& j : vivo.juegos) {
                     if (this->cancelar) return;
                     const std::uint64_t id = j.icono ? j.icono : j.id;
@@ -179,15 +183,33 @@ namespace {
                 this->ultimo = ahora;
                 this->seguidor.pedir();
             });
+            this->accion(t("ver_todo"), brls::Key::X, [this] {
+                this->todos = !this->todos;
+                this->alInicio();
+                this->ayuda(brls::Key::X, t(this->todos ? "ver_online" : "ver_todo"));
+            });
         }
 
     protected:
-        int total() const override { return (int)this->foto.vivo.juegos.size(); }
+        int total() const override { return (int)this->viendo().juegos.size() + (this->resto() > 0); }
 
         void fila(const Pincel& p, int i, float y, bool) override
         {
-            const auto& j = this->foto.vivo.juegos[i];
             const float cy = y + ALTO / 2, lado = 52.0f;
+            if (const int n = this->resto(); n > 0) {
+                // Con todo a la vista, la primera es la gente sin nada abierto.
+                if (i == 0) {
+                    p.rect(X, cy - lado / 2, lado, lado, 9.0f, Pincel::suave(p.texto, 0.09f));
+                    p.punto(X + lado / 2, cy - 8.0f, 7.0f, p.tenue);
+                    p.rect(X + lado / 2 - 13.0f, cy + 3.0f, 26.0f, 13.0f, 6.5f, p.tenue);
+                    p.izq(DER - 84.0f, cy + 1.0f, t("en_linea"), 17.0f, p.tenue, 84.0f);
+                    p.der(DER - 96.0f, cy, std::to_string(n), 28.0f, p.texto, 90.0f);
+                    p.izq(X + lado + 20.0f, cy, t("sin_nada"), 22.0f, p.texto, DER - 210.0f - (X + lado + 20.0f));
+                    return;
+                }
+                --i;
+            }
+            const auto& j = this->viendo().juegos[i];
             const std::uint64_t id = j.icono ? j.icono : j.id;
             const auto img = this->imagenes.find(id);
             if (img == this->imagenes.end() || !img->second->dibujar(p, X, cy - lado / 2, lado, 9.0f)) {
@@ -204,6 +226,11 @@ namespace {
                 p.pildora(DER - 210.0f - w, cy, t("lo_tienes"), p.verde);
                 ancho -= w + 16.0f;
             }
+            if (!j.conOnline) {
+                const float w = p.pildora(0, cy, t("sin_online"), p.tenue, false);
+                p.pildora(X + lado + 20.0f + ancho - w, cy, t("sin_online"), p.tenue);
+                ancho -= w + 16.0f;
+            }
             p.izq(X + lado + 20.0f, cy, j.nombre, 22.0f, p.texto, ancho);
         }
 
@@ -215,7 +242,7 @@ namespace {
                 img->poner(std::vector<uint8_t>(jpg.begin(), jpg.end()));
                 this->imagenes[id] = std::move(img);
             }
-            const EnVivo& v = this->foto.vivo;
+            const EnVivo& v = this->viendo();
             const auto centro = [&p](const std::string& s) { p.centro(640.0f, 360.0f, s, 21.0f, p.tenue); };
             if (!this->foto.vuelta) return centro(t(this->foto.intento ? "sin_datos" : "cargando"));
             if (v.enLinea < 0 && v.juegos.empty()) return centro(t("sin_cuenta"));
@@ -238,20 +265,27 @@ namespace {
             const std::string titulo = v.enLinea < 0 ? t("titulo") : t(v.enLinea == 1 ? "persona" : "personas");
             p.izq(tx, 131.0f, titulo, 28.0f, p.texto);
             const int jugando = v.jugando(), juegos = (int)v.juegos.size();
-            const std::string sub = juegos == 0 ? "" : juegos == 1 ? i18n::getStr("menus/openpak_vivo/sub_uno", std::to_string(jugando))
+            const std::string sub = this->todos && juegos > 1 ? i18n::getStr("menus/openpak_vivo/sub_todo", std::to_string(jugando), std::to_string(juegos))
+                                    : juegos == 0 ? "" : juegos == 1 ? i18n::getStr("menus/openpak_vivo/sub_uno", std::to_string(jugando))
                                                                   : i18n::getStr("menus/openpak_vivo/sub", std::to_string(jugando), std::to_string(juegos));
             p.izq(tx, 164.0f, sub, 19.0f, p.tenue);
             if (this->foto.fallo) p.der(DER, 164.0f, t("fallo"), 17.0f, OpenPakTab::colorAviso(), 460.0f);
             else p.der(DER, 164.0f, t("cada_minuto"), 17.0f, p.tenue, 460.0f);
 
             p.raya(X, ARRIBA, DER - X);
-            if (v.juegos.empty()) return centro(t("nadie"));
+            if (this->total() == 0) return centro(t(this->foto.todos.juegos.empty() ? "nadie" : "nadie_online"));
             this->lista(p, {X, ARRIBA, DER - X, ALTO, VISIBLES});
         }
 
     private:
         static constexpr float X = 130.0f, DER = 1150.0f, ARRIBA = 206.0f, ALTO = 72.0f;
         static constexpr int VISIBLES = 6;
+        const EnVivo& viendo() const { return this->todos ? this->foto.todos : this->foto.vivo; }
+
+        // Los conectados que no aparecen en ningún juego. Solo se muestran con «Ver todo».
+        int resto() const { return this->todos ? std::max(0, this->foto.todos.enLinea - this->foto.todos.jugando()) : 0; }
+
+        bool todos = false;
         Seguidor::Foto foto;
         std::map<std::uint64_t, std::unique_ptr<vista::Imagen>> imagenes;
         std::chrono::steady_clock::time_point ultimo{};
