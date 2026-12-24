@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <json.hpp>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -28,11 +29,18 @@ namespace openpakJuegos {
         std::atomic<bool> listo{false};
         Resumen resumen;
         std::string servicio;  // "ok", "partial", "down" o "" (no se sabe)
+        int enLinea = -1;      // cuántos hay conectados, o -1
 
     private:
         std::atomic<bool> cancelar{false};
         std::thread hilo;
     };
+
+    /* Los juegos instalados y los demás ids con que OpenPak conoce a cada uno (uno
+       por región). No baja nada; `completo` es false si el catálogo no se pudo leer
+       ahora. */
+    std::set<unsigned long long> instalados(bool& completo);
+    std::string carpetaCaratulas();
 
     // Sube cada vez que se cierra la página: los cambios ya se vieron.
     int visitas();

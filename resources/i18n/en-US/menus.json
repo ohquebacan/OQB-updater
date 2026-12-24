@@ -2126,6 +2126,8 @@
         "m_reglas": "OpenPak changed its network rules. Choose Re-apply and reboot.",
         "m_cuenta": "You only need to link your user to your OpenPak account.",
         "m_listo": "You can now play online with your account {}.",
+        "m_listo_vivo": "{} people are online. You play as {}.",
+        "btn_vivo": "What they're playing",
         "btn_empezar": "Get started",
         "btn_ams": "Install Atmosphère",
         "btn_juegos": "See my games",
@@ -2144,6 +2146,23 @@
         "o_discord": "Discord",
         "o_creditos": "Credits",
         "o_quitar_sub": "Brings back what you had"
+    },
+    "openpak_vivo": {
+        "ventana": "OpenPak · Online now",
+        "personas": "people online",
+        "persona": "person online",
+        "sub": "{} playing across {} games",
+        "sub_uno": "{} playing one game",
+        "cada_minuto": "Updates every minute",
+        "jugando": "playing",
+        "lo_tienes": "You have it",
+        "cargando": "Checking who is online…",
+        "sin_datos": "Could not read OpenPak. Check your connection and press − to retry.",
+        "sin_cuenta": "OpenPak is not counting players right now. Try again in a while.",
+        "nadie": "Nobody is in a game right now. Open one and be the first.",
+        "fallo": "Could not update. Press − to retry.",
+        "actualizar": "Refresh",
+        "titulo": "Online now"
     },
     "openpak_juegos": {
         "idioma": "en",

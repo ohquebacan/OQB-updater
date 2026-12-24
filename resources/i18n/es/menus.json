@@ -2147,6 +2147,8 @@
         "m_reglas": "OpenPak cambió sus reglas de red. Toca Reaplicar y reinicia.",
         "m_cuenta": "Solo falta vincular tu usuario con tu cuenta de OpenPak.",
         "m_listo": "Ya puedes jugar en línea con tu cuenta {}.",
+        "m_listo_vivo": "Hay {} personas en línea. Juegas como {}.",
+        "btn_vivo": "Qué están jugando",
         "btn_empezar": "Empezar",
         "btn_ams": "Instalar Atmosphère",
         "btn_juegos": "Ver mis juegos",
@@ -2165,6 +2167,23 @@
         "o_discord": "Discord",
         "o_creditos": "Créditos",
         "o_quitar_sub": "Vuelve lo que tenías antes"
+    },
+    "openpak_vivo": {
+        "ventana": "OpenPak · En línea ahora",
+        "personas": "personas en línea",
+        "persona": "persona en línea",
+        "sub": "{} jugando en {} juegos",
+        "sub_uno": "{} jugando en un juego",
+        "cada_minuto": "Se actualiza cada minuto",
+        "jugando": "jugando",
+        "lo_tienes": "Lo tienes",
+        "cargando": "Mirando quién está en línea…",
+        "sin_datos": "No se pudo leer OpenPak. Revisa la conexión y toca − para reintentar.",
+        "sin_cuenta": "OpenPak no está contando a la gente ahora. Prueba en un rato.",
+        "nadie": "Nadie está en un juego ahora mismo. Abre uno y serás el primero.",
+        "fallo": "No se pudo actualizar. Toca − para reintentar.",
+        "actualizar": "Actualizar",
+        "titulo": "En línea ahora"
     },
     "openpak_juegos": {
         "idioma": "es",

@@ -46,4 +46,19 @@ namespace openpakCatalogo {
     // El estado del servicio de Switch en status/live.json: "ok", "partial", "down" o "" si no se sabe.
     std::string estadoSwitch(const std::string& json);
 
+    /* Quién está en línea ahora, del mismo archivo. OpenPak publica cantidades por
+       juego, no nombres. Solo Switch. */
+    struct EnVivo {
+        struct Juego {
+            std::string nombre;
+            std::uint64_t id = 0, icono = 0;
+            int jugando = 0;
+        };
+        int enLinea = -1;           // -1: OpenPak no lo está contando
+        std::vector<Juego> juegos;  // de más a menos gente
+        int jugando() const;
+    };
+    // false si no es el archivo de estado.
+    bool leerEnVivo(const std::string& json, EnVivo& out);
+
 }  // namespace openpakCatalogo

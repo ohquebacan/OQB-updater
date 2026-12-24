@@ -180,4 +180,42 @@ namespace openpakCatalogo {
         return "";
     }
 
+    int EnVivo::jugando() const
+    {
+        int n = 0;
+        for (const auto& j : this->juegos) n += j.jugando;
+        return n;
+    }
+
+    bool leerEnVivo(const std::string& s, EnVivo& out)
+    {
+        out = {};
+        const json j = json::parse(s, nullptr, false);
+        if (!j.is_object()) return false;
+        const auto redes = j.find("Networks");
+        if (redes == j.end() || !redes->is_array()) return false;
+        // Si OpenPak avisa que su cuenta no es de fiar, no se muestra ninguna.
+        const auto ok = j.find("CountsOK");
+        if (ok != j.end() && ok->is_boolean() && !ok->get<bool>()) return true;
+        const auto cantidad = [](const json& o) { return static_cast<int>(std::clamp<std::int64_t>(numero(o, "Players"), 0, 9999999)); };
+        for (const auto& r : *redes) {
+            if (!r.is_object() || texto(r, "ID") != "switch") continue;
+            const auto c = r.find("Counted");
+            if (c != r.end() && c->is_boolean() && c->get<bool>()) out.enLinea = cantidad(r);
+        }
+        if (const auto lista = j.find("Titles"); lista != j.end() && lista->is_array())
+            for (const auto& o : *lista) {
+                if (!o.is_object() || texto(o, "Console") != "Switch") continue;
+                EnVivo::Juego n;
+                n.nombre = texto(o, "Name");
+                n.id = aId(texto(o, "ID"));
+                n.jugando = cantidad(o);
+                const std::string arte = texto(o, "Art"), carpeta = "/titles/icon/";
+                if (arte.compare(0, carpeta.size(), carpeta) == 0) n.icono = aId(arte.substr(carpeta.size()));
+                if (!n.nombre.empty() && n.jugando > 0) out.juegos.push_back(std::move(n));
+            }
+        std::stable_sort(out.juegos.begin(), out.juegos.end(), [](const auto& a, const auto& b) { return a.jugando > b.jugando; });
+        return true;
+    }
+
 }  // namespace openpakCatalogo

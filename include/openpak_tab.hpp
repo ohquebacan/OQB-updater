@@ -28,6 +28,7 @@ private:
     std::chrono::steady_clock::time_point ultimaConsulta{};
     openpakJuegos::Resumen juegos;
     std::string servicio;
+    int enLinea = -1;  // cuántos hay conectados a OpenPak, o -1
     int visitas = 0;  // openpakJuegos::visitas() cuando se armó el resumen
     std::string firmaTodo(const openpakOqb::Estado& e) const;
     void armar();

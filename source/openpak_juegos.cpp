@@ -70,6 +70,20 @@ namespace {
         bool fallo = false;  // tocaba actualizar y no se pudo
     };
 
+    std::set<u64> leerInstalados(const std::atomic<bool>& cancelar)
+    {
+        std::set<u64> out;
+        std::vector<NsApplicationRecord> pagina(128);
+        for (s32 desde = 0; desde < 65536 && !cancelar;) {
+            s32 leidos = 0;
+            if (R_FAILED(nsListApplicationRecord(pagina.data(), static_cast<s32>(pagina.size()), desde, &leidos)) || leidos <= 0) break;
+            for (s32 i = 0; i < leidos; ++i) out.insert(pagina[i].application_id);
+            desde += leidos;
+            if (leidos < static_cast<s32>(pagina.size())) break;
+        }
+        return out;
+    }
+
     Datos cargar(bool forzar, const std::atomic<bool>& cancelar)
     {
         Datos d;
@@ -91,14 +105,7 @@ namespace {
         // La primera vez se anota cómo está todo: desde ahí se cuentan los cambios.
         if (!leerMarcas(leerArchivo(rutaMarcas()), d.marcas) && !d.titulos.empty()) escribir(rutaMarcas(), guardarMarcas(d.titulos));
 
-        std::vector<NsApplicationRecord> pagina(128);
-        for (s32 desde = 0; desde < 65536 && !cancelar;) {
-            s32 leidos = 0;
-            if (R_FAILED(nsListApplicationRecord(pagina.data(), static_cast<s32>(pagina.size()), desde, &leidos)) || leidos <= 0) break;
-            for (s32 i = 0; i < leidos; ++i) d.instalados.insert(pagina[i].application_id);
-            desde += leidos;
-            if (leidos < static_cast<s32>(pagina.size())) break;
-        }
+        d.instalados = leerInstalados(cancelar);
         return d;
     }
 
@@ -119,13 +126,34 @@ namespace openpakJuegos {
 
     int visitas() { return g_visitas; }
 
+    std::string carpetaCaratulas() { return carpetaIconos(); }
+
+    std::set<unsigned long long> instalados(bool& completo)
+    {
+        const std::atomic<bool> no{false};
+        const std::set<u64> puestos = leerInstalados(no);
+        std::set<unsigned long long> out(puestos.begin(), puestos.end());
+        std::vector<Titulo> titulos;
+        std::int64_t fecha = 0;
+        // Si la sección está bajando el catálogo, no se la espera.
+        std::unique_lock<std::mutex> lock(g_archivos, std::try_to_lock);
+        completo = lock.owns_lock() && leerGuardado(leerArchivo(rutaCatalogo()), titulos, fecha);
+        for (const auto& x : titulos)
+            if (instaladoComo(x, puestos)) out.insert(x.ids.begin(), x.ids.end());
+        return out;
+    }
+
     Consulta::Consulta()
     {
         // Nada se escapa del hilo: una excepción suelta cierra la app de golpe.
         this->hilo = std::thread([this] {
             try {
                 std::string s;
-                if (util::hayInternet() && download::textoCancelable(URL_ESTADO, s, 6, 256u << 10, this->cancelar) == 200) this->servicio = estadoSwitch(s);
+                if (util::hayInternet() && download::textoCancelable(URL_ESTADO, s, 6, 256u << 10, this->cancelar) == 200) {
+                    this->servicio = estadoSwitch(s);
+                    EnVivo vivo;
+                    if (leerEnVivo(s, vivo)) this->enLinea = vivo.enLinea;
+                }
                 const Datos d = cargar(false, this->cancelar);
                 this->resumen.hay = !d.titulos.empty();
                 std::vector<u64> funcionan, beta;

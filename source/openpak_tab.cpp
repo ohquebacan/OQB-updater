@@ -1,4 +1,5 @@
 #include "openpak_tab.hpp"
+#include "openpak_vivo.hpp"
 
 #include <switch.h>
 
@@ -290,7 +291,7 @@ NVGcolor OpenPakTab::colorAviso() { return oqb::oscuro() ? nvgRGB(255, 158, 102)
 std::string OpenPakTab::firmaTodo(const openpakOqb::Estado& e) const
 {
     std::string s = firmaDe(e) + "|" + this->servicio + (this->juegos.hay ? "1" : "0") + std::to_string(this->juegos.funcionan) + "," +
-                    std::to_string(this->juegos.beta) + "," + std::to_string(this->juegos.cambios) + "," + std::to_string(this->juegos.caratulas.size());
+                    std::to_string(this->juegos.beta) + "," + std::to_string(this->juegos.cambios) + "," + std::to_string(this->juegos.caratulas.size()) + "," + std::to_string(this->enLinea);
     for (const auto& a : openpakOqb::avisos(e)) s += "|" + a.clave + a.dato;
     return s;
 }
@@ -327,6 +328,7 @@ bool OpenPakTab::recargar()
     if (this->novedad()) {
         this->juegos = this->consulta->resumen;
         this->servicio = this->consulta->servicio;
+        this->enLinea = this->consulta->enLinea;
         this->consulta.reset();
     }
     // Se cerró la página de juegos: sus cambios ya se vieron.
@@ -1003,9 +1005,11 @@ void OpenPakTab::armar()
         // Lo que no impide jugar se dice aquí mismo.
         if (!avisos.empty()) estado = i18n::getStr("menus/openpak/" + avisos.front().clave + "_sub", avisos.front().dato);
         else if (this->servicio == "partial") estado = t("aviso_parcial_sub");
+        else if (this->enLinea > 1) estado = i18n::getStr("menus/openpak/m_listo_vivo", std::to_string(this->enLinea), vinculado);
         else estado = i18n::getStr("menus/openpak/m_listo", vinculado);
-        accion = t("btn_juegos");
-        hacer = verJuegos;
+        // Sus juegos ya tienen su propia tarjeta, justo debajo.
+        accion = t("btn_vivo");
+        hacer = []() { openpakVivo::abrir(); };
     }
 
     std::vector<Carta::Paso> pasos;
