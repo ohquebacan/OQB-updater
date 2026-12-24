@@ -1833,6 +1833,8 @@
         "despues": "Después"
     },
     "openpak": {
+        "pa_cuantos": "{} de 3 listos",
+        "pa_vincular": "Vincular",
         "pa_de": "Paso {} de 3",
         "pa_red": "Red",
         "pa_1": "Instala el Atmosphère con OpenPak",

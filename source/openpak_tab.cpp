@@ -285,7 +285,7 @@ bool OpenPakTab::working(const nlohmann::ordered_json& nxlinks)
 bool OpenPakTab::necesita() { return algoPendiente; }
 
 NVGcolor OpenPakTab::colorTitulos() { return oqb::oscuro() ? nvgRGB(84, 214, 196) : nvgRGB(10, 116, 104); }
-NVGcolor OpenPakTab::colorAviso() { return oqb::oscuro() ? nvgRGB(255, 158, 102) : nvgRGB(178, 78, 20); }
+NVGcolor OpenPakTab::colorAviso() { return oqb::oscuro() ? nvgRGB(242, 211, 152) : nvgRGB(122, 86, 30); }
 
 std::string OpenPakTab::firmaTodo(const openpakOqb::Estado& e) const
 {
@@ -374,6 +374,7 @@ namespace {
         struct Paso {
             std::string titulo, detalle, estado;
             bool listo;
+            std::string accion{};  // el paso que toca: lo que hace al abrirlo, en vez del estado
         };
         Carta(std::string titulo, std::string mensaje, bool conAccion, std::vector<Paso> pasos)
             : titulo(std::move(titulo)), mensaje(std::move(mensaje)), conAccion(conAccion), pasos(std::move(pasos))
@@ -433,16 +434,34 @@ namespace {
             nvgFillColor(vg, texto);
             nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
             nvgBeginPath(vg);
-            nvgText(vg, tx, y + 45.0f, this->titulo.c_str(), nullptr);
+            // Sin botón, todo baja un poco y abajo va cuántos pasos están listos.
+            const float baja = this->conAccion ? 0.0f : 8.0f;
+            nvgText(vg, tx, y + 45.0f + baja, this->titulo.c_str(), nullptr);
             nvgFontFaceId(vg, regular);
             // Dos renglones; los avisos con más detalle, más chico y en tres.
             nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
             nvgTextLineHeight(vg, 1.0f);
             nvgFontSize(vg, 18.0f);
-            if (renglones(vg, 0, 0, tw, 0, 0, this->mensaje, false) <= 2) renglones(vg, tx, y + 78.0f, tw, 25.0f, 2, this->mensaje, true);
+            if (renglones(vg, 0, 0, tw, 0, 0, this->mensaje, false) <= 2) renglones(vg, tx, y + 78.0f + baja, tw, 25.0f, 2, this->mensaje, true);
             else {
                 nvgFontSize(vg, 15.0f);
-                renglones(vg, tx, y + 75.0f, tw, 19.0f, 3, this->mensaje, true);
+                renglones(vg, tx, y + 75.0f + baja, tw, 19.0f, 3, this->mensaje, true);
+            }
+            if (!this->conAccion) {
+                const int listos = (int)std::count_if(this->pasos.begin(), this->pasos.end(), [](const Paso& p) { return p.listo; });
+                float bx = tx;
+                for (const Paso& p : this->pasos) {
+                    nvgBeginPath(vg);
+                    nvgRoundedRect(vg, bx, y + 171.0f, 34.0f, 8.0f, 4.0f);
+                    nvgFillColor(vg, this->a(p.listo ? oqb::verdeTexto() : !p.accion.empty() ? oqb::acentoFuerte() : oqb::velo(60)));
+                    nvgFill(vg);
+                    bx += 44.0f;
+                }
+                nvgFontSize(vg, 16.0f);
+                nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+                nvgFillColor(vg, texto);
+                nvgBeginPath(vg);
+                nvgText(vg, bx + 6.0f, y + 176.0f, i18n::getStr("menus/openpak/pa_cuantos", std::to_string(listos)).c_str(), nullptr);
             }
 
             for (size_t i = 0; i < this->pasos.size(); ++i) {
@@ -452,10 +471,11 @@ namespace {
                 nvgRoundedRect(vg, px, py, PASO, 60.0f, 14.0f);
                 nvgFillColor(vg, this->a(oscuro ? nvgRGB(24, 33, 36) : nvgRGB(250, 253, 253)));
                 nvgFill(vg);
-                NVGcolor c = p.listo ? oqb::verdeTexto() : aviso;
+                const bool toca = !p.accion.empty();
+                NVGcolor c = p.listo ? oqb::verdeTexto() : toca ? oqb::acentoClaro() : aviso;
                 if (!p.listo) {
                     NVGcolor orilla = c;
-                    orilla.a = 0.45f;
+                    orilla.a = toca ? 0.8f : 0.45f;
                     nvgStrokeColor(vg, this->a(orilla));
                     nvgStrokeWidth(vg, 1.0f);
                     nvgStroke(vg);
@@ -491,7 +511,16 @@ namespace {
                 nvgFillColor(vg, this->a(c));
                 nvgTextAlign(vg, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
                 nvgBeginPath(vg);
-                nvgText(vg, px + PASO - 18.0f, cy + 1.0f, p.estado.c_str(), nullptr);
+                if (toca) {
+                    const float ancho = nvgTextBounds(vg, 0, 0, p.accion.c_str(), nullptr, nullptr) + 36.0f;
+                    nvgRoundedRect(vg, px + PASO - 12.0f - ancho, cy - 18.0f, ancho, 36.0f, 18.0f);
+                    nvgFillColor(vg, this->a(oqb::acentoFuerte()));
+                    nvgFill(vg);
+                    nvgFillColor(vg, this->a(oscuro ? oqb::sobreAcento() : nvgRGB(255, 255, 255)));
+                    nvgBeginPath(vg);
+                    nvgText(vg, px + PASO - 30.0f, cy + 1.0f, p.accion.c_str(), nullptr);
+                }
+                else nvgText(vg, px + PASO - 18.0f, cy + 1.0f, p.estado.c_str(), nullptr);
                 nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
                 nvgFontSize(vg, 18.0f);
                 nvgFillColor(vg, texto);
@@ -878,6 +907,9 @@ void OpenPakTab::armar()
     /* La carta: cómo está, en grande, qué significa y la acción que toca ahora. */
     std::string titular = t("ca_casi"), estado, accion;
     std::function<void()> hacer;
+    /* El paso que resuelve lo que falta, si es uno de los tres: la acción va en su
+       fila, sin un botón aparte que haga lo mismo. */
+    int toca = -1;
     if (e.emummc < 0) {
         titular = t("ca_nuevo");
         estado = t("nand_unknown");
@@ -901,7 +933,8 @@ void OpenPakTab::armar()
         titular = t("ca_reinicia");
         estado = e.aioPendiente ? t("hero_reboot_ams") : t("hero_reboot_net");
         accion = t("btn_reboot");
-        hacer = [delAms = e.aioPendiente]() { reiniciar(delAms); };
+        if (e.aioPendiente) toca = 0;
+        else hacer = []() { reiniciar(false); };
     }
     else if (e.activo && !e.firmwareOk) {
         // Se actualizó la consola a un firmware sin soporte: lo que se puede hacer es quitarlo.
@@ -913,13 +946,13 @@ void OpenPakTab::armar()
     else if (!e.atmosphereSd || (e.activo && !e.atmosphereEnUso)) {
         if (!e.activo) titular = t("ca_nuevo");
         estado = e.activo ? t("m_ams") : t("m_nuevo");
-        accion = e.activo ? t("btn_ams") : t("btn_empezar");
-        hacer = [variante, url, fwFuera, firmware, packViejo]() { instalar(variante, url, fwFuera, firmware, packViejo); };
+        accion = t("pa_instalar");
+        toca = 0;
     }
     else if (e.activo && e.porMover) {
         estado = t("hero_move");
         accion = t("reapply");
-        hacer = []() { reaplicar(); };
+        toca = 1;
     }
     else if (!e.activo && e.emummc == 0 && e.sysmmcEnLinea) {
         // En línea oficial: se puede activar igual, con los dos avisos.
@@ -938,13 +971,13 @@ void OpenPakTab::armar()
     else if (!e.activo) {
         estado = t("hero_activate");
         accion = t("btn_activate");
-        hacer = [e]() { activar(e); };
+        toca = 1;
     }
     else if (faltaReaplicar) {
         const auto a = std::find_if(avisos.begin(), avisos.end(), [](const auto& v) { return v.clave.rfind("aviso_parches", 0) == 0; });
         estado = a == avisos.end() ? t("m_reglas") : i18n::getStr("menus/openpak/" + a->clave + "_sub", a->dato);
         accion = t("reapply");
-        hacer = []() { reaplicar(); };
+        toca = 1;
     }
     else if (caido) {
         titular = t("ca_caido");
@@ -961,8 +994,8 @@ void OpenPakTab::armar()
     }
     else if (vinculado.empty()) {
         estado = t("m_cuenta");
-        accion = t("btn_cuenta");
-        hacer = [verJuegos]() { abrirCuenta(true, "", verJuegos); };
+        accion = t("pa_vincular");
+        toca = 2;
     }
     else {
         titular = t("ca_si");
@@ -991,6 +1024,7 @@ void OpenPakTab::armar()
                      !porReaplicar && (e.activo || e.activoOtra)});
     pasos.push_back({t("p_cuenta"), vinculado.empty() ? t("p_cuenta_sub") : vinculado, vinculado.empty() ? t("pending") : t("ready"), !vinculado.empty()});
 
+    if (toca >= 0) pasos[toca].accion = accion;
     hechos = {e.atmosphereEnUso ? Pieza::Hecha : Pieza::Falta, e.activo && !porReaplicar ? Pieza::Hecha : Pieza::Falta, vinculado.empty() ? Pieza::Falta : Pieza::Hecha};
     donde = nombreVariante(variante) + " · " + (e.emummc == 1 ? "emuMMC" : e.emummc == 0 ? "sysMMC" : "?") + " · " + (e.firmware.empty() ? std::string("?") : e.firmware);
     std::vector<std::string> chips = {nombreVariante(variante), e.emummc == 1 ? "emuMMC" : e.emummc == 0 ? "sysMMC" : "?",

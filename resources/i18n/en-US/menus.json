@@ -1812,6 +1812,8 @@
         "despues": "Later"
     },
     "openpak": {
+        "pa_cuantos": "{} of 3 ready",
+        "pa_vincular": "Link",
         "pa_de": "Step {} of 3",
         "pa_red": "Network",
         "pa_1": "Install Atmosphère with OpenPak",

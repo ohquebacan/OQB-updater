@@ -902,7 +902,7 @@ void MainFrame::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
        lento. Otro color y otro ritmo que el aviso verde de las apps, para que
        se lea como una invitacion y no como algo pendiente. */
     /* Encendido y quieto cuando Nextendo esta funcionando: se ve que esta activo. */
-    /* Coral y latiendo si en OpenPak falta algo (reiniciar, reaplicar). */
+    /* Arena y latiendo si en OpenPak falta algo (reiniciar, reaplicar). */
     if (this->itemNextendo && OpenPakTab::necesita()) {
         static const auto inicioO = std::chrono::steady_clock::now();
         const float t = std::chrono::duration<float>(std::chrono::steady_clock::now() - inicioO).count();
