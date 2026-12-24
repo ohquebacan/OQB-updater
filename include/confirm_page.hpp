@@ -100,6 +100,8 @@ private:
 
 public:
     ConfirmPage_AmsUpdate(brls::StagedAppletFrame* frame, const std::string& text, bool erista = true);
+    // Lo que hace su botón: arranca con lo nuevo (o avisa si no se puede).
+    static void reiniciar(bool erista);
     void draw(NVGcontext* vg, int x, int y, unsigned width, unsigned height, brls::Style* style, brls::FrameContext* ctx) override;
 };
 

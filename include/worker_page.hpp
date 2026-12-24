@@ -38,6 +38,13 @@ private:
     std::function<int()> colaAgregar;  // la agrega a la cola al mostrarse; devuelve su id
     worker_func_t workerFunc;
 
+protected:
+    // Lo que se ve mientras la tarea corre. Otra pantalla puede dibujarlo a su modo.
+    virtual void dibujarTrabajo(NVGcontext* vg, brls::FrameContext* ctx);
+    /* El avance de la barra (0 a 1). Si se sabe el tamaño: en `izq` lo que va y en
+       `der` la velocidad y el tiempo que queda; si no, quedan como estaban. */
+    float medir(std::string& izq, std::string& der);
+
 public:
     WorkerPage(brls::StagedAppletFrame* frame, const std::string& text, worker_func_t worker_func);
 

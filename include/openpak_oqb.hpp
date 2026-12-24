@@ -79,6 +79,10 @@ namespace openpakOqb {
     /* Pasos que corren en un WorkerPage (fuera del hilo de la interfaz).
        Dejan el resultado en ultimoError(): vacío si salió bien. */
     void instalarAtmosphere(const std::string& url);  // respalda, descarga y extrae
+    /* Por dónde va instalarAtmosphere: 0 respaldo, 1 descarga, 2 comprobación del
+       zip y 3 copia a la SD. La barra vuelve a cero en cada una. */
+    int faseAtmosphere();
+    void empezarAtmosphere();  // antes de mostrar el avance: vuelve la fase a 0
     void quitarAtmosphere();                          // vuelve al respaldo
     void activar();  // también reaplica o repara si ya estaba activo
     void desactivar();

@@ -166,21 +166,29 @@ namespace vista {
         this->izq(152.0f, y + 23.0f, t, 17.0f, c, 976.0f);
     }
 
-    void Vista::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned height, brls::Style* style, brls::FrameContext* ctx)
+    Pincel Pincel::de(NVGcontext* vg, brls::FrameContext* ctx, brls::View* v)
     {
         Pincel p;
         p.vg = vg;
-        p.alfa = this->getAlpha();
-        p.texto = this->a(ctx->theme->textColor);
-        p.tenue = this->a(ctx->theme->descriptionColor);
+        p.alfa = v->getAlpha();
+        const auto con = [&p](NVGcolor c) { return suave(c, p.alfa); };
+        p.texto = con(ctx->theme->textColor);
+        p.tenue = con(ctx->theme->descriptionColor);
         p.claro = nvgLerpRGBA(p.texto, p.tenue, 0.22f);
-        p.acento = this->a(oqb::acentoClaro());
-        p.fuerte = this->a(oqb::acentoFuerte());
-        p.verde = this->a(oqb::verdeTexto());
-        p.dorado = this->a(oqb::doradoTexto());
-        p.rojo = this->a(oqb::rojoTexto());
-        p.sobreVerde = this->a(oqb::oscuro() ? nvgRGB(12, 28, 14) : nvgRGB(255, 255, 255));
-        p.sobreAcento = this->a(oqb::oscuro() ? oqb::sobreAcento() : nvgRGB(255, 255, 255));
+        p.acento = con(oqb::acentoClaro());
+        p.fuerte = con(oqb::acentoFuerte());
+        p.verde = con(oqb::verdeTexto());
+        p.dorado = con(oqb::doradoTexto());
+        p.rojo = con(oqb::rojoTexto());
+        p.sobreVerde = con(oqb::oscuro() ? nvgRGB(12, 28, 14) : nvgRGB(255, 255, 255));
+        p.sobreAcento = con(oqb::oscuro() ? oqb::sobreAcento() : nvgRGB(255, 255, 255));
+        nvgFontFaceId(vg, ctx->fontStash->regular);
+        return p;
+    }
+
+    void Vista::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned height, brls::Style* style, brls::FrameContext* ctx)
+    {
+        const Pincel p = Pincel::de(vg, ctx, this);
         this->touchZones.clear();
         this->dx = x - this->x0;
         this->dy = y - this->y0;

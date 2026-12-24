@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <sstream>
 #include <algorithm>
+#include <atomic>
 #include <fstream>
 #include <set>
 
@@ -440,8 +441,14 @@ namespace openpakOqb {
         return URLS.contains(variante) ? URLS[variante].get<std::string>() : "";
     }
 
+    // La lee la pantalla mientras el trabajo corre en otro hilo.
+    static std::atomic<int> fase{0};
+    int faseAtmosphere() { return fase; }
+    void empezarAtmosphere() { fase = 0; }
+
     void instalarAtmosphere(const std::string& url)
     {
+        fase = 0;
         error.clear();
         notas.clear();
         // Respaldo de lo que el zip pisa, solo la primera vez: un respaldo de
@@ -465,14 +472,19 @@ namespace openpakOqb {
             fs::writeJsonToFile(reg, RESPALDO_REG);
         }
         long status = 0;
+        fase = 1;
         // Sin enlace: el zip ya está en CUSTOM_FILENAME (copiado de la SD para probar).
         if (!url.empty()) util::downloadArchive(url, contentType::custom, status);
+        fase = 2;
         if (!util::isArchive(CUSTOM_FILENAME) || !extract::zipIntegro(CUSTOM_FILENAME, true)) {
             error = "La descarga no llegó completa (código " + std::to_string(status) + ")";
             std::filesystem::remove(CUSTOM_FILENAME);
             terminar();
             return;
         }
+        // La barra, a cero antes de cambiar de fase: si no, se vería el 100 % de la descarga.
+        ProgressEvent::instance().setStep(0);
+        fase = 3;
         extract::extract(CUSTOM_FILENAME, ROOT_PATH, false);
         std::filesystem::remove(CUSTOM_FILENAME);
         estadoPack::anotarInstalado();

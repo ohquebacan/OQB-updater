@@ -17,6 +17,9 @@ namespace vista {
         float alfa;
         NVGcolor texto, claro, tenue, acento, fuerte, verde, dorado, rojo, sobreVerde, sobreAcento;
 
+        // El de una vista, con los colores del tema y su transparencia.
+        static Pincel de(NVGcontext* vg, brls::FrameContext* ctx, brls::View* v);
+
         static NVGcolor suave(NVGcolor c, float parte)
         {
             c.a *= parte;

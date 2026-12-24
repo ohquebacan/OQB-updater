@@ -14,6 +14,7 @@
 #include "fs.hpp"
 #include "hora.hpp"
 #include "openpak_oqb.hpp"
+#include "openpak_pasos.hpp"
 #include "oqb_theme.hpp"
 #include "pagina_oqb.hpp"
 #include "paginas_comunes.hpp"
@@ -88,6 +89,67 @@ namespace {
     }
 
     std::string t(const std::string& clave) { return i18n::getStr("menus/openpak/" + clave); }
+
+    using openpakPasos::Fila;
+    using openpakPasos::Marca;
+    using openpakPasos::Pieza;
+
+    // Cómo está cada paso y dónde corre: lo pone armar() y lo usan las pantallas de los pasos.
+    openpakPasos::Logo hechos{};
+    std::string donde;
+
+    std::string tituloPaso(int paso) { return "OpenPak · " + t(paso == 0 ? "p_ams" : paso == 1 ? "pa_red" : "p_cuenta"); }
+
+    openpakPasos::Datos datosPaso(int paso)
+    {
+        openpakPasos::Datos d;
+        d.paso = paso;
+        d.logo = hechos;
+        d.logo[paso] = Pieza::Toca;
+        d.pie = donde;
+        return d;
+    }
+
+    // El final de los pasos 1 y 2: falta reiniciar.
+    openpakPasos::Datos finalPaso(int paso)
+    {
+        openpakPasos::Datos d = datosPaso(paso);
+        d.logo[paso] = Pieza::Hecha;
+        d.titulo = "menus/openpak/ams_reboot"_i18n;
+        d.boton = util::isErista() ? t("pa_reiniciar") : "menus/common/shut_down"_i18n;
+        if (paso == 0) {
+            d.sub = t("pa_1_listo");
+            d.filas = {{t("pa_1a_si"), t("pa_1a_volver"), Marca::Hecha}, {t("pa_1b_si"), t("pa_1b_arranque"), Marca::Hecha}};
+        }
+        else {
+            d.sub = t("pa_2_listo");
+            d.filas = {{t("pa_2a"), t("pa_2a_sub"), Marca::Hecha}, {t("pa_2b"), t("pa_2b_si"), Marca::Hecha}};
+        }
+        d.filas.push_back({t("pa_rein"), t(paso == 0 ? "pa_rein_1" : "pa_rein_2"), Marca::Toca});
+        return d;
+    }
+
+    // Un paso completo: qué se hace, el avance y el final, o el error si no se pudo.
+    void flujoPaso(openpakPasos::Datos antes, openpakPasos::Datos durante, std::function<void()> trabajo, openpakPasos::Durante::Mirar mirar)
+    {
+        pendiente.clear();
+        const int paso = antes.paso;
+        auto* frame = new openpakPasos::Marco(paso, hechos);
+        frame->setTitle(tituloPaso(paso));
+        frame->addStage(new openpakPasos::Antes(frame, std::move(antes)));
+        frame->addStage(new openpakPasos::Durante(frame, std::move(durante), [trabajo]() {
+            trabajo();
+            pendiente = openpakOqb::ultimoError();
+            for (const auto& n : openpakOqb::ultimasNotas()) brls::Logger::info("OpenPak: {}", n);
+        }, std::move(mirar)));
+        // El error se dice en el final: al volver a la sección no se repite.
+        frame->addStage(new openpakPasos::Despues(finalPaso(paso), []() {
+            const std::string e = pendiente;
+            pendiente.clear();
+            return e;
+        }));
+        brls::Application::pushView(frame);
+    }
 
     /* El resultado de su diagnóstico, fila por fila, como lo muestra su app
        (diag_value y diag_advice de diagnostics.c, con nuestros textos). */
@@ -580,11 +642,20 @@ namespace {
         return "Normal";
     }
 
-    void reiniciar()
+    // Lo instalado espera el reinicio: el final de ese paso.
+    void reiniciar(bool delAtmosphere)
     {
-        brls::StagedAppletFrame* frame = new MarcoEtapas();
-        frame->setTitle("OpenPak");
-        frame->addStage(new ConfirmPage_AmsUpdate(frame, t("reboot_explain"), util::isErista()));
+        const int paso = delAtmosphere ? 0 : 1;
+        auto* frame = new openpakPasos::Marco(paso, hechos);
+        frame->setTitle(tituloPaso(paso));
+        openpakPasos::Datos d = finalPaso(paso);
+        // La red también pide reiniciar al desactivarla: sin filas que digan lo contrario.
+        if (!delAtmosphere) {
+            d.logo = hechos;
+            d.sub = t("hero_reboot_net");
+            d.filas = {{t("pa_rein"), t("reboot_explain"), Marca::Toca}};
+        }
+        frame->addStage(new openpakPasos::Despues(d, nullptr));
         brls::Application::pushView(frame);
     }
 
@@ -610,7 +681,17 @@ namespace {
             util::showDialogBoxInfo("menus/openpak/no_url"_i18n);
             return;
         }
-        flujo("menus/openpak/ams"_i18n, fmt::format("menus/openpak/ams_explain"_i18n, variante),
+        openpakPasos::Datos antes = datosPaso(0);
+        antes.titulo = t("pa_1");
+        antes.sub = t("pa_1_sub");
+        antes.filas = {{t("pa_1a"), t("pa_1a_sub")}, {t("pa_1b"), t("pa_no_toca")}, {t("pa_1c"), t("pa_rein_1")}};
+        antes.boton = t("pa_instalar");
+        openpakPasos::Datos durante = datosPaso(0);
+        durante.titulo = t("pa_instalando");
+        durante.sub = t("pa_no_apagues");
+        durante.filas = {{t("pa_1a"), t("pa_1a_sub"), Marca::Toca}, {t("pa_1b_va"), t("pa_no_toca")}, {t("pa_rein"), t("pa_rein_1"), Marca::Luego}};
+        openpakOqb::empezarAtmosphere();
+        flujoPaso(antes, durante,
               [url, local, hayLocal]() {
                   if (hayLocal) {
                       fs::createTree(DOWNLOAD_PATH);
@@ -620,10 +701,40 @@ namespace {
                   else
                       openpakOqb::instalarAtmosphere(url);
               },
-              "menus/openpak/ams_done"_i18n, true);
+              [](float barra, std::vector<Fila>& filas) {
+                  const int fase = openpakOqb::faseAtmosphere();
+                  if (fase > 0) {
+                      filas[0] = {t("pa_1a_si"), t("pa_1a_sub"), Marca::Hecha};
+                      filas[1].marca = Marca::Toca;
+                  }
+                  // Casi todo es la descarga; el resto, comprobar el zip y copiarlo.
+                  return fase == 0 ? 0.0f : fase == 1 ? 0.05f + 0.65f * barra : fase == 2 ? 0.72f : 0.75f + 0.25f * barra;
+              });
     }
 
     void elegir(const std::string& pregunta, const std::string& a, std::function<void()> fa, const std::string& b, std::function<void()> fb);
+
+    // El paso 2, la primera vez o para reaplicarlo.
+    void ponerRed(bool otraVez)
+    {
+        openpakPasos::Datos antes = datosPaso(1);
+        antes.titulo = t(otraVez ? "pa_2_otra" : "pa_2");
+        antes.sub = t(otraVez ? "pa_2_otra_sub" : "pa_2_sub");
+        antes.filas = {{t("pa_2a"), t("pa_2a_sub")}, {t("pa_2b"), t("pa_2b_sub")}, {t("pa_1c"), t("pa_rein_2")}};
+        antes.boton = t(otraVez ? "reapply" : "btn_activate");
+        openpakPasos::Datos durante = datosPaso(1);
+        durante.titulo = t("pa_instalando");
+        durante.sub = t("pa_no_apagues");
+        durante.filas = {{t("pa_2a"), t("pa_2a_sub"), Marca::Toca}, {t("pa_2b"), t("pa_2b_sub")}, {t("pa_rein"), t("pa_rein_2"), Marca::Luego}};
+        flujoPaso(antes, durante, []() { openpakOqb::activar(); }, [](float barra, std::vector<Fila>& filas) {
+            // Los pasos de openpakOqb::activar: del 7 en adelante son las reglas de red.
+            if (barra >= 7.0f / 9.0f - 0.01f) {
+                filas[0].marca = Marca::Hecha;
+                filas[1].marca = Marca::Toca;
+            }
+            return barra;
+        });
+    }
 
     void activar(const openpakOqb::Estado& e)
     {
@@ -633,8 +744,7 @@ namespace {
         // En sysMMC hace falta el Atmosphère por NAND (el de antes lo dejaba solo en emuMMC).
         if (e.emummc == 0 && e.nivelLado < 2) { util::showDialogBoxInfo(t("sysmmc_need_ams")); return; }
         auto seguir = []() {
-            flujo("menus/openpak/turn_on"_i18n, "menus/openpak/turn_on_explain"_i18n,
-                  []() { openpakOqb::activar(); }, "menus/openpak/turned_on"_i18n, true);
+            ponerRed(false);
         };
         /* En la consola original, dos avisos con «Cancelar» primero (el que queda
            elegido): solo lo activa quien de verdad quiere. */
@@ -649,7 +759,7 @@ namespace {
 
     void reaplicar()
     {
-        flujo(t("reapply"), t("reapply_explain"), []() { openpakOqb::activar(); }, t("reapplied"), true);
+        ponerRed(true);
     }
 
     void desactivar()
@@ -674,19 +784,23 @@ namespace {
     using vista::PaginaQr;
 
     // Los tres pasos de la cuenta, con lo que ya está hecho.
-    void abrirCuenta(bool activo, const std::string& vinculado)
+    void abrirCuenta(bool activo, const std::string& vinculado, std::function<void()> verJuegos)
     {
         const bool si = !vinculado.empty();
-        const auto marca = si ? PaginaQr::Marca::Hecho : PaginaQr::Marca::Numero;
-        PaginaQr::Datos d;
-        d.url = WEB;
-        d.pie = "openpak.org";
+        openpakPasos::Datos d = datosPaso(2);
+        if (si) d.logo[2] = Pieza::Hecha;
+        d.pie = t("pa_entrar");
         d.titulo = si ? t("cu_si") : t("cu_no");
-        d.sub = si ? t("cu_si_sub") : activo ? t("cu_no_sub") : t("cu_off_sub");
-        d.etiqueta = si ? vinculado : activo ? t("cu_pendiente") : t("cu_falta");
-        d.etiquetaBien = si;
-        d.pasos = {{t("cu_1"), t("cu_1b"), marca}, {t("cu_2"), t("cu_2b"), marca}, {t("cu_3"), t("cu_3b")}};
-        vista::abrir(t("cu_ventana"), new PaginaQr(d));
+        d.sub = si ? t("pa_3_si_sub") : activo ? t("cu_no_sub") : t("cu_off_sub");
+        if (si) {
+            d.filas = {{t("pa_3a_si"), t("pa_3a_en"), Marca::Hecha}, {t("pa_3b_si"), t("pa_3b_en"), Marca::Hecha}, {t("cu_3"), t("cu_3b")}};
+            d.boton = t("btn_juegos");
+        }
+        else d.filas = {{t("cu_1"), t("cu_1b"), Marca::Toca}, {t("cu_2"), t("cu_2b")}, {t("cu_3"), t("cu_3b")}};
+        auto* frame = new openpakPasos::Marco(2, d.logo);
+        frame->setTitle(tituloPaso(2));
+        frame->addStage(new openpakPasos::Cuenta(d, WEB, "openpak.org", si ? vinculado : activo ? t("cu_pendiente") : t("cu_falta"), si, si ? verJuegos : nullptr));
+        brls::Application::pushView(frame);
     }
 
     void abrirDiscord()
@@ -787,7 +901,7 @@ void OpenPakTab::armar()
         titular = t("ca_reinicia");
         estado = e.aioPendiente ? t("hero_reboot_ams") : t("hero_reboot_net");
         accion = t("btn_reboot");
-        hacer = []() { reiniciar(); };
+        hacer = [delAms = e.aioPendiente]() { reiniciar(delAms); };
     }
     else if (e.activo && !e.firmwareOk) {
         // Se actualizó la consola a un firmware sin soporte: lo que se puede hacer es quitarlo.
@@ -848,7 +962,7 @@ void OpenPakTab::armar()
     else if (vinculado.empty()) {
         estado = t("m_cuenta");
         accion = t("btn_cuenta");
-        hacer = []() { abrirCuenta(true, ""); };
+        hacer = [verJuegos]() { abrirCuenta(true, "", verJuegos); };
     }
     else {
         titular = t("ca_si");
@@ -877,6 +991,8 @@ void OpenPakTab::armar()
                      !porReaplicar && (e.activo || e.activoOtra)});
     pasos.push_back({t("p_cuenta"), vinculado.empty() ? t("p_cuenta_sub") : vinculado, vinculado.empty() ? t("pending") : t("ready"), !vinculado.empty()});
 
+    hechos = {e.atmosphereEnUso ? Pieza::Hecha : Pieza::Falta, e.activo && !porReaplicar ? Pieza::Hecha : Pieza::Falta, vinculado.empty() ? Pieza::Falta : Pieza::Hecha};
+    donde = nombreVariante(variante) + " · " + (e.emummc == 1 ? "emuMMC" : e.emummc == 0 ? "sysMMC" : "?") + " · " + (e.firmware.empty() ? std::string("?") : e.firmware);
     std::vector<std::string> chips = {nombreVariante(variante), e.emummc == 1 ? "emuMMC" : e.emummc == 0 ? "sysMMC" : "?",
                                       "FW " + (e.firmware.empty() ? std::string("?") : e.firmware)};
     this->addView(new Carta(titular, estado, (bool)hacer, pasos));
@@ -892,7 +1008,7 @@ void OpenPakTab::armar()
         PackListItem* item = new PackListItem(t("p_ams"));
         const bool enUso = e.atmosphereEnUso, pendiente = e.aioPendiente;
         item->getClickEvent()->subscribe([variante, url, enUso, pendiente, fwFuera, firmware, packViejo](brls::View*) {
-            if (pendiente) reiniciar();
+            if (pendiente) reiniciar(true);
             else if (enUso) util::showDialogBoxInfo(t("step_ams_ok"));
             else instalar(variante, url, fwFuera, firmware, packViejo);
         });
@@ -913,7 +1029,7 @@ void OpenPakTab::armar()
     {
         PackListItem* item = new PackListItem(t("p_cuenta"));
         const bool activo = e.activo;
-        item->getClickEvent()->subscribe([activo, vinculado](brls::View*) { abrirCuenta(activo, vinculado); });
+        item->getClickEvent()->subscribe([activo, vinculado, verJuegos](brls::View*) { abrirCuenta(activo, vinculado, verJuegos); });
         this->addView(item);
     }
 

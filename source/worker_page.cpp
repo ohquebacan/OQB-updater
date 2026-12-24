@@ -87,15 +87,12 @@ static std::string tamano(double bytes)
     return mb >= 1024.0 ? fmt::format("{:.2f} GB", mb / 1024.0) : fmt::format("{:.1f} MB", mb);
 }
 
-/* La Trifuerza, el porcentaje en grande y la barra; debajo, a la izquierda lo
-   que va (o el paso, si no se sabe el tamaño) y a la derecha velocidad y tiempo. */
-void WorkerPage::drawAvance(NVGcontext* vg, const std::string& paso, brls::FrameContext* ctx)
+float WorkerPage::medir(std::string& izq, std::string& der)
 {
     ProgressEvent& p = ProgressEvent::instance();
     const int step = p.getStep(), max = p.getMax();
     if (max > 0 && step >= 0 && step <= max) this->avance = (float)step / max;
 
-    std::string izq = paso, der;
     const double total = p.getTotal(), va = p.getNow(), velocidad = p.getSpeed();
     /* Los pasos de una descarga son pocos (60) y la barra avanzaba a saltos, vacia al
        empezar una grande: si van con los bytes, se usan los bytes. */
@@ -111,8 +108,17 @@ void WorkerPage::drawAvance(NVGcontext* vg, const std::string& paso, brls::Frame
             der = tamano(velocidad) + "/s  ·  " + fmt::format("menus/worker/quedan"_i18n, falta);
         }
     }
+    return this->avance;
+}
+
+/* La Trifuerza, el porcentaje en grande y la barra; debajo, a la izquierda lo
+   que va (o el paso, si no se sabe el tamaño) y a la derecha velocidad y tiempo. */
+void WorkerPage::drawAvance(NVGcontext* vg, const std::string& paso, brls::FrameContext* ctx)
+{
+    std::string izq = paso, der;
+    this->medir(izq, der);
     // Un paso sin medida va al centro.
-    pantallaAvance::barra(vg, ctx, this->x + this->width / 2.0f, this->y, this->getAlpha(), this->avance, izq, der, total <= 0);
+    pantallaAvance::barra(vg, ctx, this->x + this->width / 2.0f, this->y, this->getAlpha(), this->avance, izq, der, ProgressEvent::instance().getTotal() <= 0);
 }
 
 void WorkerPage::drawTrifuerza(NVGcontext* vg)
@@ -196,12 +202,16 @@ void WorkerPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned hei
                 frame->nextStage();
             }
         }
-        else {
-            this->drawTrifuerza(vg);
-            this->drawAvance(vg, this->text, ctx);
-            this->drawCascada(vg, this->x + this->width / 2.0f, this->y + pantallaAvance::CASCADA, this->width * 0.8f, ctx);
-        }
+        else
+            this->dibujarTrabajo(vg, ctx);
     }
+}
+
+void WorkerPage::dibujarTrabajo(NVGcontext* vg, brls::FrameContext* ctx)
+{
+    this->drawTrifuerza(vg);
+    this->drawAvance(vg, this->text, ctx);
+    this->drawCascada(vg, this->x + this->width / 2.0f, this->y + pantallaAvance::CASCADA, this->width * 0.8f, ctx);
 }
 
 WorkerPage* WorkerPage::deCola(brls::StagedAppletFrame* frame, std::function<int()> agregar, bool apagarPantalla)

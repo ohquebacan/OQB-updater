@@ -191,24 +191,27 @@ ConfirmPage_SelfUpdate::ConfirmPage_SelfUpdate(brls::StagedAppletFrame* frame, c
     this->registerAction("", brls::Key::B, [this] { return true; });
 }
 
+void ConfirmPage_AmsUpdate::reiniciar(bool erista)
+{
+    if (erista) {
+        util::rebootToPayload(RCM_PAYLOAD_PATH);
+    }
+    else {
+        /* Sin el payload de la app no se aplica el Atmosphère nuevo al
+           reiniciar: mejor decirlo que apagar y dejarlo a medias. */
+        if (!util::prepareMarikoPayload()) {
+            util::showDialogBoxInfo("menus/errors/mariko_payload_failed"_i18n);
+            return;
+        }
+        util::shutDown(true);
+    }
+}
+
 ConfirmPage_AmsUpdate::ConfirmPage_AmsUpdate(brls::StagedAppletFrame* frame, const std::string& text, bool erista) : ConfirmPage_Done(frame, text)
 {
     this->goHome = false;
     this->button->setLabel(erista ? "menus/common/reboot"_i18n : "menus/common/shut_down"_i18n);
-    this->button->getClickEvent()->subscribe([this, erista](View* view) {
-        if (erista) {
-            util::rebootToPayload(RCM_PAYLOAD_PATH);
-        }
-        else {
-            /* Sin el payload de la app no se aplica el Atmosphère nuevo al
-               reiniciar: mejor decirlo que apagar y dejarlo a medias. */
-            if (!util::prepareMarikoPayload()) {
-                util::showDialogBoxInfo("menus/errors/mariko_payload_failed"_i18n);
-                return;
-            }
-            util::shutDown(true);
-        }
-    });
+    this->button->getClickEvent()->subscribe([erista](View* view) { reiniciar(erista); });
     this->registerAction("", brls::Key::B, [this] { return true; });
 };
 
