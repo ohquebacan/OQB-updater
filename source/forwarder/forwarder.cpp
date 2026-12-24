@@ -1022,7 +1022,12 @@ Result install(Config& config, const ProgressFn& progress, NcmStorageId storage_
         add_file_entry(exefs, "main.npdm", hbl_npdm);
 
         FileEntries romfs;
-        add_file_entry(romfs, "/nextArgv", full_args.data(), full_args.length());
+        /* argv[0] con "sdmc:", como lo pasa el menú de homebrew: hay ports
+           (Megabonk) que arman sus rutas desde ahí y sin el prefijo no
+           encuentran sus datos. El tid sigue saliendo de la ruta sin prefijo,
+           así los accesos directos ya creados no se duplican. */
+        const auto argv_sd = build_full_args("sdmc:" + config.nro_path, config.args);
+        add_file_entry(romfs, "/nextArgv", argv_sd.data(), argv_sd.length());
         add_file_entry(romfs, "/nextNroPath", config.nro_path.data(), config.nro_path.length());
 
         NpdmPatch npdm_patch;
