@@ -134,6 +134,8 @@ constexpr const char* AMS_CONTENTS_KEEP[] = {
     "4200000000535754",  // SpotiBacán
     "4200000000535755",  // Switube
     "4200000000057331",  // NX-MCP
+    "4E5852656D6F7465",  // NX Remote Play (Juego remoto)
+    "4E5852656D4D656D",  // su ayudante de memoria
 };
 constexpr const char REINX_CONTENTS[] = "/ReiNX/contents/";
 constexpr const char SXOS_TITLES[] = "/sxos/titles/";

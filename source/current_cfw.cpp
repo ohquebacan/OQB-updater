@@ -73,10 +73,12 @@ namespace CurrentCfw {
             return "Couldn't retrieve AMS version";
     }
 
-    bool nexusCorriendo()
+    bool hayServicio(const char* nombre)
     {
         bool hay = false;
-        return R_SUCCEEDED(smAtmosphereHasService(&hay, smEncodeName("ams:usb"), isPost019())) && hay;
+        return R_SUCCEEDED(smAtmosphereHasService(&hay, smEncodeName(nombre), isPost019())) && hay;
     }
+
+    bool nexusCorriendo() { return hayServicio("ams:usb"); }
 
 }  // namespace CurrentCfw

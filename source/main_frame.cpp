@@ -3,6 +3,7 @@
 #include "memoria_page.hpp"
 #include "forwarder.hpp"
 #include "instalar_app.hpp"
+#include "juego_remoto.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -656,7 +657,8 @@ MainFrame::MainFrame() : TabFrame()
         arranque::marca("ventana: pestaña ports");
     }
 
-    if (conBacan || conNextendo || NexusTab::available(nxlinks)) linea();
+    const bool conRemoto = !util::getBoolValue(hideStatus, "apps") && !util::getBoolValue(hideStatus, "juegoremoto");
+    if (conBacan || conNextendo || NexusTab::available(nxlinks) || conRemoto) linea();
 
     /* Bacán Shop. Punto dorado si hay version nueva de la tienda o de los
        trucos, o si no esta instalada y nunca se abrio. */
@@ -700,6 +702,12 @@ MainFrame::MainFrame() : TabFrame()
         this->itemNexus = entrada(iconos::Icono::Usb);
         this->nexusAviso = NexusTab::necesitaAtencion(nxlinks, packsGuardado);
         arranque::marca("ventana: pestaña nexus");
+    }
+    /* Juego remoto: la consola en otra pantalla, con NX Remote Play. */
+    if (conRemoto) {
+        this->addTab("menus/remoto/titulo"_i18n, juegoRemoto::crear(nxlinks));
+        this->itemRemoto = entrada(iconos::Icono::Ports);
+        arranque::marca("ventana: pestaña juego remoto");
     }
     this->catalogo = nxlinks;
     this->genInstalaciones = appUpdates::generacionInstalaciones();
@@ -954,6 +962,27 @@ void MainFrame::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
         nvgBeginPath(vg);
         nvgCircle(vg, cx, cy, 5.0f);
         nvgFillColor(vg, this->a(nvgRGB(192, 168, 238)));
+        nvgFill(vg);
+    }
+
+    /* Juego remoto: celeste. Late hasta que se abre; despues, quieto mientras se
+       comparte la consola, para que no quede encendido sin querer. */
+    if (this->itemRemoto && (!juegoRemoto::visto() || juegoRemoto::compartiendo())) {
+        static const auto inicioR = std::chrono::steady_clock::now();
+        const float t = std::chrono::duration<float>(std::chrono::steady_clock::now() - inicioR).count();
+        const float respiro = juegoRemoto::compartiendo() ? 1.0f : 0.5f + 0.5f * std::sin(t * 1.4f);
+        brls::View* item = this->itemRemoto;
+        const float cy = item->getY() + item->getHeight() / 2.0f;
+        const float cx = item->getX() + item->getWidth() - style->Sidebar.Item.padding - 16.0f;
+        NVGcolor halo = juegoRemoto::color();
+        halo.a = (30 + 40 * respiro) / 255.0f;
+        nvgBeginPath(vg);
+        nvgCircle(vg, cx, cy, 9.0f + 3.0f * respiro);
+        nvgFillColor(vg, this->a(halo));
+        nvgFill(vg);
+        nvgBeginPath(vg);
+        nvgCircle(vg, cx, cy, 5.0f);
+        nvgFillColor(vg, this->a(juegoRemoto::color()));
         nvgFill(vg);
     }
 

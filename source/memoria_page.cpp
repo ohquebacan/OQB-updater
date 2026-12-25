@@ -132,6 +132,7 @@ namespace {
         {0x010000000000BD00, "missioncontrol", 0, "MissionControl"}, {0x0100000000000352, "emuiibo", 0, "emuiibo"},
         {0x4200000000010690, "greeny", 1, "Greeny"}, {0x0100000000057331, "nxmcp", 1, "NX-MCP"}, {0x0000000000534C56, "saltynx", 1, "SaltyNX"},
         {0x690000000000000D, "syscon", 1, "sys-con"}, {0x00FF0000A53BB665, "sysdvr", 1, "SysDVR"}, {0x0100000000000F12, "fizeau", 1, "Fizeau"},
+        {0x4E5852656D6F7465, "remoto", 1, "NX Remote Play"}, {0x4E5852656D4D656D, "remoto", 1, "NX Remote Play (memoria)"},
         {0x4200000000000010, "ldnmitm", 2, "ldn_mitm"}, {0x420000000000000E, "ftpd", 2, "sys-ftpd"}
     };
     const Conocido* conocido(uint64_t programa)

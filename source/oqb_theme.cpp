@@ -296,15 +296,15 @@ namespace oqb {
         constexpr unsigned HEADER_HEIGHT = 0;  // MainFrame va sin cabecera (rediseno)
         constexpr unsigned FOOTER_HEIGHT = 73;  // AppletFrame.footerHeight
 
-        /* 4.6.0: ocho secciones (con Ports) y tres lineas entre grupos
-           (Inicio y Packs | Apps y Ports | Bacán Shop, Nextendo y Nexus |
-           Herramientas): 8*57 + 3*13 = 495 sobre 497. */
-        constexpr unsigned SIDEBAR_ITEM_HEIGHT = 57;
+        /* Nueve secciones (con Juego remoto) y tres lineas entre grupos
+           (Inicio y Packs | Apps y Ports | Bacán Shop, OpenPak, Nexus y Juego
+           remoto | Herramientas): 9*50 + 3*13 = 489 sobre 497. */
+        constexpr unsigned SIDEBAR_ITEM_HEIGHT = 50;
         constexpr unsigned SIDEBAR_SEPARATOR_HEIGHT = 13;
         constexpr unsigned SIDEBAR_MARGIN = 26;
         constexpr unsigned SIDEBAR_MARGIN_TOP = 124;  // el logo, en dos lineas, va arriba del panel
 
-        constexpr unsigned MAX_TABS = 8;
+        constexpr unsigned MAX_TABS = 9;
         constexpr unsigned SEPARATORS = 3;
 
         constexpr unsigned SIDEBAR_AVAILABLE = SCREEN_HEIGHT - HEADER_HEIGHT - FOOTER_HEIGHT - SIDEBAR_MARGIN_TOP - SIDEBAR_MARGIN;
