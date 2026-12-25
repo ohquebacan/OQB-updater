@@ -31,6 +31,8 @@ namespace ports {
         std::vector<std::string> parcheDe, parcheArchivos;
         bool soloParche = false;
         long long parcheBytes = 0;  // lo que pesan los archivos que cambiaron (0 si no se sabe)
+        // Se corto a la mitad y sigue desde ahi (7.3.0): lo que bajo del zip, el zip entero y lo que ya ocupa.
+        long long bajado = 0, deZip = 0, enSd = 0;
     };
 
     /* Una seccion de un port (4.8.0): el juego base, un DLC, una actualizacion,
@@ -69,6 +71,8 @@ namespace ports {
         int instaladas() const;
         // 0 sin instalar, 1 completo, 2 a medias (del juego base).
         int estado() const;
+        // Cuanto lleva, de 0 a 99, si una parte se corto a la mitad (7.3.0). -1 si no.
+        int porcentaje() const;
         std::vector<Seccion> secciones;  // vacio: un port de siempre (todas las partes juntas)
         std::vector<std::string> accesos;  // las apps con su propio acceso directo (4.8.1); vacio: una sola
         int partesDe(int seccion) const;
@@ -85,6 +89,11 @@ namespace ports {
 
     // Instala esas partes del port, en orden.
     void instalar(const nlohmann::ordered_json& nxlinks, const Port& port, const std::vector<int>& aInstalar);
+
+    /* Al abrir la app: si un port quedo a la mitad (se apago la consola, se cerro
+       la app), pregunta si seguir desde ahi, dejarlo para despues o descartarlo.
+       Una vez por corte; despues queda en su ficha. False si no hay nada. */
+    bool ofrecerContinuar(const nlohmann::ordered_json& nxlinks);
 
     /* Lo mismo sin pantalla (6.1.0): solo a la cola. Para «Actualizar todos».
        Devuelve el id del trabajo (el que ya estaba, si se llama igual). */

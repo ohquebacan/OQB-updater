@@ -52,4 +52,12 @@ namespace download {
        el servidor dio el trozo. */
     long enVivoRango(const std::string& url, std::uint64_t desde, std::uint64_t hasta, const std::function<bool(const std::uint8_t*, std::size_t)>& recibir);
 
+    /* Para retomar (los ports): desde `desde` hasta el final de un archivo que
+       pesa `total`. A `recibir` solo llegan bytes de ese lugar: si el servidor
+       contesta un error, el archivo entero o uno de otro tamano, no se entrega
+       nada. La barra cuenta lo que ya estaba. Devuelve 206 si llego todo, 0 si
+       se corto, STATUS_INCOMPLETE_DOWNLOAD si el servidor no dio ese trozo, o el
+       codigo de error del servidor. */
+    long enVivoDesde(const std::string& url, std::uint64_t desde, std::uint64_t total, const std::function<bool(const std::uint8_t*, std::size_t)>& recibir);
+
 }  // namespace download

@@ -31,6 +31,7 @@ namespace zipvivo {
         std::vector<Entrada> entradas;    // por posicion en el zip
         std::string nro;                  // el primer .nro de /switch, si trae
         bool apto = false;
+        bool sinRed = false;  // no apto porque no hubo respuesta: vale la pena insistir
         std::string motivo;               // por que no, para el registro
     };
 
@@ -38,9 +39,23 @@ namespace zipvivo {
 
     /* Baja e instala. Devuelve un codigo como downloadFile: 200 si quedo todo
        bien; 0 o >399 si no (STATUS_NO_SPACE, STATUS_CORRUPT_ARCHIVE,
-       STATUS_EXTRACT_FAILED...). Si se corta a la mitad, lo escrito queda: la
-       parte se marca pendiente y se vuelve a instalar entera. */
-    long instalar(const std::string& url, const Indice& indice);
+       STATUS_EXTRACT_FAILED...).
+
+       Se puede seguir donde quedo (7.3.0). Si la red se corta, reintenta sola
+       un rato. Si no vuelve, si se cancela o si se apaga la consola, en `punto`
+       queda guardado hasta donde iba, y la proxima vez sigue desde ahi, tambien
+       dentro de un archivo grande. Se guarda cada 15 segundos y al cortarse. Al
+       volver se revisa lo escrito al final y el tamano de lo demas; si el zip
+       cambio en el servidor, se empieza de nuevo. Al terminar se borra solo. */
+    long instalar(const std::string& url, const Indice& indice, const std::string& punto);
+
+    // Hasta donde llego una instalacion cortada, sin tocar la red.
+    struct Avance {
+        std::uint64_t bajado = 0, total = 0;  // del zip
+        std::uint64_t enSd = 0;               // lo que ya ocupa en la SD
+    };
+    bool leerAvance(const std::string& punto, Avance& out);
+    void olvidar(const std::string& punto);
 
     /* Solo algunos archivos del zip (5.4.0): cada uno se baja con un pedido
        parcial (su cabecera y sus datos) y se escribe en su lugar. Los nombres,

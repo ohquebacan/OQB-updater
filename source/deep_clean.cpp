@@ -930,7 +930,7 @@ constexpr const char* DESDE_CERO_QUEDA[] = {
 // De los ajustes de esta app, lo que deja de ser cierto al borrar todo lo demás.
 constexpr const char* DESDE_CERO_REGISTROS[] = {"nexus_bacan.json", "nexus_bacan_prueba.json", "nexus-prueba.zip", "nexus_respaldo"};
 // El registro de ports instalados sigue a los ports: se borra solo si se borran ellos.
-constexpr const char* DESDE_CERO_REGISTRO_PORTS[] = {"ports_listas", "ports_pendientes.json"};
+constexpr const char* DESDE_CERO_REGISTRO_PORTS[] = {"ports_listas", "ports_pendientes.json", "ports_a_medias"};
 }  // namespace
 
 deep_clean::estricta::Plan deep_clean::estricta::armarDesdeCero(const std::string& zipPath)

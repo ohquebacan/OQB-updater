@@ -878,4 +878,71 @@ namespace download {
         return codigo;
     }
 
+    namespace {
+        struct Retoma {
+            Vivo vivo;
+            CURL* curl;
+            std::uint64_t desde, total, totalServidor = 0;
+            bool revisado = false, sirve = false;
+        };
+
+        size_t alRetomar(void* datos, size_t tam, size_t n, void* userp)
+        {
+            Retoma* r = static_cast<Retoma*>(userp);
+            if (!r->revisado) {
+                long codigo = 0;
+                curl_easy_getinfo(r->curl, CURLINFO_RESPONSE_CODE, &codigo);
+                r->revisado = true;
+                r->sirve = codigo == 206 && r->totalServidor == r->total;
+            }
+            return r->sirve ? alVivo(datos, tam, n, &r->vivo) : 0;
+        }
+
+        int avanceRetoma(void* userp, curl_off_t, curl_off_t bajado, curl_off_t, curl_off_t)
+        {
+            const Retoma* r = static_cast<const Retoma*>(userp);
+            if (ProgressEvent::instance().getInterupt()) return 1;  // aunque la red este parada
+            return download_progress(nullptr, r->total, r->desde + bajado, 0, 0);
+        }
+    }  // namespace
+
+    long enVivoDesde(const std::string& url, std::uint64_t desde, std::uint64_t total, const std::function<bool(const std::uint8_t*, std::size_t)>& recibir)
+    {
+        CURL* curl = curl_easy_init();
+        download::protegerSockets(curl);
+        if (!curl) return 0;
+        time_old = std::chrono::steady_clock::now();
+        dlold = desde;
+        EnNucleo nucleo(2);
+        Relevo relevo(recibir, [] { return ProgressEvent::instance().getInterupt(); }, [] { svcSetThreadCoreMask(CUR_THREAD_HANDLE, 1, 1u << 1); });
+        Retoma r{{&relevo}, curl, desde, total};
+        const std::string trozo = std::to_string(desde) + "-" + std::to_string(total - 1);
+        const auto empezo = std::chrono::steady_clock::now();
+        curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
+        curl_easy_setopt(curl, CURLOPT_USERAGENT, API_AGENT);
+        curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);
+        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L);
+        curl_easy_setopt(curl, CURLOPT_RANGE, trozo.c_str());
+        curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, cabecera);
+        curl_easy_setopt(curl, CURLOPT_HEADERDATA, &r.totalServidor);
+        curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, alRetomar);
+        curl_easy_setopt(curl, CURLOPT_WRITEDATA, &r);
+        curl_easy_setopt(curl, CURLOPT_BUFFERSIZE, 512L * 1024L);
+        curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
+        curl_easy_setopt(curl, CURLOPT_XFERINFODATA, &r);
+        curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, avanceRetoma);
+        setTimeouts(curl, 0);
+        long codigo = 0;
+        const CURLcode rc = curl_easy_perform(curl);
+        anotar(curl, rc);
+        if (!relevo.terminar()) r.vivo.cortado = true;
+        anotarVelocidad(actividad::nombre(url), r.vivo, relevo, std::chrono::duration<double>(std::chrono::steady_clock::now() - empezo).count());
+        curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &codigo);
+        curl_easy_cleanup(curl);
+        if (codigo >= 400) return codigo;
+        if (r.revisado && !r.sirve) return STATUS_INCOMPLETE_DOWNLOAD;
+        return rc == CURLE_OK && !r.vivo.cortado ? codigo : 0;
+    }
+
 }  // namespace download

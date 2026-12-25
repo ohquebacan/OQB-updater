@@ -13,6 +13,7 @@
 #include <fstream>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <set>
 
 #include "actividad.hpp"
@@ -77,6 +78,79 @@ namespace {
         fs::createTree("/config/aio-switch-updater/");
         std::ofstream f(PENDIENTES, std::ios::trunc);
         f << j.dump();
+    }
+
+    /* ---- Seguir donde quedo (7.3.0) ----
+       ports_a_medias/<parte>.punto: hasta donde bajo ese zip (zip_vivo).
+       ports_a_medias/trabajos.json: que port se estaba instalando y que partes
+       le faltaban, para preguntar al abrir la app. */
+    constexpr const char A_MEDIAS[] = "/config/aio-switch-updater/ports_a_medias/";
+
+    std::string rutaPunto(const std::string& url)
+    {
+        u8 h[32];
+        sha256CalculateHash(h, url.data(), url.size());
+        char hex[17];
+        for (int i = 0; i < 8; ++i) snprintf(hex + i * 2, 3, "%02x", h[i]);
+        return std::string(A_MEDIAS) + hex + ".punto";
+    }
+
+    std::mutex trabajosCandado;  // los toca el hilo de la cola y la interfaz
+
+    nlohmann::ordered_json leerTrabajos()
+    {
+        // El .tmp queda solo si se apago justo entre borrar el viejo y renombrar.
+        std::ifstream f(std::string(A_MEDIAS) + "trabajos.json");
+        if (!f) f.open(std::string(A_MEDIAS) + "trabajos.json.tmp");
+        nlohmann::ordered_json j = f ? nlohmann::ordered_json::parse(f, nullptr, false) : nlohmann::ordered_json::object();
+        return j.is_object() ? j : nlohmann::ordered_json::object();
+    }
+
+    void cambiarTrabajos(const std::function<void(nlohmann::ordered_json&)>& cambio)
+    {
+        std::lock_guard<std::mutex> l(trabajosCandado);
+        nlohmann::ordered_json j = leerTrabajos();
+        const std::string antes = j.dump();
+        cambio(j);
+        if (j.dump() == antes) return;
+        fs::createTree(A_MEDIAS);
+        const std::string ruta = std::string(A_MEDIAS) + "trabajos.json";
+        std::error_code ec;
+        if (j.empty()) {
+            std::filesystem::remove(ruta, ec);
+            return;
+        }
+        std::ofstream f(ruta + ".tmp", std::ios::trunc);
+        f << j.dump();
+        f.close();
+        if (!f) return;
+        std::filesystem::remove(ruta, ec);  // en la Switch no se renombra encima de otro
+        std::filesystem::rename(ruta + ".tmp", ruta, ec);
+    }
+
+    std::vector<std::string> urlsDe(const nlohmann::ordered_json& trabajo, const char* clave)
+    {
+        std::vector<std::string> out;
+        if (trabajo.is_object())
+            if (const auto it = trabajo.find(clave); it != trabajo.end() && it->is_array())
+                for (const auto& u : *it)
+                    if (u.is_string()) out.push_back(u.get<std::string>());
+        return out;
+    }
+
+    /* Lo que quedo a medias era reinstalar o actualizar un port que ya estaba:
+       descartar no puede borrar el juego. */
+    bool habiaAntes(const std::string& nombre)
+    {
+        std::lock_guard<std::mutex> l(trabajosCandado);
+        const nlohmann::ordered_json j = leerTrabajos();
+        const auto t = j.find(nombre);
+        return t == j.end() || !t->is_object() || t->value("habia", true);  // sin saberlo, como si estuviera
+    }
+
+    void olvidarTrabajo(const std::string& nombre)
+    {
+        cambiarTrabajos([&nombre](nlohmann::ordered_json& j) { j.erase(nombre); });
     }
 
     long long bytesDe(const nlohmann::ordered_json& nxlinks, const std::string& url)
@@ -434,6 +508,11 @@ namespace {
                     if (d != e->end() && d->is_number_integer()) parte.descomprimido = d->get<long long>();
                 }
                 parte.instalada = !pendientes.count(parte.url) && appUpdates::isInstalled(nxlinks, parte.url);
+                if (zipvivo::Avance av; pendientes.count(parte.url) && zipvivo::leerAvance(rutaPunto(parte.url), av)) {
+                    parte.bajado = av.bajado;
+                    parte.deZip = av.total;
+                    parte.enSd = av.enSd;
+                }
                 if (parches != datos.end() && parches->is_object() && parches->contains(parte.url)) {
                     const auto& pj = (*parches)[parte.url];
                     if (pj.is_object() && pj.contains("de") && pj["de"].is_array() && pj.contains("archivos") && pj["archivos"].is_array()) {
@@ -596,14 +675,17 @@ namespace {
             : nxlinks(nxlinks), port(port), aInstalar(std::move(aInstalar)), necesita(necesita), libre(libre)
         {
             const int est = this->port.estado();
-            bool algo = false, zips = false, traeNsp = false;
+            bool algo = false, zips = false, traeNsp = false, medias = false;
             for (const auto& pt : this->port.partes) {
                 const bool nsp = nspInstaller::isNspUrl(pt.url);
                 algo = algo || pt.instalada;
                 zips = zips || (pt.instalada && !nsp);
                 traeNsp = traeNsp || nsp;
                 if (pt.instalada && !nsp) this->ocupa += pt.descomprimido > 0 ? pt.descomprimido : pt.bytes;
+                medias = medias || pt.deZip > 0;
+                if (!pt.instalada) this->ocupa += pt.enSd;
             }
+            this->descarta = medias && !algo && !habiaAntes(this->port.nombre);
             /* Con secciones se elige que instalar. Lo obligatorio va siempre; de cada
                grupo, la instalada o la primera. Lo opcional, como diga el catalogo; en
                un port ya instalado, solo si se puso (no es que falte). */
@@ -627,7 +709,7 @@ namespace {
             for (const auto& [grupo, sec] : elegido) this->marcada[sec] = true;
 
             this->agruparContenido();
-            if (algo) this->prepararEliminar();
+            if (algo || medias) this->prepararEliminar();
             if (algo) this->prepararNoAbre(zips);
             if (est == 1) this->prepararAcceso(traeNsp);
 
@@ -810,8 +892,9 @@ namespace {
                                           falta, false});
             }
             if (this->eliminarPort)
-                this->opciones.push_back({"eliminar", "menus/ports/eliminar"_i18n,
-                                          this->ocupa > 0 ? fmt::format("menus/ports/eliminar_sub"_i18n, tamano(this->ocupa)) : "menus/ports/eliminar_sub_sin"_i18n, false, true});
+                this->opciones.push_back({"eliminar", this->descarta ? "menus/ports/descartar"_i18n : "menus/ports/eliminar"_i18n,
+                                          this->descarta  ? fmt::format("menus/ports/descartar_sub"_i18n, tamano(this->ocupa))
+                                          : this->ocupa > 0 ? fmt::format("menus/ports/eliminar_sub"_i18n, tamano(this->ocupa)) : "menus/ports/eliminar_sub_sin"_i18n, false, true});
 
             this->zonas.clear();
             if (boton) this->zonas.push_back({"boton", 0, 482.0f, this->textoBoton(), [this] { this->instalar(); }});
@@ -928,6 +1011,7 @@ namespace {
             };
             if (nueva) dato("menus/ports/estado_nueva"_i18n, celeste);
             else if (est == 1) dato("menus/ports/estado_si"_i18n, p.verde, true);
+            else if (const int va = this->port.porcentaje(); va >= 0) dato(fmt::format("menus/ports/estado_medias_va"_i18n, va), this->coral(p));
             else if (est == 2) dato("menus/ports/estado_medias"_i18n, this->coral(p));
             else dato("menus/ports/estado_no"_i18n, p.texto);
             if (this->port.actualizacion) dato("menus/ports/actualizacion"_i18n, celeste);
@@ -1126,10 +1210,11 @@ namespace {
         // Instalado (aunque sea a medias): se elimina, con confirmacion.
         void prepararEliminar()
         {
-            this->eliminarPort = [nx = this->nxlinks, p = this->copia()] {
-                VentanaAviso* d = new VentanaAviso(fmt::format("menus/ports/eliminar_pregunta"_i18n, p.nombre));
+            this->eliminarPort = [nx = this->nxlinks, p = this->copia(), descarta = this->descarta] {
+                VentanaAviso* d = new VentanaAviso(descarta ? fmt::format("menus/ports/descartar_pregunta"_i18n, p.nombre)
+                                                            : fmt::format("menus/ports/eliminar_pregunta"_i18n, p.nombre));
                 d->addButton("menus/common/cancel"_i18n, [d](brls::View*) { d->close(); });
-                d->addButton("menus/ports/eliminar"_i18n, [d, nx, p](brls::View*) {
+                d->addButton(descarta ? "menus/ports/descartar"_i18n : "menus/ports/eliminar"_i18n, [d, nx, p](brls::View*) {
                     d->close([nx, p] { brls::Application::popView(brls::ViewAnimation::FADE, [nx, p] { ports::eliminar(nx, p); }); });
                 });
                 d->peligro(1);
@@ -1206,7 +1291,7 @@ namespace {
                 if (p.soloParche) continue;  // unos pocos archivos: lo revisa la instalacion
                 const long long b = p.descomprimido > 0 ? p.descomprimido : p.bytes;
                 if (b <= 0) return 0;
-                n += b;
+                n += std::max(0LL, b - p.enSd);
             }
             return n;
         }
@@ -1219,7 +1304,7 @@ namespace {
                 const auto& p = this->port.partes[i];
                 const long long b = p.soloParche ? p.parcheBytes : p.bytes;
                 if (b <= 0) return 0;
-                n += b;
+                n += p.soloParche ? b : std::max(0LL, b - p.bajado);
             }
             return n;
         }
@@ -1242,12 +1327,14 @@ namespace {
         {
             if (!this->port.conSecciones()) return this->port.estado();
             int n = 0, si = 0;
+            bool medias = false;
             for (const auto& p : this->port.partes)
                 if (this->marcada[p.seccion]) {
                     ++n;
                     si += p.instalada;
+                    medias = medias || p.deZip > 0;
                 }
-            return si == 0 ? 0 : (si == n ? 1 : 2);
+            return si == n && n > 0 ? 1 : si > 0 || medias ? 2 : 0;
         }
 
         // Falta algo de lo elegido: la carta lleva el boton.
@@ -1257,7 +1344,10 @@ namespace {
         {
             const int e = this->estadoMarcado();
             const long long baja = this->pesoBajar();
-            const std::string t = e != 1 && this->port.versionNueva() ? "menus/ports/boton_actualizar"_i18n
+            const std::vector<int> elegidas = this->seleccion();
+            const bool sigue = std::any_of(elegidas.begin(), elegidas.end(), [this](int i) { return this->port.partes[i].deZip > 0; });
+            const std::string t = sigue                               ? "menus/ports/boton_continuar"_i18n
+                                  : e != 1 && this->port.versionNueva() ? "menus/ports/boton_actualizar"_i18n
                                   : e == 2                           ? "menus/ports/boton_faltan"_i18n
                                                                      : "menus/ports/boton_una"_i18n;
             return baja > 0 ? t + " · " + tamano(baja) : t;
@@ -1270,6 +1360,7 @@ namespace {
         long long ocupa = 0;
         int fondoCarta = 0;
         bool firmwareAvisado = false;
+        bool descarta = false;  // nunca termino de instalarse: se descarta, no se elimina
         std::vector<bool> marcada;
         std::vector<Ficha> fichas;
         std::vector<Opcion> opciones;
@@ -1361,7 +1452,7 @@ namespace ports {
         if (this->conSecciones()) {
             /* Instalado: todo lo obligatorio y una de cada grupo. A medias: algo
                instalado. Lo opcional (DLC, actualizacion) no cuenta. */
-            bool algo = false, completo = true;
+            bool algo = this->porcentaje() >= 0, completo = true;
             std::set<std::string> gruposCon, grupos;
             for (int sec = 0; sec < (int)this->secciones.size(); ++sec) {
                 const int n = this->partesDe(sec), si = this->instaladasDe(sec);
@@ -1378,7 +1469,23 @@ namespace ports {
             return completo && algo ? 1 : algo ? 2 : 0;
         }
         const int n = this->instaladas();
-        return n == 0 ? 0 : (n == this->partesDe(0) ? 1 : 2);
+        return n == 0 ? (this->porcentaje() >= 0 ? 2 : 0) : (n == this->partesDe(0) ? 1 : 2);
+    }
+
+    int Port::porcentaje() const
+    {
+        double hay = 0, total = 0;
+        bool medias = false;
+        for (const auto& p : this->partes) {
+            // Un DLC o el otro idioma cuentan solo si se pusieron.
+            const bool aparte = this->conSecciones() && (this->secciones[p.seccion].opcional || !this->secciones[p.seccion].grupo.empty());
+            if (aparte && !p.instalada && p.deZip <= 0) continue;
+            medias = medias || (p.deZip > 0 && !p.instalada);
+            const double pesa = p.bytes > 0 ? p.bytes : p.deZip;
+            total += pesa;
+            hay += p.instalada ? pesa : std::min<double>(p.bajado, pesa);
+        }
+        return !medias || total <= 0 ? -1 : std::clamp((int)(hay * 100 / total), 0, 99);
     }
 
     bool disponible(const nlohmann::ordered_json& nxlinks)
@@ -1430,7 +1537,11 @@ namespace ports {
             }
             const bool soloParche = port.partes[i].soloParche;
             const std::vector<std::string> parcheArchivos = port.partes[i].parcheArchivos, parcheDe = port.partes[i].parcheDe;
-            pasos.push_back({titulo, [url, fecha, nroPath, titulo, pisadas, soloParche, parcheArchivos, parcheDe]() {
+            const std::string nombre = port.nombre;
+            std::vector<std::string> faltan;
+            for (int j = k; j < total; ++j) faltan.push_back(port.partes[aInstalar[j]].url);
+            const bool habia = std::any_of(port.partes.begin(), port.partes.end(), [](const Parte& x) { return x.instalada || x.nueva; });
+            const std::function<void()> instalarla = [url, fecha, nroPath, titulo, pisadas, soloParche, parcheArchivos, parcheDe]() {
                 actividad::paso(titulo);
                 marcarPendiente(url, true);
                 if (nspInstaller::isNspUrl(url)) {
@@ -1446,7 +1557,20 @@ namespace ports {
                     }
                     return;
                 }
-                const zipvivo::Indice idx = zipvivo::leerIndice(url);
+                zipvivo::Indice idx = zipvivo::leerIndice(url);
+                /* Justo sin red: se insiste un rato, en vez de pasar a bajar el
+                   zip entero (que no se puede retomar). */
+                for (const int s : {1, 2, 4, 8, 15, 30, 30, 30}) {
+                    if (idx.apto || !idx.sinRed) break;
+                    actividad::paso(actividad::texto("reintentando"));
+                    for (int i = 0; i < s * 10 && !ProgressEvent::instance().getInterupt(); ++i) svcSleepThread(100'000'000ull);
+                    if (ProgressEvent::instance().getInterupt()) return;
+                    idx = zipvivo::leerIndice(url);
+                }
+                if (!idx.apto && idx.sinRed) {
+                    ProgressEvent::instance().setStatusCode(std::filesystem::exists(rutaPunto(url)) ? STATUS_PORT_A_MEDIAS : STATUS_DOWNLOAD_FAILED);
+                    return;
+                }
                 if (!idx.entradas.empty()) {
                     guardarLista(url, fecha, archivosDelIndice(idx));
                     guardarTamanos(url, fecha, idx);
@@ -1470,8 +1594,12 @@ namespace ports {
                 }
                 if (idx.apto) {
                     if (nroPath->empty() && !idx.nro.empty()) *nroPath = idx.nro;
-                    const long c = zipvivo::instalar(url, idx);
-                    ProgressEvent::instance().setStatusCode(c == 200 ? 0 : c);
+                    fs::createTree(A_MEDIAS);
+                    const long c = zipvivo::instalar(url, idx, rutaPunto(url));
+                    zipvivo::Avance av;
+                    // Se corto, pero quedo guardado: se dice, para que no parezca perdido.
+                    const bool medias = c == STATUS_DOWNLOAD_FAILED && zipvivo::leerAvance(rutaPunto(url), av) && av.bajado > 0;
+                    ProgressEvent::instance().setStatusCode(c == 200 ? 0 : medias ? STATUS_PORT_A_MEDIAS : c);
                 }
                 else {
                     brls::Logger::info("ports: {} sin instalar en vivo ({}); se baja el zip", url, idx.motivo);
@@ -1494,6 +1622,24 @@ namespace ports {
                     for (const auto& u : pisadas) appUpdates::forgetInstalled(u);
                     for (const auto& u : parcheDe) appUpdates::forgetInstalled(u);
                 }
+            };
+            pasos.push_back({titulo, [nombre, url, faltan, habia, instalarla]() {
+                cambiarTrabajos([&](nlohmann::ordered_json& j) {
+                    // Al retomar vale lo que habia antes del primer intento.
+                    const bool antes = j.contains(nombre) && j[nombre].is_object() ? j[nombre].value("habia", habia) : habia;
+                    j[nombre] = {{"faltan", faltan}, {"habia", antes}, {"avisado", false}};
+                });
+                instalarla();
+                if (leerPendientes().count(url)) {
+                    appUpdates::avisarInstalacion();  // que se vea hasta donde quedo
+                    return;
+                }
+                zipvivo::olvidar(rutaPunto(url));
+                cambiarTrabajos([&](nlohmann::ordered_json& j) {
+                    std::vector<std::string> quedan(faltan.begin() + 1, faltan.end());
+                    if (quedan.empty()) j.erase(nombre);
+                    else j[nombre]["faltan"] = quedan;
+                });
             }});
         }
         return pasos;
@@ -1518,7 +1664,7 @@ namespace ports {
                 necesita = 0;
                 break;
             }
-            necesita += b;
+            necesita += std::max(0LL, b - port.partes[i].enSd);
         }
         s64 libre = -1;
         if (R_FAILED(fs::getFreeStorageSD(libre))) libre = -1;
@@ -1671,7 +1817,9 @@ namespace ports {
                 for (const auto& pt : port.partes) {
                     appUpdates::forgetInstalled(pt.url);
                     marcarPendiente(pt.url, false);
+                    zipvivo::olvidar(rutaPunto(pt.url));
                 }
+                olvidarTrabajo(port.nombre);
                 *resultado = hayNsp ? fmt::format("menus/ports/eliminado_nsp"_i18n, port.nombre) : fmt::format("menus/ports/eliminado"_i18n, port.nombre);
             }
             else
@@ -1996,7 +2144,7 @@ namespace ports {
             long long bytes = 0;
             for (int i : aInstalar) {
                 const ports::Parte& pt = port.partes[i];
-                bytes += pt.soloParche ? pt.parcheBytes : (pt.descomprimido > 0 ? pt.descomprimido : pt.bytes);
+                bytes += pt.soloParche ? pt.parcheBytes : std::max(0LL, (pt.descomprimido > 0 ? pt.descomprimido : pt.bytes) - pt.enSd);
             }
             return [nombre, pasos, nroPath, propios, bytes, traeNsp]() {
                 // Ya en la cola (se toco Instalar dos veces): se muestra ese, no se baja otra vez.
@@ -2024,6 +2172,66 @@ namespace ports {
     int encolar(const nlohmann::ordered_json& nxlinks, const Port& port, const std::vector<int>& aInstalar)
     {
         return trabajoDe(nxlinks, port, aInstalar)();
+    }
+
+    bool ofrecerContinuar(const nlohmann::ordered_json& nxlinks)
+    {
+        nlohmann::ordered_json trabajos;
+        {
+            std::lock_guard<std::mutex> l(trabajosCandado);
+            trabajos = leerTrabajos();
+        }
+        bool alguno = false;
+        for (const auto& [n, t] : trabajos.items()) alguno = alguno || (t.is_object() && !t.value("avisado", false));
+        if (!alguno || !nxlinks.is_object()) return false;
+
+        for (const Port& port : leerPorts(nxlinks)) {
+            const auto t = trabajos.find(port.nombre);
+            if (t == trabajos.end() || !t->is_object() || t->value("avisado", false)) continue;
+            std::vector<int> partes;
+            for (const std::string& u : urlsDe(*t, "faltan"))
+                for (int i = 0; i < (int)port.partes.size(); ++i)
+                    if (port.partes[i].url == u) partes.push_back(i);
+            // Sin nada bajado no hay de donde seguir: ya esta en su ficha.
+            const int va = port.porcentaje();
+            if (partes.empty() || (va < 0 && port.estado() != 2)) continue;
+
+            const std::string nombre = port.nombre;
+            const bool habia = t->value("habia", true);
+            cambiarTrabajos([&nombre](nlohmann::ordered_json& j) {
+                if (j.contains(nombre)) j[nombre]["avisado"] = true;  // se pregunta una vez
+            });
+            VentanaAviso* d = new VentanaAviso(va >= 0 ? fmt::format("menus/ports/quedo_en"_i18n, nombre, va) : fmt::format("menus/ports/quedo_partes"_i18n, nombre),
+                                               "menus/ports/quedo_en_sub"_i18n);
+            d->addButton("menus/ports/boton_continuar"_i18n, [d, nxlinks, port, partes](brls::View*) {
+                d->close([nxlinks, port, partes] { ports::instalar(nxlinks, port, partes); });
+            });
+            d->addButton("menus/ports/ahora_no"_i18n, [d](brls::View*) { d->close(); });
+            d->addButton("menus/ports/descartar"_i18n, [d, nxlinks, port, partes, habia](brls::View*) {
+                d->close([nxlinks, port, partes, habia] {
+                    VentanaAviso* s = new VentanaAviso(fmt::format(habia ? "menus/ports/descartar_habia"_i18n : "menus/ports/descartar_pregunta"_i18n, port.nombre));
+                    s->addButton("menus/common/cancel"_i18n, [s](brls::View*) { s->close(); });
+                    s->addButton("menus/ports/descartar"_i18n, [s, nxlinks, port, partes, habia](brls::View*) {
+                        s->close([nxlinks, port, partes, habia] {
+                            if (!habia) {
+                                ports::eliminar(nxlinks, port);
+                                return;
+                            }
+                            // Ya estaba instalado: no se borra el juego, solo se olvida por donde iba.
+                            for (int i : partes) zipvivo::olvidar(rutaPunto(port.partes[i].url));
+                            olvidarTrabajo(port.nombre);
+                            appUpdates::avisarInstalacion();
+                        });
+                    });
+                    s->peligro(1);
+                    s->open();
+                });
+            });
+            d->setCancelable(true);
+            d->open();
+            return true;
+        }
+        return false;
     }
 
 
@@ -2939,7 +3147,8 @@ void PortsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
             }
             else {
                 const int faltan = p.partesDe(0) - p.instaladas();
-                banda = faltan < 1 ? "menus/ports/estado_medias"_i18n : faltan == 1 ? "menus/ports/falta_una"_i18n : fmt::format("menus/ports/faltan"_i18n, faltan);
+                const int va = p.porcentaje();
+                banda = va >= 0 ? fmt::format("menus/ports/banda_quedo"_i18n, va) : faltan < 1 ? "menus/ports/estado_medias"_i18n : faltan == 1 ? "menus/ports/falta_una"_i18n : fmt::format("menus/ports/faltan"_i18n, faltan);
             }
             nvgBeginPath(vg);
             nvgRoundedRectVarying(vg, cx, cy + lado - 28.0f, lado, 28.0f, 0, 0, 14.0f, 14.0f);

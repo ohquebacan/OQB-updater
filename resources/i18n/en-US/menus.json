@@ -398,6 +398,7 @@
         "p_tuyo": "Your own setting, from the internet.json file."
     },
     "errors": {
+        "port_a_medias": "The connection dropped and did not come back for a few minutes. What was already downloaded is saved: it continues from there.",
         "insufficient_storage": "There isn't enough space available on your SD card to perform this operation.",
         "error_message": "{}\nPlease try again in a little while. If the problem persists, open an issue on GitHub.",
         "mariko_payload_missing": "Your console is patched (with a modchip) and there is no payload.bin in the root of the SD. To finish installing, the app restarts with a special payload that the modchip loads from that file; without it the installation would probably be left half done, so nothing is installed.\n\nCopy bootloader/update.bin (it's hekate) to the root of the SD as payload.bin and try again. If your modchip starts from another file, installing from the app won't work on your console.",
@@ -714,6 +715,8 @@
         "no_registrada_corto": "Not registered"
     },
     "registro": {
+        "reintentando": "Connection lost, retrying…",
+        "retomando": "Checking what was already downloaded…",
         "conectando": "Connecting to {}",
         "descargando": "Downloading {}",
         "descargado": "{} downloaded · {} MB",
@@ -1557,7 +1560,7 @@
         "instalar": "Install",
         "esperando": "Waiting for the downloads to finish…\nIt starts on its own as soon as they do.",
         "esperando_corto": "Downloads",
-        "salir_pregunta": "Downloads are still running. If you exit now they stop; anything left half-way can be installed again later.",
+        "salir_pregunta": "Downloads are still running. If you exit now they stop. Ports continue later from where they were; anything else is installed again.",
         "seguir": "Stay",
         "salir": "Exit anyway",
         "apagar_pantalla": "Screen off",
@@ -1612,6 +1615,17 @@
         "r_no": "The pack could not be checked"
     },
     "ports": {
+        "quedo_en_sub": "It was cut off before finishing. You can continue from there without downloading again what you already have. If you leave it for later, you will find it in Ports, under «Unfinished».",
+        "quedo_partes": "{} was left unfinished",
+        "quedo_en": "{} stopped at {} %",
+        "descartar_habia": "Discard the download of {}? The game is not deleted, but it was left half changed: it most likely won't open until you install it again.",
+        "descartar_pregunta": "Discard {}? What was already downloaded is deleted from the SD card. If you want it later, it starts from zero.",
+        "descartar_sub": "Deletes what was downloaded ({})",
+        "descartar": "Discard",
+        "ahora_no": "Not now",
+        "boton_continuar": "Continue",
+        "banda_quedo": "Stopped at {} %",
+        "estado_medias_va": "Unfinished · {} %",
         "categoria": "Category: {}",
         "cat_todas": "All",
         "cat_titulo": "Category",

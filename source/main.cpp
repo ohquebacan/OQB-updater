@@ -27,6 +27,7 @@ extern "C" u32 __nx_applet_exit_mode;
 #include "donar_page.hpp"
 #include "lo_nuevo.hpp"
 #include "main_frame.hpp"
+#include "ports_page.hpp"
 #include "cola.hpp"
 #include "cola_page.hpp"
 #include "confirm_page.hpp"
@@ -454,6 +455,8 @@ int main(int argc, char* argv[])
                 donar::showIfDue("");
                 loNuevo::abrir();
             }
+            else if (!appUpdate::isAvailable(mainFrame->getLatestTag()) && ports::ofrecerContinuar(mainFrame->getCatalogo()))
+                donar::showIfDue("");  // un port a medias: pregunta si seguirlo
             else {
                 appUpdate::showNoticeIfAvailable(mainFrame->getLatestTag());
 

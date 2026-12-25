@@ -1129,6 +1129,9 @@ namespace util {
             case STATUS_EXTRACT_FAILED:
                 res = "menus/errors/extract_failed"_i18n;
                 break;
+            case STATUS_PORT_A_MEDIAS:
+                res = "menus/errors/port_a_medias"_i18n;
+                break;
             case 500:
                 res = fmt::format("{0:}: Internal Server Error", status_code);
                 break;

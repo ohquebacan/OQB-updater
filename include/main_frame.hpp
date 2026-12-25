@@ -72,6 +72,7 @@ public:
     void draw(NVGcontext* vg, int x, int y, unsigned width, unsigned height, brls::Style* style, brls::FrameContext* ctx) override;
     void layout(NVGcontext* vg, brls::Style* style, brls::FontStash* stash) override;
 
+    const nlohmann::ordered_json& getCatalogo() const { return this->catalogo; }
     const std::string& getLatestTag() const
     {
         return this->latestTag;

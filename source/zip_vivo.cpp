@@ -2,17 +2,23 @@
 
 #include <chrono>
 #include <switch.h>
+#include <unistd.h>
 #include <zlib.h>
 
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
+#include <functional>
+#include <iterator>
+#include <map>
 #include <set>
 
 #include "actividad.hpp"
 #include "constants.hpp"
 #include "download.hpp"
 #include "fs.hpp"
+#include "progress_event.hpp"
 
 namespace zipvivo {
 
@@ -67,11 +73,178 @@ namespace zipvivo {
 
         constexpr size_t BLOQUE = 512 * 1024;
 
+        /* ---- El punto guardado (7.3.0) ----
+           En que archivo iba y, si quedo adentro de uno, cuanto se habia escrito
+           y su CRC. Uno comprimido solo se puede retomar entre dos bloques de
+           deflate: hacen falta los bits que sobraron del ultimo byte y los
+           ultimos 32 KB que salieron (como hace zran.c, de zlib). */
+        constexpr std::uint64_t MARCA = 0x31304F544E555051ull;  // "QPUNTO01"
+        constexpr size_t VENTANA = 32768;
+
+        struct Punto {
+            std::uint64_t marca = MARCA;
+            std::uint64_t huella = 0, total = 0;  // de que zip es
+            std::uint64_t k = 0, pos = 0;         // archivo y byte del zip por el que sigue
+            std::uint64_t escritos = 0, restante = 0;
+            std::uint64_t antes = 0;              // hasta aqui ya estaba asegurado en el punto anterior...
+            std::uint64_t enSd = 0;
+            std::uint32_t crc = 0, crcAntes = 0;  // ...con este CRC
+            std::uint32_t dentro = 0, bits = 0, byte = 0, ventana = 0;
+        };
+
+        std::uint64_t huellaDe(const std::vector<Entrada>& entradas)
+        {
+            std::uint64_t h = 1469598103934665603ull;
+            const auto mas = [&h](const void* d, size_t n) {
+                for (size_t i = 0; i < n; ++i) h = (h ^ static_cast<const std::uint8_t*>(d)[i]) * 1099511628211ull;
+            };
+            for (const auto& e : entradas) {
+                mas(e.nombre.c_str(), e.nombre.size() + 1);
+                for (const std::uint64_t v : {(std::uint64_t)e.metodo, e.comprimido, e.descomprimido, e.posicion, (std::uint64_t)e.crc}) mas(&v, sizeof(v));
+            }
+            return h;
+        }
+
+        // Lo escrito llega de verdad a la SD, aunque se apague la consola.
+        bool asegurar(FILE* f) { return std::fflush(f) == 0 && fsync(fileno(f)) == 0; }
+
+        bool leerPuntoDe(const std::string& ruta, Punto& p, std::vector<std::uint8_t>& ventana)
+        {
+            FILE* f = std::fopen(ruta.c_str(), "rb");
+            if (!f) return false;
+            std::uint32_t suma = 0;
+            bool bien = std::fread(&p, 1, sizeof(p), f) == sizeof(p) && p.marca == MARCA && p.ventana <= VENTANA && p.bits < 8;
+            if (bien) {
+                ventana.resize(p.ventana);
+                bien = std::fread(ventana.data(), 1, ventana.size(), f) == ventana.size() && std::fread(&suma, 1, 4, f) == 4;
+            }
+            std::fclose(f);
+            if (!bien) return false;
+            uLong c = crc32(0L, reinterpret_cast<const Bytef*>(&p), sizeof(p));
+            if (!ventana.empty()) c = crc32(c, ventana.data(), ventana.size());
+            return c == suma;
+        }
+        bool leerPunto(const std::string& ruta, Punto& p, std::vector<std::uint8_t>& ventana)
+        {
+            // El .nuevo completo queda solo si se apago justo entre los dos pasos.
+            return !ruta.empty() && (leerPuntoDe(ruta, p, ventana) || leerPuntoDe(ruta + ".nuevo", p, ventana));
+        }
+        bool escribirPunto(const std::string& ruta, const Punto& p, const std::vector<std::uint8_t>& ventana)
+        {
+            const std::string nuevo = ruta + ".nuevo";
+            FILE* f = std::fopen(nuevo.c_str(), "wb");
+            if (!f) return false;
+            uLong c = crc32(0L, reinterpret_cast<const Bytef*>(&p), sizeof(p));
+            if (!ventana.empty()) c = crc32(c, ventana.data(), ventana.size());
+            const std::uint32_t suma = c;
+            bool bien = std::fwrite(&p, 1, sizeof(p), f) == sizeof(p) && std::fwrite(ventana.data(), 1, ventana.size(), f) == ventana.size() &&
+                        std::fwrite(&suma, 1, 4, f) == 4 && asegurar(f);
+            bien = std::fclose(f) == 0 && bien;
+            if (!bien) {
+                std::remove(nuevo.c_str());
+                return false;
+            }
+            std::remove(ruta.c_str());
+            return std::rename(nuevo.c_str(), ruta.c_str()) == 0;
+        }
+
+        /* El CRC de un pedazo de un archivo, siguiendo desde `crc`. False si no
+           se puede leer entero. */
+        bool crcDe(const std::string& ruta, std::uint64_t desde, std::uint64_t hasta, std::uint32_t& crc, const std::function<bool(size_t)>& avanza)
+        {
+            FILE* f = std::fopen(ruta.c_str(), "rb");
+            if (!f) return false;
+            std::vector<std::uint8_t> b(BLOQUE);
+            bool bien = std::fseek(f, static_cast<long>(desde), SEEK_SET) == 0;
+            while (bien && desde < hasta) {
+                const size_t t = std::min<std::uint64_t>(b.size(), hasta - desde);
+                bien = std::fread(b.data(), 1, t, f) == t && avanza(t);
+                crc = crc32(crc, b.data(), t);
+                desde += t;
+            }
+            std::fclose(f);
+            return bien;
+        }
+
+#ifndef ZIPVIVO_CADA_MS
+#define ZIPVIVO_CADA_MS 15000
+#endif
+        constexpr auto CADA = std::chrono::milliseconds(ZIPVIVO_CADA_MS);  // la prueba de PC lo acorta
+
         // El estado de la descarga: en que archivo va y que parte de el.
         class Escritor
         {
         public:
             explicit Escritor(const std::vector<Entrada>& e) : entradas(e), salida(BLOQUE), ioBuf(BLOQUE) {}
+
+            // Desde ahora va dejando en `ruta` hasta donde llego.
+            void guardarEn(const std::string& ruta, std::uint64_t huella, std::uint64_t total)
+            {
+                this->rutaPunto = ruta;
+                this->base.huella = huella;
+                this->base.total = total;
+                this->ultimoPunto = std::chrono::steady_clock::now();
+            }
+
+            // El byte del zip que sigue.
+            std::uint64_t posicion() const { return this->pos; }
+
+            // Sigue desde un punto ya revisado. False: ese archivo no se deja abrir.
+            bool retomar(const Punto& p, const std::vector<std::uint8_t>& ventana)
+            {
+                this->k = p.k;
+                this->pos = p.k < this->entradas.size() ? this->entradas[p.k].posicion : p.pos;
+                this->enSdAntes = 0;
+                for (size_t i = 0; i < this->k && i < this->entradas.size(); ++i) this->enSdAntes += this->entradas[i].descomprimido;
+                if (!p.dentro || p.k >= this->entradas.size()) return true;
+                const Entrada& e = this->entradas[p.k];
+                this->out = std::fopen((std::string(ROOT_PATH) + e.nombre).c_str(), "r+b");
+                if (!this->out) return false;
+                setvbuf(this->out, this->ioBuf.data(), _IOFBF, this->ioBuf.size());
+                bool bien = std::fseek(this->out, static_cast<long>(p.escritos), SEEK_SET) == 0;
+                if (bien && e.metodo == 8) {
+                    this->z = {};
+                    bien = inflateInit2(&this->z, -MAX_WBITS) == Z_OK;
+                    this->inflando = bien;
+                    if (bien && p.bits) bien = inflatePrime(&this->z, p.bits, p.byte >> (8 - p.bits)) == Z_OK;
+                    if (bien && !ventana.empty()) bien = inflateSetDictionary(&this->z, ventana.data(), ventana.size()) == Z_OK;
+                }
+                if (!bien) {
+                    this->cerrar();
+                    return false;
+                }
+                this->pos = p.pos;
+                this->crc = p.crc;
+                this->escritos = p.escritos;
+                this->restante = p.restante;
+                this->ultimoByte = p.byte;
+                this->asegurado = p.escritos;
+                this->crcAsegurado = p.crc;
+                this->dentroGuardado = true;
+                this->estado = Estado::Datos;
+                return true;
+            }
+
+            /* Se corto: deja guardado lo mas adelante que se pueda. Adentro de uno
+               comprimido vale el ultimo punto entre dos bloques, si lo hay. */
+            void guardarAlCortar()
+            {
+                if (this->rutaPunto.empty() || this->codigo == STATUS_EXTRACT_FAILED) return;
+                const bool dentro = this->estado == Estado::Datos && this->k < this->entradas.size() && !this->codigo;
+                if (dentro && this->entradas[this->k].metodo == 0 && this->out) this->guardar(this->pos, this->restante, true);
+                else if (!dentro || !this->dentroGuardado) this->guardarInicio();
+            }
+
+            /* El archivo por el que va llego mal: se baja otra vez, solo ese. */
+            void rehacer()
+            {
+                this->cerrar();
+                this->codigo = 0;
+                this->estado = Estado::Saltar;
+                if (this->k < this->entradas.size()) this->pos = this->entradas[this->k].posicion;
+                this->guardarInicio();
+            }
+            size_t archivo() const { return this->k; }
             ~Escritor()
             {
                 this->cerrar();
@@ -150,6 +323,59 @@ namespace zipvivo {
             long codigo = 0;
             double enSd = 0;
 
+            std::string rutaPunto;
+            Punto base;
+            std::chrono::steady_clock::time_point ultimoPunto{};
+            std::uint8_t ultimoByte = 0;
+            std::uint64_t asegurado = 0, enSdAntes = 0;
+            std::uint32_t crcAsegurado = 0;
+            bool dentroGuardado = false;  // el punto guardado es de adentro de este archivo
+
+            bool toca() const { return !this->rutaPunto.empty() && std::chrono::steady_clock::now() - this->ultimoPunto >= CADA; }
+
+            void guardar(std::uint64_t desde, std::uint64_t falta, bool dentro)
+            {
+                this->ultimoPunto = std::chrono::steady_clock::now();
+                Punto p = this->base;
+                std::vector<std::uint8_t> ventana;
+                p.k = this->k;
+                p.pos = desde;
+                p.enSd = this->enSdAntes;
+                if (dentro) {
+                    if (!this->out || !asegurar(this->out)) return;  // queda el punto de antes
+                    const Entrada& e = this->entradas[this->k];
+                    p.dentro = 1;
+                    p.escritos = this->escritos;
+                    p.restante = falta;
+                    p.crc = this->crc;
+                    p.antes = this->asegurado;
+                    p.crcAntes = this->crcAsegurado;
+                    // Los de mas de 4 GB se reservan enteros al empezar.
+                    p.enSd += e.descomprimido < 0xFFFFFFFFull ? this->escritos : e.descomprimido;
+                    if (this->inflando) {
+                        p.bits = this->z.data_type & 7;
+                        p.byte = this->ultimoByte;
+                        ventana.resize(VENTANA);
+                        uInt largo = 0;
+                        if (inflateGetDictionary(&this->z, ventana.data(), &largo) != Z_OK) return;
+                        ventana.resize(largo);
+                        p.ventana = largo;
+                    }
+                }
+                if (!escribirPunto(this->rutaPunto, p, ventana)) return;
+                this->dentroGuardado = dentro;
+                if (dentro) {
+                    this->asegurado = this->escritos;
+                    this->crcAsegurado = this->crc;
+                }
+            }
+
+            void guardarInicio()
+            {
+                if (this->rutaPunto.empty()) return;
+                this->guardar(this->k < this->entradas.size() ? this->entradas[this->k].posicion : this->pos, 0, false);
+            }
+
             void avanzar(const std::uint8_t*& datos, size_t& n, size_t t)
             {
                 datos += t;
@@ -176,6 +402,9 @@ namespace zipvivo {
             {
                 this->crc = crc32(0L, Z_NULL, 0);
                 this->escritos = 0;
+                this->asegurado = 0;
+                this->crcAsegurado = this->crc;
+                this->dentroGuardado = false;
                 this->restante = e.comprimido;
                 const std::string ruta = std::string(ROOT_PATH) + e.nombre;
                 if (!e.nombre.empty() && e.nombre.back() == '/') {
@@ -210,17 +439,32 @@ namespace zipvivo {
 
             bool escribir(const Entrada& e, const std::uint8_t* d, size_t t)
             {
-                if (e.metodo == 0) return this->volcar(d, t);
+                if (e.metodo == 0) {
+                    if (!this->volcar(d, t)) return false;
+                    if (this->out && this->toca()) this->guardar(this->pos + t, this->restante - t, true);
+                    return true;
+                }
                 this->z.next_in = const_cast<Bytef*>(d);
                 this->z.avail_in = t;
                 while (this->z.avail_in > 0) {
                     this->z.next_out = this->salida.data();
                     this->z.avail_out = this->salida.size();
-                    const int r = inflate(&this->z, Z_NO_FLUSH);
+                    // Cuando toca guardar, zlib se detiene al terminar el bloque.
+                    const bool guardo = this->out && this->toca();
+                    const uInt habia = this->z.avail_in;
+                    const int r = inflate(&this->z, guardo ? Z_BLOCK : Z_NO_FLUSH);
+                    if (this->z.avail_in < habia) this->ultimoByte = this->z.next_in[-1];
                     if (r != Z_OK && r != Z_STREAM_END && r != Z_BUF_ERROR) return this->falla(STATUS_CORRUPT_ARCHIVE);
                     const size_t hechos = this->salida.size() - this->z.avail_out;
                     if (hechos && !this->volcar(this->salida.data(), hechos)) return false;
-                    if (r == Z_STREAM_END || (r == Z_BUF_ERROR && hechos == 0)) break;
+                    if (r == Z_STREAM_END) break;
+                    if (guardo && (this->z.data_type & 128) && !(this->z.data_type & 64)) {
+                        const size_t usados = t - this->z.avail_in;
+                        this->guardar(this->pos + usados, this->restante - usados, true);
+                        this->ultimoPunto = std::chrono::steady_clock::now();  // aunque no se haya podido
+                        continue;
+                    }
+                    if (r == Z_BUF_ERROR && hechos == 0) break;
                 }
                 return true;
             }
@@ -245,10 +489,91 @@ namespace zipvivo {
                 this->out = nullptr;
                 if (!ok) return this->falla(STATUS_CORRUPT_ARCHIVE);
                 ++this->k;
+                this->enSdAntes += e.descomprimido;
+                this->dentroGuardado = false;
                 this->estado = Estado::Saltar;
+                if (this->toca()) this->guardarInicio();
                 return true;
             }
         };
+
+        /* Antes de seguir: que lo que ya se instalo siga ahi. De todo se mira el
+           tamano; de lo ultimo que se escribio (lo que puede quedar mal si se
+           apago de golpe), tambien el contenido. Deja en `malos` lo que hay que
+           bajar de nuevo, o hace retroceder el punto. */
+        constexpr std::uint64_t REVISAR = 256ull << 20;
+
+        void revisar(const std::vector<Entrada>& entradas, Punto& p, std::vector<std::string>& malos)
+        {
+            auto& progreso = ProgressEvent::instance();
+            const auto rutaDe = [](const Entrada& e) { return std::string(ROOT_PATH) + e.nombre; };
+            p.k = std::min<std::uint64_t>(p.k, entradas.size());
+            // Un nombre repetido vale por el ultimo, aunque todavia no haya llegado.
+            std::map<std::string, size_t> ultimo;
+            for (size_t i = 0; i < entradas.size(); ++i) ultimo[entradas[i].nombre] = i;
+
+            std::uint64_t leer = p.dentro ? p.escritos - std::min(p.antes, p.escritos) : 0, cuenta = 0;
+            size_t desde = p.k;
+            while (desde > 0 && cuenta < REVISAR) {
+                --desde;
+                if (entradas[desde].descomprimido > REVISAR) break;  // uno enorme ya terminado: su CRC dio bien al cerrarlo
+                cuenta += entradas[desde].descomprimido;
+            }
+            leer += cuenta;
+            std::uint64_t leido = 0;
+            const auto avanza = [&](size_t n) {
+                leido += n;
+                progreso.setStep(std::min<int>(progreso.getMax() - 1, leer ? leido * progreso.getMax() / leer : 0));
+                return !progreso.getInterupt();
+            };
+
+            std::vector<size_t> mal;
+            std::uint64_t pesan = 0;
+            for (size_t i = 0; i < p.k && !progreso.getInterupt(); ++i) {
+                const Entrada& e = entradas[i];
+                if (e.nombre.empty() || e.nombre.back() == '/') continue;
+                const auto it = ultimo.find(e.nombre);
+                if (it == ultimo.end() || it->second != i) continue;
+                std::error_code ec;
+                const auto pesa = std::filesystem::file_size(rutaDe(e), ec);
+                bool bien = !ec && pesa == e.descomprimido;
+                if (bien && i >= desde && e.descomprimido <= REVISAR) {
+                    std::uint32_t c = crc32(0L, Z_NULL, 0);
+                    bien = crcDe(rutaDe(e), 0, e.descomprimido, c, avanza) && c == e.crc;
+                }
+                if (!bien) {
+                    mal.push_back(i);
+                    pesan += e.comprimido;
+                }
+            }
+            if (p.dentro) {
+                std::uint32_t c = p.crcAntes;
+                std::error_code ec;
+                const auto pesa = std::filesystem::file_size(rutaDe(entradas[p.k]), ec);
+                if (ec || pesa < p.escritos || p.antes > p.escritos || !crcDe(rutaDe(entradas[p.k]), p.antes, p.escritos, c, avanza) || c != p.crc)
+                    p.dentro = 0;  // ese archivo, desde el principio
+            }
+            if (mal.empty() || progreso.getInterupt()) return;
+            /* Pocos: se bajan aparte. Si es casi todo lo que hay desde el primero
+               (borraron la carpeta), se sigue de corrido desde ahi. */
+            const std::uint64_t tramo = (p.k < entradas.size() ? entradas[p.k].posicion : p.pos) - entradas[mal.front()].posicion;
+            if (mal.size() > 64 || pesan * 2 >= tramo) {
+                p.k = mal.front();
+                p.dentro = 0;
+                return;
+            }
+            for (const size_t i : mal) malos.push_back(entradas[i].nombre);
+        }
+
+        // Espera sin dejar de atender a Cancelar.
+        bool esperar(int segundos)
+        {
+            for (int i = 0; i < segundos * 10; ++i) {
+                if (ProgressEvent::instance().getInterupt()) return false;
+                svcSleepThread(100'000'000ull);
+            }
+            return true;
+        }
 
     }  // namespace
 
@@ -257,14 +582,18 @@ namespace zipvivo {
         Indice idx;
         std::string s;
         std::uint64_t total = 0;
-        if (download::rango(url, 0, 0, s, &total) != 206 || total < 22) {
-            idx.motivo = "el servidor no da trozos";
+        const auto cortada = [](long c) { return c == 0 || c == 429 || (c >= 500 && c < 600); };
+        const long primero = download::rango(url, 0, 0, s, &total);
+        if (primero != 206 || total < 22) {
+            idx.sinRed = cortada(primero);
+            idx.motivo = idx.sinRed ? "sin respuesta" : "el servidor no da trozos";
             return idx;
         }
         idx.total = total;
         const std::uint64_t desdeCola = total > 65536 ? total - 65536 : 0;
         std::string cola;
-        if (download::rango(url, desdeCola, total - 1, cola) != 206) {
+        if (const long c = download::rango(url, desdeCola, total - 1, cola); c != 206) {
+            idx.sinRed = cortada(c);
             idx.motivo = "no se pudo leer el final";
             return idx;
         }
@@ -288,7 +617,8 @@ namespace zipvivo {
             return idx;
         }
         std::string ind;
-        if (download::rango(url, desde, desde + tamIndice - 1, ind) != 206 || ind.size() != tamIndice) {
+        if (const long c = download::rango(url, desde, desde + tamIndice - 1, ind); c != 206 || ind.size() != tamIndice) {
+            idx.sinRed = c == 206 || cortada(c);
             idx.motivo = "no se pudo leer el indice";
             return idx;
         }
@@ -371,23 +701,115 @@ namespace zipvivo {
         return idx;
     }
 
-    long instalar(const std::string& url, const Indice& indice)
+    bool leerAvance(const std::string& punto, Avance& out)
     {
+        Punto p;
+        std::vector<std::uint8_t> ventana;
+        if (!leerPunto(punto, p, ventana) || p.total == 0) return false;
+        out.bajado = std::min(p.pos, p.total);
+        out.total = p.total;
+        out.enSd = p.enSd;
+        return true;
+    }
+
+    void olvidar(const std::string& punto)
+    {
+        std::remove(punto.c_str());
+        std::remove((punto + ".nuevo").c_str());
+    }
+
+    long instalar(const std::string& url, const Indice& indice, const std::string& punto)
+    {
+        auto& progreso = ProgressEvent::instance();
+        const std::uint64_t huella = huellaDe(indice.entradas);
+        Punto p;
+        std::vector<std::uint8_t> ventana;
+        std::vector<std::string> malos;
+        // Otro zip con la misma direccion (lo subieron de nuevo): desde el principio.
+        bool sigue = leerPunto(punto, p, ventana) && p.huella == huella && p.total == indice.total && p.k <= indice.entradas.size() &&
+                     !(p.dentro && p.k >= indice.entradas.size());
+        if (sigue) {
+            actividad::paso(actividad::texto("retomando"));
+            revisar(indice.entradas, p, malos);
+            if (progreso.getInterupt()) return STATUS_DOWNLOAD_FAILED;
+        }
+        else
+            p = {};
+
         s64 libre = 0;
         // Un margen de 32 MB: la SD no se llena justo hasta el borde.
-        if (R_SUCCEEDED(fs::getFreeStorageSD(libre)) && (std::uint64_t)libre < indice.descomprimido + (32ull << 20))
+        const std::uint64_t hay = sigue ? std::min(p.enSd, indice.descomprimido) : 0;
+        if (R_SUCCEEDED(fs::getFreeStorageSD(libre)) && (std::uint64_t)libre < indice.descomprimido - hay + (32ull << 20))
             return STATUS_NO_SPACE;
+
         Escritor escritor(indice.entradas);
-        const long codigo = download::enVivo(url, [&escritor](const std::uint8_t* d, std::size_t n) { return escritor.recibir(d, n); });
+        escritor.guardarEn(punto, huella, indice.total);
+        if (sigue && !escritor.retomar(p, ventana)) {
+            p.dentro = 0;
+            escritor.retomar(p, ventana);
+        }
+        if (!malos.empty()) {
+            const long c = instalarSolo(url, indice, malos);
+            if (c != 200) return c;  // el punto sigue ahi
+        }
+
+        /* Se baja hasta terminar. Si la red se corta, se vuelve a pedir desde el
+           byte que falta: hasta unos tres minutos seguidos sin que llegue nada. */
+        constexpr int ESPERAS[] = {1, 2, 4, 8, 15, 30, 30, 30, 30};
+        size_t intento = 0, repetido = 0, archivoMalo = SIZE_MAX;
+        long final = 0;
+        actividad::paso(actividad::texto("descargando", actividad::nombre(url)));
+        while (!escritor.completo()) {
+            const std::uint64_t desde = escritor.posicion();
+            const long codigo = download::enVivoDesde(url, desde, indice.total, [&escritor](const std::uint8_t* d, std::size_t n) { return escritor.recibir(d, n); });
+            if (escritor.completo()) break;
+            if (progreso.getInterupt()) {
+                final = STATUS_DOWNLOAD_FAILED;
+                break;
+            }
+            if (escritor.error() == STATUS_CORRUPT_ARCHIVE) {
+                // Un archivo que no da su CRC se repite, solo ese.
+                if (archivoMalo != escritor.archivo()) repetido = 0;
+                archivoMalo = escritor.archivo();
+                escritor.rehacer();
+                if (++repetido <= 2) continue;
+                final = STATUS_CORRUPT_ARCHIVE;
+                break;
+            }
+            if (escritor.error()) {
+                final = escritor.error();
+                break;
+            }
+            const bool pasa = codigo == 0 || codigo == 206 || codigo == 408 || codigo == 429 || (codigo >= 500 && codigo < 600);
+            if (!pasa) {
+                final = codigo >= 400 ? codigo : STATUS_INCOMPLETE_DOWNLOAD;
+                break;
+            }
+            if (escritor.posicion() - desde > (1u << 20)) intento = 0;
+            escritor.guardarAlCortar();
+            if (intento >= std::size(ESPERAS)) {
+                final = STATUS_DOWNLOAD_FAILED;
+                break;
+            }
+            progreso.setSpeed(0);
+            actividad::paso(actividad::texto("reintentando"));
+            if (!esperar(ESPERAS[intento++])) {
+                final = STATUS_DOWNLOAD_FAILED;
+                break;
+            }
+        }
         if (indice.total >= 8u * 1024u * 1024u)
             if (FILE* f = std::fopen((std::string(CONFIG_PATH) + "velocidad.log").c_str(), "a")) {
                 std::fprintf(f, "  de eso, solo escribir en la SD %.1f s\n", escritor.segundosSd());
                 std::fclose(f);
             }
-        if (escritor.error()) return escritor.error();
-        if (codigo == 0 || codigo >= 400) return codigo == 0 ? STATUS_DOWNLOAD_FAILED : codigo;
-        if (!escritor.completo()) return STATUS_INCOMPLETE_DOWNLOAD;
-        return 200;
+        if (escritor.completo()) {
+            olvidar(punto);
+            progreso.setStep(progreso.getMax());
+            return 200;
+        }
+        escritor.guardarAlCortar();
+        return final ? final : STATUS_DOWNLOAD_FAILED;
     }
 
     long instalarSolo(const std::string& url, const Indice& indice, const std::vector<std::string>& archivos)
