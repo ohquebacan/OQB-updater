@@ -1628,6 +1628,8 @@
         "descartar": "Discard",
         "ahora_no": "Not now",
         "boton_continuar": "Continue",
+        "boton_ver_descarga": "View download",
+        "estado_en_cola": "In Downloads",
         "banda_quedo": "Stopped at {} %",
         "estado_medias_va": "Unfinished · {} %",
         "categoria": "Category: {}",

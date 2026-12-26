@@ -1649,6 +1649,8 @@
         "descartar": "Descartar",
         "ahora_no": "Ahora no",
         "boton_continuar": "Continuar",
+        "boton_ver_descarga": "Ver descarga",
+        "estado_en_cola": "En Descargas",
         "banda_quedo": "Quedó en {} %",
         "estado_medias_va": "Sin terminar · {} %",
         "categoria": "Categoría: {}",

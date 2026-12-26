@@ -672,7 +672,7 @@ namespace {
     {
     public:
         PortDetalle(const nlohmann::ordered_json& nxlinks, const ports::Port& port, std::vector<int> aInstalar, long long necesita, long long libre)
-            : nxlinks(nxlinks), port(port), aInstalar(std::move(aInstalar)), necesita(necesita), libre(libre)
+            : nxlinks(nxlinks), port(port), aInstalar(std::move(aInstalar)), necesita(necesita), libre(libre), bajando(cola::idDe(port.nombre) != 0)
         {
             const int est = this->port.estado();
             bool algo = false, zips = false, traeNsp = false, medias = false;
@@ -709,9 +709,13 @@ namespace {
             for (const auto& [grupo, sec] : elegido) this->marcada[sec] = true;
 
             this->agruparContenido();
-            if (algo || medias) this->prepararEliminar();
-            if (algo) this->prepararNoAbre(zips);
-            if (est == 1) this->prepararAcceso(traeNsp);
+            /* Mientras baja o espera en la cola, la ficha solo lleva a su descarga:
+               eliminar o descartar esperarian a que termine y borrarian el port. */
+            if (!this->bajando) {
+                if (algo || medias) this->prepararEliminar();
+                if (algo) this->prepararNoAbre(zips);
+                if (est == 1) this->prepararAcceso(traeNsp);
+            }
 
             this->tecla(brls::Key::DUP, [this] { this->mover(0, -1); });
             this->tecla(brls::Key::DDOWN, [this] { this->mover(0, 1); });
@@ -1009,7 +1013,8 @@ namespace {
                 p.izq(cx + antes, Y + 101.0f, t, 15.0f, c, w);
                 cx += w + 9.0f;
             };
-            if (nueva) dato("menus/ports/estado_nueva"_i18n, celeste);
+            if (this->bajando) dato("menus/ports/estado_en_cola"_i18n, celeste);
+            else if (nueva) dato("menus/ports/estado_nueva"_i18n, celeste);
             else if (est == 1) dato("menus/ports/estado_si"_i18n, p.verde, true);
             else if (const int va = this->port.porcentaje(); va >= 0) dato(fmt::format("menus/ports/estado_medias_va"_i18n, va), this->coral(p));
             else if (est == 2) dato("menus/ports/estado_medias"_i18n, this->coral(p));
@@ -1047,7 +1052,7 @@ namespace {
             p.centro(x + bw / 2, by + bh / 2 + 1.0f, t, 21.0f, p.sobreAcento, bw - 30.0f);
             this->toque(x, by, bw, bh, [this] { this->tocarZona("boton"); });
             const long long nec = this->espacio();
-            if (nec > 0 && this->libre >= 0) {
+            if (nec > 0 && this->libre >= 0 && !this->bajando) {
                 const bool cabe = nec <= this->libre;
                 const float ex = x + bw + 40.0f, ew = der - ex;
                 const long long de = std::max(nec, this->libre), va = std::min(nec, this->libre);
@@ -1172,6 +1177,22 @@ namespace {
         // Instala lo elegido (o todo de nuevo), si entra.
         void instalar()
         {
+            if (this->bajando) {
+                // Si termino mientras se miraba la ficha, no se vuelve a bajar: se abre la cola.
+                brls::Application::popView(brls::ViewAnimation::FADE, [nombre = this->port.nombre] {
+                    const int id = cola::idDe(nombre);
+                    if (!id) {
+                        ColaPage::abrir();
+                        return;
+                    }
+                    brls::StagedAppletFrame* frame = new MarcoEtapas();
+                    frame->setTitle(nombre);
+                    frame->addStage(WorkerPage::deCola(frame, [id] { return id; }, true));
+                    frame->addStage((new ConfirmPage_Done(frame, "menus/common/all_done"_i18n))->returnToList());
+                    brls::Application::pushView(frame);
+                });
+                return;
+            }
             const std::vector<int> partes = this->seleccion();
             if (partes.empty() || this->avisarFirmware()) return;
             const long long nec = this->espacio();
@@ -1338,10 +1359,11 @@ namespace {
         }
 
         // Falta algo de lo elegido: la carta lleva el boton.
-        bool conBoton() const { return this->estadoMarcado() != 1; }
+        bool conBoton() const { return this->bajando || this->estadoMarcado() != 1; }
 
         std::string textoBoton() const
         {
+            if (this->bajando) return "menus/ports/boton_ver_descarga"_i18n;
             const int e = this->estadoMarcado();
             const long long baja = this->pesoBajar();
             const std::vector<int> elegidas = this->seleccion();
@@ -1357,6 +1379,7 @@ namespace {
         ports::Port port;
         const std::vector<int> aInstalar;
         const long long necesita, libre;
+        const bool bajando;  // al abrir la ficha ya estaba en la cola
         long long ocupa = 0;
         int fondoCarta = 0;
         bool firmwareAvisado = false;
@@ -3135,13 +3158,16 @@ void PortsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
         /* Sobre la portada, solo lo que toca a esta consola: instalado, con una
            version nueva o sin terminar. */
         const bool nueva = p.versionNueva();
+        const bool enCola = cola::idDe(p.nombre) != 0;
         const int e = p.estado();
         if (p.actualizacion)
             pildora(vg, cx + 7.0f, cy + 17.0f, "menus/ports/actualizacion"_i18n, 11.0f, this->a(nvgRGBA(10, 10, 8, 210)), this->a(nvgRGB(143, 211, 240)), 20.0f);
-        if (e == 1 && !nueva) check(vg, cx + lado - 20.0f, cy + lado - 20.0f, 13.0f, this->a(oqb::esmeralda()), this->a(oqb::sobreAcento()));
-        if (nueva || e == 2) {
+        if (e == 1 && !nueva && !enCola) check(vg, cx + lado - 20.0f, cy + lado - 20.0f, 13.0f, this->a(oqb::esmeralda()), this->a(oqb::sobreAcento()));
+        if (nueva || e == 2 || enCola) {
             std::string banda;
-            if (nueva) {
+            if (enCola)
+                banda = "menus/ports/estado_en_cola"_i18n;
+            else if (nueva) {
                 const long long pesa = p.bytesActualizacion();
                 banda = pesa > 0 ? fmt::format("menus/ports/banda_actualizar_pesa"_i18n, tamano(pesa)) : "menus/ports/banda_actualizar"_i18n;
             }
@@ -3156,7 +3182,7 @@ void PortsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
             nvgFill(vg);
             // Sobre fondo oscuro en los dos temas: los colores claros.
             nvgFontSize(vg, 12.5f);
-            nvgFillColor(vg, this->a(nueva ? nvgRGB(143, 211, 240) : nvgRGB(255, 158, 102)));
+            nvgFillColor(vg, this->a(nueva || enCola ? nvgRGB(143, 211, 240) : nvgRGB(255, 158, 102)));
             nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
             nvgBeginPath(vg);
             nvgText(vg, cx + lado / 2, cy + lado - 13.0f, cortar(vg, banda, lado - 8.0f).c_str(), nullptr);
