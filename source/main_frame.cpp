@@ -54,22 +54,99 @@ using json = nlohmann::ordered_json;
 
 namespace {
 
-    /* Una linea fina entre grupos del menu (Inicio y Packs | Apps y Ports |
-       Bacán Shop, Nextendo y Nexus | Herramientas). Su alto es el de
-       Sidebar.Separator (oqb_theme.cpp), que cuenta en el presupuesto del menu. */
-    class LineaMenu : public brls::View
+    /* Lo que cambia solo en las entradas de este menu: el marco del cursor mas
+       redondo y sin la marca de borealis (la seccion abierta la pinta GrupoMenu).
+       El estilo es global, asi que FinMenu lo devuelve antes de que se dibuje
+       el contenido de la derecha. */
+    float radioCursor = 0.0f;
+    decltype(brls::Style::Sidebar.Item) entradaDeSiempre;
+
+    /* El comienzo de un grupo del menu: su nombre y una linea hasta el borde, o
+       solo la linea si va sin nombre (Herramientas). El primero, que se dibuja
+       antes que todas las entradas, pinta ademas el fondo de la seccion abierta.
+       Sus altos cuentan en el presupuesto del menu (oqb_theme.cpp). */
+    class GrupoMenu : public brls::View
     {
     public:
-        LineaMenu() { this->setHeight(brls::Application::getStyle()->Sidebar.Separator.height); }
+        GrupoMenu(brls::Sidebar* menu, const std::string& nombre) : menu(menu), nombre(nombre), primero(menu->getViewsCount() == 0)
+        {
+            this->setHeight(nombre.empty() ? brls::Application::getStyle()->Sidebar.Separator.height : oqb::ALTO_TITULO_MENU);
+        }
         void draw(NVGcontext* vg, int x, int y, unsigned width, unsigned height, brls::Style* style, brls::FrameContext* ctx) override
         {
-            // Sutil: la mitad de opaca que el separador de borealis.
-            NVGcolor color = ctx->theme->sidebarSeparatorColor;
-            color.a *= 0.5f;
-            nvgFillColor(vg, this->a(color));
-            nvgBeginPath(vg);
-            nvgRect(vg, x + 18, y + height / 2, width - 36, 1);
-            nvgFill(vg);
+            if (this->primero) {
+                radioCursor = style->Highlight.cornerRadius;
+                entradaDeSiempre = style->Sidebar.Item;
+                style->Highlight.cornerRadius = 12.0f;
+                /* Con ancho 0, borealis igual deja un hilo de un pixel (el suavizado).
+                   Con estas medidas cae justo dentro de la marca redonda de abajo, y
+                   el nombre queda donde estaba (9 + 14 = 11 + 12). */
+                style->Sidebar.Item.activeMarkerWidth = 0;
+                style->Sidebar.Item.padding = MARCA;
+                style->Sidebar.Item.textOffsetX = entradaDeSiempre.padding + entradaDeSiempre.textOffsetX - MARCA;
+                this->abierta(vg, ctx);
+            }
+
+            const float izq = x + 12.0f, der = x + width - 14.0f;
+            float desde = izq, cy = y + height / 2;
+            if (!this->nombre.empty()) {
+                cy = y + 16.0f;
+                NVGcolor color = ctx->theme->activeTabColor;
+                color.a *= oqb::oscuro() ? 0.62f : 0.9f;
+                nvgFontFaceId(vg, ctx->fontStash->regular);
+                nvgFontSize(vg, 14.0f);
+                nvgTextLetterSpacing(vg, 1.6f);
+                nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+                nvgFillColor(vg, this->a(color));
+                nvgBeginPath(vg);
+                desde = nvgText(vg, izq, cy, this->nombre.c_str(), nullptr) + 8.0f;
+                nvgTextLetterSpacing(vg, 0.0f);
+            }
+            if (desde < der) {
+                nvgBeginPath(vg);
+                nvgRect(vg, desde, cy, der - desde, 1);
+                nvgFillColor(vg, this->a(nvgLerpRGBA(ctx->theme->sidebarSeparatorColor, ctx->theme->textColor, 0.14f)));
+                nvgFill(vg);
+            }
+        }
+        void layout(NVGcontext* vg, brls::Style* style, brls::FontStash* stash) override {}
+
+    private:
+        static constexpr unsigned MARCA = 11;  // centro y margen de la marca de la seccion abierta
+        brls::Sidebar* menu;
+        std::string nombre;
+        bool primero;
+
+        // Con el cursor encima no se ve: el marco de borealis lleva su propio fondo.
+        void abierta(NVGcontext* vg, brls::FrameContext* ctx)
+        {
+            for (size_t i = 0; i < this->menu->getViewsCount(); ++i) {
+                auto* item = dynamic_cast<brls::SidebarItem*>(this->menu->getChild(i));
+                if (!item || !item->isActive()) continue;
+                const float x = item->getX(), y = item->getY(), w = item->getWidth(), h = item->getHeight();
+                NVGcolor fondo = oqb::acentoFuerte();
+                fondo.a *= 0.16f;
+                nvgBeginPath(vg);
+                nvgRoundedRect(vg, x, y + 1, w - 2, h - 2, 12.0f);
+                nvgFillColor(vg, this->a(fondo));
+                nvgFill(vg);
+                nvgBeginPath(vg);
+                nvgRoundedRect(vg, x + MARCA - 2, y + MARCA - 1, 4, h - 2 * MARCA + 2, 2.0f);
+                nvgFillColor(vg, this->a(ctx->theme->activeTabColor));
+                nvgFill(vg);
+            }
+        }
+    };
+
+    // Va al final del menu, sin ocupar lugar: devuelve el estilo de siempre.
+    class FinMenu : public brls::View
+    {
+    public:
+        FinMenu() { this->setHeight(0); }
+        void draw(NVGcontext* vg, int x, int y, unsigned width, unsigned height, brls::Style* style, brls::FrameContext* ctx) override
+        {
+            style->Highlight.cornerRadius = radioCursor;
+            style->Sidebar.Item = entradaDeSiempre;
         }
         void layout(NVGcontext* vg, brls::Style* style, brls::FontStash* stash) override {}
     };
@@ -490,9 +567,16 @@ MainFrame::MainFrame() : TabFrame()
     View* vistaNextendo = nullptr;
     auto entrada = [this](iconos::Icono icono) {
         brls::View* item = this->sidebar->getChild(this->sidebar->getViewsCount() - 1);
+        /* Borealis marca abierta la primera entrada solo si el menu esta vacio, y
+           arriba de ella ya va el titulo del grupo. */
+        if (this->iconosMenu.empty()) this->sidebar->setActive(static_cast<brls::SidebarItem*>(item));
         this->iconosMenu.push_back({item, icono});
         return item;
     };
+    // El comienzo de cada grupo, solo si el grupo lleva algo.
+    auto grupo = [this](const std::string& nombre) { this->sidebar->addView(new GrupoMenu(this->sidebar, nombre)); };
+    if (!util::getBoolValue(hideStatus, "about") || !util::getBoolValue(hideStatus, "atmosphere") || (conTrucos && !conBacan))
+        grupo("menus/main/grupo_consola"_i18n);
 
     if (!util::getBoolValue(hideStatus, "about")) {
         const std::string donar = this->donationUrl;
@@ -635,11 +719,7 @@ MainFrame::MainFrame() : TabFrame()
         arranque::marca("ventana: pestaña trucos");
     }
 
-    // Una linea antes de cada grupo, solo si ya hay algo arriba.
-    auto linea = [this] {
-        if (this->sidebar->getViewsCount() > 0) this->sidebar->addView(new LineaMenu());
-    };
-    if (!util::getBoolValue(hideStatus, "apps")) linea();
+    if (!util::getBoolValue(hideStatus, "apps")) grupo("menus/main/grupo_descargar"_i18n);
     if (!util::getBoolValue(hideStatus, "apps")) {
         this->addTab("menus/main/apps"_i18n, vistaApps = new AppsPage(nxlinks, appsPackObtenido));
         this->itemApps = entrada(iconos::Icono::Apps);
@@ -658,7 +738,7 @@ MainFrame::MainFrame() : TabFrame()
     }
 
     const bool conRemoto = !util::getBoolValue(hideStatus, "apps") && !util::getBoolValue(hideStatus, "juegoremoto");
-    if (conBacan || conNextendo || NexusTab::available(nxlinks) || conRemoto) linea();
+    if (conBacan || conNextendo || NexusTab::available(nxlinks) || conRemoto) grupo("menus/main/grupo_jugar"_i18n);
 
     /* Bacán Shop. Punto dorado si hay version nueva de la tienda o de los
        trucos, o si no esta instalada y nunca se abrio. */
@@ -718,10 +798,11 @@ MainFrame::MainFrame() : TabFrame()
     (void)vistaNextendo;
 
     if (!util::getBoolValue(hideStatus, "tools")) {
-        linea();
+        grupo("");
         this->addTab("menus/main/tools"_i18n, new ToolsTab(tag, erista, hideStatus, nxlinks));
         entrada(iconos::Icono::Herramientas);
     }
+    this->sidebar->addView(new FinMenu());
     arranque::marca("ventana: pestaña ajustes");
 
     this->registerAction("", brls::Key::B, [this] { return true; });

@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "actividad.hpp"
+#include "como_conectarse.hpp"
 #include "confirm_page.hpp"
 #include "constants.hpp"
 #include "current_cfw.hpp"
@@ -25,12 +26,15 @@
 #include "oqb_theme.hpp"
 #include "paginas_comunes.hpp"
 #include "progress_event.hpp"
+#include "remoto_dibujo.hpp"
 #include "utils.hpp"
+#include "ventana_aviso.hpp"
 #include "vista_oqb.hpp"
 #include "worker_page.hpp"
 
 namespace i18n = brls::i18n;
 using namespace i18n::literals;
+using namespace remoto;
 
 namespace {
     constexpr const char ZIP[] = "/config/aio-switch-updater/remoteplay.zip";
@@ -57,17 +61,22 @@ namespace {
         "/switch/NX-Remote-Play.nro",
     };
 
+    // Nuestra versión: la oficial con el módulo recompilado para 23.6.
     struct Paquete {
-        std::string version = "1.0.0-beta.2";
-        std::string url = "https://github.com/ElectroTamp/NX-Remote-Play/releases/download/v1.0.0-beta.2%2Bmandatory-update/NX-Remote-Play-1.0.0-beta.2-Switch.zip";
-        std::string sha256 = "3f946c18c193e4042f063d1cc68118d3a589c07f97c7f090e49bb083fc0877b1";
-        std::vector<std::string> firmwares = {"23.0.1", "23.5.0"};  // en los que lo probaron
+        std::string version = "1.0.0-beta.2-oqb.4";
+        std::string url = "https://github.com/ohquebacan/NX-Remote-Play/releases/download/v1.0.0-beta.2%2Boqb.4/NX-Remote-Play-Switch.zip";
+        std::string sha256 = "ba91416c74527812534aa81bf4c8c14fad44805143b05fb1d4bca84056d63a2a";
+        std::vector<std::string> firmwares = {"23.0.1", "23.5.0", "23.6.0"};  // en los que arranca
     };
+
+    /* Los módulos comparten 608 hilos del sistema, y con varios encendidos casi no
+       queda ninguno: al abrir un juego mientras se transmite, la consola se cae.
+       Se apagan sin borrar nada: solo se les quita el arranque. */
+    constexpr const char EMUIIBO[] = "/atmosphere/contents/0100000000000352/flags/boot2.flag";
+    constexpr const char MISSION[] = "/atmosphere/contents/010000000000BD00/flags/boot2.flag";
 
     // Se instaló, actualizó o quitó en esta sesión: hace falta reiniciar.
     bool pendiente = false;
-
-    std::string t(const char* clave) { return i18n::getStr(std::string("menus/remoto/") + clave); }
 
     bool existe(const std::string& ruta)
     {
@@ -276,15 +285,36 @@ namespace {
         return todos;
     }
 
+    void apagar(nlohmann::ordered_json& reg, const char* bandera)
+    {
+        std::error_code ec;
+        if (!std::filesystem::remove(bandera, ec) || existe(bandera)) return;
+        auto apagados = lista(reg, "apagados");
+        if (std::find(apagados.begin(), apagados.end(), bandera) == apagados.end()) apagados.push_back(bandera);
+        reg["apagados"] = apagados;
+    }
+
+    // Vuelve a encender lo que apagamos, si su módulo sigue en la SD.
+    void encenderApagados()
+    {
+        for (const auto& bandera : lista(registro(), "apagados")) {
+            const auto carpeta = std::filesystem::path(bandera).parent_path().parent_path();
+            if (existe(bandera) || !existe((carpeta / "exefs.nsp").string())) continue;
+            fs::createTree((carpeta / "flags/").string());
+            util::saveToFile("", bandera);
+        }
+    }
+
     bool quitar()
     {
         const bool bien = borrar(instalados());
+        if (bien) encenderApagados();
         std::error_code ec;
         if (bien) std::filesystem::remove(REGISTRO, ec);
         return bien;
     }
 
-    void instalar(const Paquete& paquete)
+    void instalar(const Paquete& paquete, bool sinMission)
     {
         auto& progreso = ProgressEvent::instance();
         std::error_code ec;
@@ -316,6 +346,10 @@ namespace {
 
         // El registro va antes de copiar: si se corta a la mitad, se puede quitar igual.
         nlohmann::ordered_json reg = {{"version", ""}, {"archivos", nuevos}, {"previos", previos}};
+        const auto viejo = registro();
+        // Una sola vez: si después lo vuelven a encender, al actualizar se respeta.
+        const bool yaApagado = viejo.contains("apagados");
+        reg["apagados"] = lista(viejo, "apagados");
         fs::writeJsonToFile(reg, REGISTRO);
 
         /* De fábrica comparte la consola desde el primer arranque, y sus códigos
@@ -338,19 +372,37 @@ namespace {
         for (const auto& a : antes)
             if (std::find(nuevos.begin(), nuevos.end(), a) == nuevos.end()) sobran.push_back(a);
         borrar(sobran);
+        if (!yaApagado) apagar(reg, EMUIIBO);
+        if (sinMission) apagar(reg, MISSION);
         reg["version"] = paquete.version;
         fs::writeJsonToFile(reg, REGISTRO);
     }
 
     void terminado() { ProgressEvent::instance().setStep(ProgressEvent::instance().getMax()); }
 
+    /* El final de instalar, actualizar y quitar: el módulo cambia al arrancar, así
+       que el botón reinicia ahí mismo. Con B queda para después; la sección lo
+       sigue ofreciendo (pendiente). */
+    class FinReinicio : public ConfirmPage_Deferred
+    {
+    public:
+        FinReinicio(brls::StagedAppletFrame* frame, std::shared_ptr<std::string> mensaje) : ConfirmPage_Deferred(frame, std::move(mensaje))
+        {
+            this->goHome = false;
+            this->button->setLabel(t("reiniciar_ahora"));
+            this->button->getClickEvent()->subscribe([](brls::View*) { ConfirmPage_AmsUpdate::reiniciar(util::isErista()); });
+            this->registerAction(t("reiniciar_despues"), brls::Key::B, [] {
+                brls::Application::popView();
+                return true;
+            });
+        }
+    };
+
     // ---- La sección ----
 
     constexpr const char VISTO_PATH[] = "/config/aio-switch-updater/juego_remoto_visto";
     int visto = -1;
     bool comparte = false;  // lo último que dijo el servicio
-
-    NVGcolor celeste() { return oqb::oscuro() ? nvgRGB(108, 196, 255) : nvgRGB(18, 96, 158); }
 
     std::string hace(u32 segundos)
     {
@@ -409,6 +461,7 @@ namespace {
 
     private:
         enum Zona { Arriba, Gente, Opciones };
+        static constexpr int PUESTOS = 3;
         struct Opcion {
             std::string titulo;
             std::function<void()> hacer;
@@ -434,7 +487,7 @@ namespace {
         std::string textoA() const
         {
             if (!this->instalado) return t("instalar");
-            if (this->zona == Gente) return t("sacar");
+            if (this->zona == Gente) return t(this->enPuesto(this->indice) ? "sacar" : "invitar");
             if (this->zona == Opciones) return "menus/inicio/abrir"_i18n;
             return this->textoPrincipal();
         }
@@ -479,15 +532,32 @@ namespace {
                                               this->consultado = {};
                                           }, false, true});
             }
-            this->opciones.push_back({t("como"), como});
-            if (!this->app.empty()) this->opciones.push_back({t("o_otra"), [this] { util::abrirAppInstalada(this->app, "NX Remote Play"); }});
+            this->opciones.push_back({t("como"), [this] { this->como(); }});
+            if (!this->app.empty()) this->opciones.push_back({t("o_otra"), [this] {
+                                              // Con --volver, al salir de esa app se regresa a esta.
+                                              util::abrirAppInstalada(this->app, "OQB Remote Play", "--volver \"sdmc:" + util::getAppPath() + "\"");
+                                          }});
             this->opciones.push_back({t("o_quitar"), [this] { this->flujoQuitar(); }, true});
         }
 
-        // Lo elegido sigue existiendo (alguien se fue, cambió la lista).
+        bool hayAlguien() const
+        {
+            for (int i = 0; i < PUESTOS; ++i)
+                if (this->enPuesto(i)) return true;
+            return false;
+        }
+        // Quien juega en ese puesto, o nadie.
+        const Persona* enPuesto(int lugar) const
+        {
+            for (const auto& q : this->gente)
+                if ((int)q.lugar == lugar) return &q;
+            return nullptr;
+        }
+
+        // Lo elegido sigue existiendo (cambió la lista).
         void acotar()
         {
-            const int n = this->zona == Gente ? (int)this->gente.size() : this->zona == Opciones ? (int)this->opciones.size() : 1;
+            const int n = this->zona == Gente ? PUESTOS : this->zona == Opciones ? (int)this->opciones.size() : 1;
             if (!this->instalado || n == 0) {
                 this->zona = Arriba;
                 this->indice = 0;
@@ -498,13 +568,12 @@ namespace {
 
         // ---- Moverse y elegir ----
 
-        // Arriba el botón, después quienes juegan y abajo las opciones.
+        // Arriba el botón, después los tres puestos y abajo las opciones.
         void mover(int dy)
         {
             if (!this->instalado) return;
             const int zonas = (int)Opciones;
             int z = (int)this->zona + dy;
-            if (z == (int)Gente && this->gente.empty()) z += dy;
             if (z < 0 || z > zonas) return;
             this->elegir((Zona)z, 0);
         }
@@ -512,7 +581,7 @@ namespace {
         bool lado(int dx)
         {
             if (!this->instalado || this->zona == Arriba) return false;
-            const int n = this->zona == Gente ? (int)this->gente.size() : (int)this->opciones.size();
+            const int n = this->zona == Gente ? PUESTOS : (int)this->opciones.size();
             if (this->indice + dx < 0 || this->indice + dx >= n) return false;
             this->indice += dx;
             return true;
@@ -526,10 +595,10 @@ namespace {
                 hacer();
             }
             else if (this->zona == Gente) {
-                const Persona q = this->gente[this->indice];
-                const bool bien = this->servicio.sacar(q.lugar);
-                brls::Application::notify(bien ? fmt::format("menus/remoto/sacado"_i18n, q.nombre) : t("no_responde"));
-                this->consultado = {};
+                // Un puesto libre invita: la ventana con el ID, la clave y los pasos de cada equipo.
+                if (const Persona* q = this->enPuesto(this->indice)) this->preguntarSacar(*q);
+                // Con alguien dentro suele haber una Mac o PC, que es lo que necesita un teléfono: se abre en su código.
+                else this->como(this->hayAlguien());
             }
             else if (!this->corriendo)
                 ConfirmPage_AmsUpdate::reiniciar(util::isErista());
@@ -549,69 +618,8 @@ namespace {
 
         // ---- Dibujar ----
 
-        static NVGcolor tono(const vista::Pincel& p, u32 c, float a = 1.0f) { return nvgRGBAf(((c >> 16) & 255) / 255.0f, ((c >> 8) & 255) / 255.0f, (c & 255) / 255.0f, a * p.alfa); }
-        static constexpr u32 AZUL = 0x2f9bff, GRIS = 0x8f9bb0;
         // El color de cada puesto; son los de sus controles (resources/remoto).
         static constexpr u32 JUGADORES[3] = {0x5cc8ff, 0xff7ab8, 0xb39bff};
-
-        // Las imágenes del romfs se crean una vez por sesión.
-        static void imagen(const vista::Pincel& p, const char* nombre, float x, float y, float w, float h)
-        {
-            static std::map<std::string, int> cache;
-            auto it = cache.find(nombre);
-            if (it == cache.end()) it = cache.emplace(nombre, nvgCreateImage(p.vg, fmt::format("romfs:/remoto/{}.png", nombre).c_str(), 0)).first;
-            if (it->second <= 0) return;
-            nvgBeginPath(p.vg);
-            nvgRect(p.vg, x, y, w, h);
-            nvgFillPaint(p.vg, nvgImagePattern(p.vg, x, y, w, h, 0, it->second, p.alfa));
-            nvgFill(p.vg);
-        }
-
-        // Un texto con otra letra (títulos en Upheaval, lo grande en Bebas).
-        static void conLetra(const vista::Pincel& p, int letra, float espacio, const std::function<void()>& escribir)
-        {
-            const int regular = brls::Application::getFontStash()->regular;
-            nvgFontFaceId(p.vg, letra >= 0 ? letra : regular);
-            nvgTextLetterSpacing(p.vg, espacio);
-            escribir();
-            nvgTextLetterSpacing(p.vg, 0.0f);
-            nvgFontFaceId(p.vg, regular);
-        }
-
-        static void tarjeta(const vista::Pincel& p, float x, float y, float w, float h, float r)
-        {
-            p.rect(x, y, w, h, r, vista::Pincel::suave(oqb::tarjeta(), p.alfa));
-            p.borde(x, y, w, h, r, vista::Pincel::suave(oqb::velo(40), p.alfa), 1.0f);
-        }
-
-        // La ficha grande, con el degradado de la sección; en gris con la sala cerrada.
-        static void ficha(const vista::Pincel& p, float h, bool viva, float brilloX, float brilloY, float brilloR)
-        {
-            constexpr float x = 302.0f, y = 84.0f, w = 908.0f;
-            const u32 c = viva ? AZUL : GRIS;
-            p.rect(x, y, w, h, 20.0f, vista::Pincel::suave(oqb::tarjeta(), p.alfa));
-            nvgBeginPath(p.vg);
-            nvgRoundedRect(p.vg, x, y, w, h, 20.0f);
-            nvgFillPaint(p.vg, nvgLinearGradient(p.vg, x, y, x + w, y + h, tono(p, c, viva ? 0.40f : 0.16f), tono(p, c, viva ? 0.08f : 0.04f)));
-            nvgFill(p.vg);
-            if (viva) {
-                nvgFillPaint(p.vg, nvgRadialGradient(p.vg, brilloX, brilloY, 0.0f, brilloR, tono(p, AZUL, 0.50f), tono(p, AZUL, 0.0f)));
-                nvgFill(p.vg);
-            }
-            p.borde(x, y, w, h, 20.0f, viva ? vista::Pincel::suave(celeste(), p.alfa * 0.75f) : tono(p, GRIS, 0.35f), 2.0f);
-        }
-
-        // Lo elegido: borde del tema con un brillo alrededor.
-        static void elegido(const vista::Pincel& p, float x, float y, float w, float h, float r)
-        {
-            nvgBeginPath(p.vg);
-            nvgRect(p.vg, x - 16.0f, y - 16.0f, w + 32.0f, h + 32.0f);
-            nvgRoundedRect(p.vg, x, y, w, h, r);
-            nvgPathWinding(p.vg, NVG_HOLE);
-            nvgFillPaint(p.vg, nvgBoxGradient(p.vg, x - 2.0f, y - 2.0f, w + 4.0f, h + 4.0f, r + 2.0f, 16.0f, vista::Pincel::suave(p.acento, 0.40f), vista::Pincel::suave(p.acento, 0.0f)));
-            nvgFill(p.vg);
-            p.borde(x, y, w, h, r, p.acento, 3.0f);
-        }
 
         void boton(const vista::Pincel& p, float cx, float cy, const std::string& s, float ancho, bool con) const
         {
@@ -626,7 +634,7 @@ namespace {
 
         void pintarPortada(const vista::Pincel& p)
         {
-            ficha(p, 540.0f, true, 975.0f, 235.0f, 235.0f);
+            ficha(p, 302.0f, 84.0f, 908.0f, 540.0f, true, 975.0f, 235.0f, 235.0f);
             imagen(p, "portada", 730.0f, 88.0f, 474.0f, 282.0f);
             conLetra(p, vista::letraGrande(p.vg), 1.0f, [&] {
                 p.izq(334.0f, 140.0f, t("p_titulo1"), 62.0f, p.texto, 395.0f);
@@ -671,7 +679,7 @@ namespace {
                 else if (hay) titulo = "s_abierta", sub = "s_abierta_sub";
                 else titulo = "s_abriendo", sub = "s_abriendo_sub";
             }
-            ficha(p, 250.0f, abierta, 1048.0f, 176.0f, 170.0f);
+            ficha(p, 302.0f, 84.0f, 908.0f, 250.0f, abierta, 1048.0f, 176.0f, 170.0f);
             imagen(p, abierta ? "consola" : "consola_apagada", 905.0f, 98.0f, 290.0f, 126.0f);
             // En su pantalla se enciende el control de cada puesto ocupado: capas del mismo tamaño que la consola.
             const char* const encendidos[] = {"consola_1", "consola_2", "consola_3"};
@@ -708,18 +716,16 @@ namespace {
         void pintarPuestos(const vista::Pincel& p)
         {
             const bool abierta = this->compartiendo();
-            for (int i = 0; i < 3; ++i) {
+            for (int i = 0; i < PUESTOS; ++i) {
                 const float x = 302.0f + i * 308.0f, y = 402.0f, w = 292.0f, h = 146.0f;
-                const auto it = std::find_if(this->gente.begin(), this->gente.end(), [i](const Persona& q) { return (int)q.lugar == i; });
-                const bool ocupado = it != this->gente.end();
-                const int cual = ocupado ? (int)(it - this->gente.begin()) : -1;
-                const bool elegida = ocupado && this->con(Gente, cual);
+                const Persona* const q = this->enPuesto(i);
+                const bool ocupado = q, elegida = this->con(Gente, i);
                 tarjeta(p, x, y, w, h, 16.0f);
                 if (ocupado) {
                     p.rect(x, y, w, h, 16.0f, tono(p, JUGADORES[i], 0.08f));
-                    if (elegida) elegido(p, x, y, w, h, 16.0f);
-                    else p.borde(x, y, w, h, 16.0f, tono(p, JUGADORES[i], 0.70f), 1.5f);
+                    if (!elegida) p.borde(x, y, w, h, 16.0f, tono(p, JUGADORES[i], 0.70f), 1.5f);
                 }
+                if (elegida) elegido(p, x, y, w, h, 16.0f);
                 const char* const controles[] = {"control_1", "control_2", "control_3"};
                 imagen(p, ocupado ? controles[i] : "control_libre", x + 126.0f, 349.0f, 160.0f, 115.0f);
                 conLetra(p, vista::letraTitulos(p.vg), 0.0f, [&] {
@@ -727,16 +733,24 @@ namespace {
                 });
                 if (!ocupado) {
                     p.izq(x + 20.0f, 490.0f, t(abierta ? "libre" : "vacio"), 20.0f, p.tenue, 252.0f);
-                    p.izq(x + 20.0f, 519.0f, t(abierta ? "libre_sub" : "vacio_sub"), 16.0f, p.tenue, 252.0f);
+                    // Con la sala abierta siempre se ve; cerrada, al elegirlo: su ventana también la abre.
+                    const bool invita = abierta || elegida;
+                    const float pw = invita ? p.pildora(0, 0, t("invitar"), p.verde, false) : 0.0f;
+                    p.izq(x + 20.0f, 519.0f, t(abierta ? "libre_sub" : "vacio_sub"), 16.0f, p.tenue, 252.0f - pw);
+                    if (invita) p.pildora(x + w - 12.0f - pw, 519.0f, t("invitar"), p.verde);
+                    this->toque(x, y, w, h, [this, i] {
+                        this->elegir(Gente, i);
+                        this->abrir();
+                    });
                     continue;
                 }
                 const float pw = elegida ? p.pildora(0, 0, t("sacar"), p.rojo, false) : 0.0f;
-                p.izq(x + 20.0f, 490.0f, it->nombre, 20.0f, p.texto, 252.0f);
-                p.izq(x + 20.0f, 519.0f, t(it->internet ? "por_internet" : "misma_red") + "  ·  " + hace(it->segundos), 16.0f, p.tenue, 252.0f - pw);
+                p.izq(x + 20.0f, 490.0f, q->nombre, 20.0f, p.texto, 252.0f);
+                p.izq(x + 20.0f, 519.0f, t(q->internet ? "por_internet" : "misma_red") + "  ·  " + hace(q->segundos), 16.0f, p.tenue, 252.0f - pw);
                 if (elegida) p.pildora(x + w - 12.0f - pw, 519.0f, t("sacar"), p.rojo);
-                // El primer toque lo elige y el segundo lo saca.
-                this->toque(x, y, w, h, [this, cual, elegida] {
-                    this->elegir(Gente, cual);
+                // El primer toque lo elige y el segundo pregunta si sacarlo.
+                this->toque(x, y, w, h, [this, i, elegida] {
+                    this->elegir(Gente, i);
                     if (elegida) this->abrir();
                 });
             }
@@ -763,19 +777,46 @@ namespace {
 
         // ---- Lo que abre ----
 
-        static void como()
+        void como(bool invitar = false)
         {
-            using Marca = vista::PaginaQr::Marca;
-            vista::PaginaQr::Datos d;
-            d.url = "https://github.com/ElectroTamp/NX-Remote-Play/releases";
-            d.pie = t("c_pie");
-            d.titulo = t("c_titulo");
-            d.sub = t("c_sub");
-            for (const char* k : {"c_1", "c_2", "c_3", "c_4"}) d.pasos.push_back({t(k), t((std::string(k) + "b").c_str()), Marca::Nada});
-            vista::abrir(t("como"), new vista::PaginaQr(d));
+            using comoConectarse::Sala;
+            this->soltar();
+            auto s = std::make_shared<Servicio>();
+            comoConectarse::mostrar({[s]() -> Sala {
+                                         Codigos c{};
+                                         const bool vivo = s->leer(c);
+                                         comparte = vivo && c.estado != Apagado;
+                                         if (!vivo) return {};
+                                         if (!comparte) return {Sala::Cerrada, "", ""};
+                                         if (c.id[0] && c.clave[0]) return {Sala::Abierta, c.id, c.clave};
+                                         return {c.estado == Error ? Sala::SinRed : Sala::Abriendo, "", ""};
+                                     },
+                                     [s] {
+                                         if (!s->encender(true)) brls::Application::notify(t("no_responde"));
+                                     },
+                                     [] { ConfirmPage_AmsUpdate::reiniciar(util::isErista()); },
+                                     [s] { s->cerrar(); }}, invitar);
         }
 
-        // Mientras se instala o se quita, esta pantalla no vuelve a abrir el servicio: atiende a uno a la vez.
+        // Sacar corta la partida y no deja volver durante un minuto: nunca con un solo toque.
+        void preguntarSacar(const Persona& q)
+        {
+            auto* d = new VentanaAviso(fmt::format("menus/remoto/sacar_pregunta"_i18n, q.nombre));
+            d->addButton(t("sacar_no"), [d](brls::View*) { d->close(); });
+            d->addButton(t("sacar"), [this, d, q](brls::View*) {
+                d->close([this, q] {
+                    // Mientras se preguntaba pudo irse, y su puesto ser ya de otro.
+                    const auto ahora = this->servicio.conectados();
+                    const bool sigue = std::any_of(ahora.begin(), ahora.end(), [&](const Persona& a) { return a.lugar == q.lugar && a.segundos >= q.segundos; });
+                    if (sigue) brls::Application::notify(this->servicio.sacar(q.lugar) ? fmt::format("menus/remoto/sacado"_i18n, q.nombre) : t("no_responde"));
+                    this->consultado = {};
+                });
+            });
+            d->setCancelable(true);
+            d->open();
+        }
+
+        // Con otra ventana encima que use el servicio, esta pantalla no vuelve a abrir el servicio: atiende a uno a la vez.
         void soltar()
         {
             this->pausa = true;
@@ -783,6 +824,24 @@ namespace {
         }
 
         void flujoInstalar()
+        {
+            /* Mission Control se elige: quien juega con un control de PS o Xbox lo necesita.
+               Solo la primera vez, y si está encendido. */
+            if (!existe(MISSION) || registro().contains("apagados")) {
+                this->flujoInstalar(false);
+                return;
+            }
+            const auto elegir = [this](VentanaAviso* d, bool apagarlo) {
+                return [this, d, apagarlo](brls::View*) { d->close([this, apagarlo] { this->flujoInstalar(apagarlo); }); };
+            };
+            auto* d = new VentanaAviso(t("mission"));
+            d->addButton(t("mission_dejar"), elegir(d, false));
+            d->addButton(t("mission_apagar"), elegir(d, true));
+            d->setCancelable(true);
+            d->open();
+        }
+
+        void flujoInstalar(bool sinMission)
         {
             using vista::Explica;
             const auto& f = this->paquete.firmwares;
@@ -795,14 +854,16 @@ namespace {
             d.sub = probado ? fmt::format("menus/remoto/i_intro"_i18n, this->paquete.version) : fmt::format("menus/remoto/i_intro_fw"_i18n, this->fw, lista);
             d.columnas = {{t("i_pone"), Explica::Tono::Acento, false, {{t("i_a"), t("i_a2")}, {t("i_b"), t("i_b2")}, {t("i_c"), t("i_c2")}}},
                           {t("i_saber"), Explica::Tono::Aviso, false, {{t("i_d"), t("i_d2")}, {t("i_e"), t("i_e2")}, {t("i_f"), t("i_f2")}}}};
+            // Lo que se apaga importa más que repetir que está en beta: la portada ya lo dice.
+            if (existe(EMUIIBO) && !registro().contains("apagados")) d.columnas[1].lineas[0] = {t("i_emuiibo"), t("i_emuiibo2")};
             d.boton = t("instalar");
             frame->addStage(new Explica(frame, d));
             this->soltar();
-            frame->addStage(new WorkerPage(frame, t("instalando"), [paquete = this->paquete] {
-                instalar(paquete);
+            frame->addStage(new WorkerPage(frame, t("instalando"), [paquete = this->paquete, sinMission] {
+                instalar(paquete, sinMission);
                 terminado();
             }));
-            frame->addStage((new ConfirmPage_Done(frame, t(this->instalado ? "actualizado" : "instalado")))->returnToList());
+            frame->addStage(new FinReinicio(frame, std::make_shared<std::string>(t(this->instalado ? "actualizado" : "instalado"))));
             brls::Application::pushView(frame);
         }
 
@@ -819,7 +880,7 @@ namespace {
                 pendiente = true;
                 terminado();
             }));
-            frame->addStage((new ConfirmPage_Deferred(frame, mensaje))->returnToList());
+            frame->addStage(new FinReinicio(frame, mensaje));
             brls::Application::pushView(frame);
         }
 

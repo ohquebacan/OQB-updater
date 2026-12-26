@@ -63,6 +63,9 @@ namespace oqb {
     bool oled();
     void ponerOled(bool activo);      // texto o icono encima de un relleno de acento
 
+    // Alto del titulo de cada grupo del menu izquierdo.
+    constexpr unsigned ALTO_TITULO_MENU = 29;
+
     // El acento de la marca (puntos, barras, botones): sigue al tema.
     inline NVGcolor esmeralda() { return acentoFuerte(); }
     // Un velo neutro para separar una zona del fondo (blanco en oscuro, negro en claro).
