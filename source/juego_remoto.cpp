@@ -66,9 +66,9 @@ namespace {
 
     // Nuestra versión: la oficial con el módulo recompilado para 23.6.
     struct Paquete {
-        std::string version = "1.0.0-beta.2-oqb.5";
-        std::string url = "https://github.com/ohquebacan/NX-Remote-Play/releases/download/v1.0.0-beta.2%2Boqb.5/NX-Remote-Play-Switch.zip";
-        std::string sha256 = "8717b50cee6a56b4969a4aaae1c8dc93b69e5e5d9c047255611c9d6c3a824cff";
+        std::string version = "1.0.0-beta.2-oqb.6";
+        std::string url = "https://github.com/ohquebacan/NX-Remote-Play/releases/download/v1.0.0-beta.2%2Boqb.6/NX-Remote-Play-Switch.zip";
+        std::string sha256 = "e7a356184d9fc49718c84e8f2d759151a8fa15eaf1f30640e02ecc3a61b2cbfb";
         std::vector<std::string> firmwares = {"23.0.1", "23.5.0", "23.6.0"};  // en los que arranca
     };
 
@@ -485,7 +485,10 @@ namespace {
             const auto ahora = std::chrono::steady_clock::now();
             if (this->instalado && !this->pausa && ahora - this->consultado > std::chrono::seconds(1)) this->consultar();
 
-            conLetra(p, vista::letraTitulos(p.vg), 1.0f, [&] { p.izq(302.0f, 50.0f, t("titulo_grande"), 40.0f, p.texto, 900.0f); });
+            conLetra(p, vista::letraTitulos(p.vg), 1.0f, [&] { p.izq(302.0f, 50.0f, t("titulo_grande"), 40.0f, p.texto, 500.0f); });
+            // El proyecto original y su autor, a la altura del título.
+            const float autor = p.der(1210.0f, 54.0f, "ElectroTamp", 17.0f, p.texto);
+            p.der(1210.0f - autor - 5.0f, 54.0f, t("basada"), 17.0f, p.tenue, 330.0f);
             if (!this->instalado) this->pintarPortada(p);
             else {
                 this->pintarSala(p);
