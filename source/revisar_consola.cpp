@@ -46,8 +46,10 @@ namespace revisarConsola {
             f << clave << "\t" << fecha << "\n";
             for (const auto& [n, t] : lista) f << t << "\t" << n << "\n";
             f.close();
+            if (!f) return;
             std::error_code ec;
-            if (f) std::filesystem::rename(LISTA + ".tmp", LISTA, ec);
+            std::filesystem::remove(LISTA, ec);  // en la Switch, rename no pisa un archivo
+            std::filesystem::rename(LISTA + ".tmp", LISTA, ec);
         }
 
         // Solo vale si es la lista del pack que esta en la SD (misma clave y fecha).
