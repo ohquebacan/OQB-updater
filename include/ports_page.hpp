@@ -73,6 +73,8 @@ namespace ports {
         int estado() const;
         // Cuanto lleva, de 0 a 99, si una parte se corto a la mitad (7.3.0). -1 si no.
         int porcentaje() const;
+        std::string dondeQuedo() const;   // «Parte 1 de 4 · 84 %», o «84 %» si es una sola; vacio si nada quedo a la mitad
+        std::string cuantoLleva() const;  // «Llevas 0.9 GB de 5.6 GB»; vacio si no se sabe
         std::vector<Seccion> secciones;  // vacio: un port de siempre (todas las partes juntas)
         std::vector<std::string> accesos;  // las apps con su propio acceso directo (4.8.1); vacio: una sola
         int partesDe(int seccion) const;

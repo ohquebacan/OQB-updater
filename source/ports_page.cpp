@@ -1016,7 +1016,7 @@ namespace {
             if (this->bajando) dato("menus/ports/estado_en_cola"_i18n, celeste);
             else if (nueva) dato("menus/ports/estado_nueva"_i18n, celeste);
             else if (est == 1) dato("menus/ports/estado_si"_i18n, p.verde, true);
-            else if (const int va = this->port.porcentaje(); va >= 0) dato(fmt::format("menus/ports/estado_medias_va"_i18n, va), this->coral(p));
+            else if (const std::string va = this->port.dondeQuedo(); !va.empty()) dato(fmt::format("menus/ports/estado_medias_va"_i18n, va), this->coral(p));
             else if (est == 2) dato("menus/ports/estado_medias"_i18n, this->coral(p));
             else dato("menus/ports/estado_no"_i18n, p.texto);
             if (this->port.actualizacion) dato("menus/ports/actualizacion"_i18n, celeste);
@@ -1509,6 +1509,34 @@ namespace ports {
             hay += p.instalada ? pesa : std::min<double>(p.bajado, pesa);
         }
         return !medias || total <= 0 ? -1 : std::clamp((int)(hay * 100 / total), 0, 99);
+    }
+
+    /* Por donde quedo, con el mismo porcentaje que la pantalla de descarga: el
+       de la parte. En varias partes dice cual; el total va aparte, en GB. */
+    std::string Port::dondeQuedo() const
+    {
+        for (int i = 0; i < (int)this->partes.size(); ++i) {
+            const Parte& p = this->partes[i];
+            if (p.instalada || p.deZip <= 0) continue;
+            const int va = std::clamp((int)(p.bajado * 100.0 / p.deZip), 0, 99), de = this->partesDe(p.seccion);
+            int n = 0;
+            for (int j = 0; j <= i; ++j) n += this->partes[j].seccion == p.seccion;
+            return de > 1 ? fmt::format("menus/ports/parte_va"_i18n, n, de, va) : fmt::format("{} %", va);
+        }
+        return "";
+    }
+
+    std::string Port::cuantoLleva() const
+    {
+        long long hay = 0, total = 0;
+        for (const auto& p : this->partes) {
+            const bool aparte = this->conSecciones() && (this->secciones[p.seccion].opcional || !this->secciones[p.seccion].grupo.empty());
+            if (aparte && !p.instalada && p.deZip <= 0) continue;
+            if (p.bytes <= 0) return "";  // sin medir: mejor no dar un total a medias
+            total += p.bytes;
+            hay += p.instalada ? p.bytes : std::min(p.bajado, p.bytes);
+        }
+        return hay > 0 && total > 0 ? fmt::format("menus/ports/lleva"_i18n, tamano(hay), tamano(total)) : "";
     }
 
     bool disponible(const nlohmann::ordered_json& nxlinks)
@@ -2224,8 +2252,10 @@ namespace ports {
             cambiarTrabajos([&nombre](nlohmann::ordered_json& j) {
                 if (j.contains(nombre)) j[nombre]["avisado"] = true;  // se pregunta una vez
             });
-            VentanaAviso* d = new VentanaAviso(va >= 0 ? fmt::format("menus/ports/quedo_en"_i18n, nombre, va) : fmt::format("menus/ports/quedo_partes"_i18n, nombre),
-                                               "menus/ports/quedo_en_sub"_i18n);
+            std::string detalle = port.dondeQuedo();
+            if (const std::string lleva = port.cuantoLleva(); !lleva.empty()) detalle += (detalle.empty() ? "" : "  ·  ") + lleva;
+            if (!detalle.empty()) detalle += "\n\n";
+            VentanaAviso* d = new VentanaAviso(fmt::format("menus/ports/quedo_partes"_i18n, nombre), detalle + "menus/ports/quedo_en_sub"_i18n);
             d->addButton("menus/ports/boton_continuar"_i18n, [d, nxlinks, port, partes](brls::View*) {
                 d->close([nxlinks, port, partes] { ports::instalar(nxlinks, port, partes); });
             });
@@ -3173,8 +3203,8 @@ void PortsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
             }
             else {
                 const int faltan = p.partesDe(0) - p.instaladas();
-                const int va = p.porcentaje();
-                banda = va >= 0 ? fmt::format("menus/ports/banda_quedo"_i18n, va) : faltan < 1 ? "menus/ports/estado_medias"_i18n : faltan == 1 ? "menus/ports/falta_una"_i18n : fmt::format("menus/ports/faltan"_i18n, faltan);
+                const std::string va = p.dondeQuedo();
+                banda = !va.empty() ? va : faltan < 1 ? "menus/ports/estado_medias"_i18n : faltan == 1 ? "menus/ports/falta_una"_i18n : fmt::format("menus/ports/faltan"_i18n, faltan);
             }
             nvgBeginPath(vg);
             nvgRoundedRectVarying(vg, cx, cy + lado - 28.0f, lado, 28.0f, 0, 0, 14.0f, 14.0f);
