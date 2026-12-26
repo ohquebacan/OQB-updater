@@ -15,6 +15,7 @@
 #include "current_cfw.hpp"
 #include "dialogue_page.hpp"
 #include "deep_clean.hpp"
+#include "juego_remoto.hpp"
 #include "download.hpp"
 #include "extract.hpp"
 #include "fs.hpp"
@@ -235,18 +236,20 @@ void AmsTab::CreateStagedFrames(const std::string& text, const std::string& url,
        Atmosphère, firmware sin probar), la misma pantalla dice por que. */
     NexusTab::Reponer nexus;
     openpakOqb::Reponer openpak;
-    auto conNexus = std::make_shared<bool>(false), conOpenPak = std::make_shared<bool>(false);
+    auto conNexus = std::make_shared<bool>(false), conOpenPak = std::make_shared<bool>(false), conRemoto = std::make_shared<bool>(true);
     if (this->type == contentType::ams_cfw && !packKey.empty()) {
         nexus = NexusTab::planReponer(this->nxlinks, this->getPackVersions(), packName, packKey);
         openpak = openpakOqb::planReponer(this->nxlinks, NexusTab::amsDePack(packName));
         *conNexus = nexus.tenia && nexus.puede;
         *conOpenPak = openpak.tenia && openpak.puede;
-        if (nexus.tenia || openpak.tenia) {
+        const bool remoto = juegoRemoto::instalado();
+        if (nexus.tenia || openpak.tenia || remoto) {
             acople::Datos a;
             a.sub = "menus/acople/sub_pack"_i18n;
             a.base = "menus/acople/pack"_i18n;
             if (nexus.tenia) a.tarjetas.push_back({acople::Tarjeta::Que::Nexus, "menus/acople/nx_si"_i18n, "menus/acople/nx_no"_i18n, nexus.motivo, conNexus});
             if (openpak.tenia) a.tarjetas.push_back({acople::Tarjeta::Que::OpenPak, "menus/acople/op_si"_i18n, "menus/acople/op_no"_i18n, openpak.motivo, conOpenPak});
+            if (remoto) a.tarjetas.push_back({acople::Tarjeta::Que::Remoto, "menus/acople/jr_si"_i18n, "menus/acople/jr_no"_i18n, "", conRemoto});
             a.boton = "menus/acople/instalar"_i18n;
             stagedFrame->addStage(new acople::Elegir(stagedFrame, a));
         }
@@ -262,7 +265,7 @@ void AmsTab::CreateStagedFrames(const std::string& text, const std::string& url,
     // Si el pack sale bien, despues se vuelve a poner lo elegido (ver mas abajo).
     auto packBien = std::make_shared<bool>(false);
     stagedFrame->addStage(
-        new WorkerPage(stagedFrame, "menus/common/extracting"_i18n, [this, packKey, packDate, packBien]() {
+        new WorkerPage(stagedFrame, "menus/common/extracting"_i18n, [this, packKey, packDate, packBien, conRemoto]() {
             util::setConservarTema(true);
             util::extractArchive(this->type);
             /* Se anota la fecha que estaba publicada al empezar, no la de hoy:
@@ -276,6 +279,7 @@ void AmsTab::CreateStagedFrames(const std::string& text, const std::string& url,
                 /* El pack trae hekate en inglés: se pone en el idioma de la consola. */
                 if (this->type == contentType::ams_cfw && !packKey.empty()) hekateIdioma::trasInstalarPack();
                 btFirmware::alAbrir();  // por si la instalación se llevó el firmware de la radio
+                if (this->type == contentType::ams_cfw && !packKey.empty()) juegoRemoto::trasPack(*conRemoto);
                 *packBien = true;
             }
         }));

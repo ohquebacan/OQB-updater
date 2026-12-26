@@ -17,6 +17,7 @@
 #include "confirm_page.hpp"
 #include "constants.hpp"
 #include "deep_clean.hpp"
+#include "juego_remoto.hpp"
 #include "explica_pack.hpp"
 #include "download.hpp"
 #include "main_frame.hpp"
@@ -494,6 +495,7 @@ namespace {
                     estadoPack::anotarInstalado();
                     hekateIdioma::trasInstalarPack();  // el pack trae hekate en inglés
                     btFirmware::alAbrir();  // la limpieza se lleva bootloader/bluetooth
+                    juegoRemoto::trasPack(true);
                     std::error_code ec;
                     std::filesystem::remove(AMS_FILENAME, ec);  // 100+ MB que ya no sirven
                 }

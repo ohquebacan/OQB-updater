@@ -15,6 +15,7 @@
 #include <string>
 #include <vector>
 
+#include "deep_clean.hpp"
 #include "actividad.hpp"
 #include "como_conectarse.hpp"
 #include "confirm_page.hpp"
@@ -63,9 +64,9 @@ namespace {
 
     // Nuestra versión: la oficial con el módulo recompilado para 23.6.
     struct Paquete {
-        std::string version = "1.0.0-beta.2-oqb.4";
-        std::string url = "https://github.com/ohquebacan/NX-Remote-Play/releases/download/v1.0.0-beta.2%2Boqb.4/NX-Remote-Play-Switch.zip";
-        std::string sha256 = "ba91416c74527812534aa81bf4c8c14fad44805143b05fb1d4bca84056d63a2a";
+        std::string version = "1.0.0-beta.2-oqb.5";
+        std::string url = "https://github.com/ohquebacan/NX-Remote-Play/releases/download/v1.0.0-beta.2%2Boqb.5/NX-Remote-Play-Switch.zip";
+        std::string sha256 = "8717b50cee6a56b4969a4aaae1c8dc93b69e5e5d9c047255611c9d6c3a824cff";
         std::vector<std::string> firmwares = {"23.0.1", "23.5.0", "23.6.0"};  // en los que arranca
     };
 
@@ -908,4 +909,31 @@ namespace juegoRemoto {
     }
     bool compartiendo() { return comparte; }
     NVGcolor color() { return celeste(); }
+
+    bool instalado() { return existe(MODULO); }
+
+    std::vector<std::string> archivos()
+    {
+        if (!instalado()) return {};
+        auto todos = lista(registro(), "archivos");
+        if (todos.empty()) todos = ARCHIVOS;
+        // Solo rutas suyas: esta lista frena un borrado, y el registro es un archivo suelto.
+        std::erase_if(todos, [](const std::string& a) {
+            return a.rfind("/atmosphere/contents/", 0) != 0 && a.rfind("/atmosphere/exefs_patches/", 0) != 0 && a.rfind("/switch/", 0) != 0;
+        });
+        return todos;
+    }
+
+    void trasPack(bool conservar)
+    {
+        if (!instalado()) return;
+        if (!conservar) {
+            deep_clean::logPaso(quitar() ? "juego remoto: quitado" : "juego remoto: no se pudo quitar del todo");
+            return;
+        }
+        // El pack vuelve a encender lo que se apagó para dejarle sitio.
+        std::error_code ec;
+        for (const auto& bandera : lista(registro(), "apagados")) std::filesystem::remove(bandera, ec);
+        deep_clean::logPaso("juego remoto: conservado");
+    }
 }

@@ -2,6 +2,8 @@
 
 #include <borealis.hpp>
 #include <json.hpp>
+#include <string>
+#include <vector>
 
 /* Juego remoto: NX Remote Play (electrotamp/NX-Remote-Play, GPL-2.0) transmite
    la consola a un celular, una PC, un navegador u otra Switch. Es un sysmodule
@@ -22,4 +24,11 @@ namespace juegoRemoto {
     bool visto();
     bool compartiendo();
     NVGcolor color();
+
+    /* Al instalar un pack. Sus archivos en la SD, para que la limpieza no se los
+       lleve (vacío si no está): quedaba el módulo sin sus parches. */
+    bool instalado();
+    std::vector<std::string> archivos();
+    // Con el pack ya puesto: se queda como estaba o, si no se quiso, se quita.
+    void trasPack(bool conservar);
 }

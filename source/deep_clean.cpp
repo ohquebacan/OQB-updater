@@ -26,6 +26,7 @@
 #include "app_updates.hpp"
 #include "extract.hpp"
 #include "fs.hpp"
+#include "juego_remoto.hpp"
 #include "limpieza_mac.hpp"
 #include "utils.hpp"
 
@@ -482,6 +483,7 @@ void deep_clean::removeForeignPackLeftovers(const std::string& archivePath)
     for (const auto& c : fs::readLineByLine(FILES_IGNORE)) {
         if (!c.empty()) conservar.insert(minusculas(c[0] == '/' ? c : "/" + c));
     }
+    for (const auto& a : juegoRemoto::archivos()) conservar.insert(minusculas(a));
     const Conocidos conocidos = conocidosDelCatalogo();
     paso(conocidos.rutas.empty() && conocidos.nombres.empty() ? "catalogo: vacio" : "catalogo: ok");
     const DelZip zip = leerZip(archivePath);

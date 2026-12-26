@@ -22,7 +22,7 @@ namespace acople {
     bool deshacer(const std::string& copia, const std::string& ruta);
 
     struct Tarjeta {
-        enum class Que { Nexus, OpenPak } que;
+        enum class Que { Nexus, OpenPak, Remoto } que;
         std::string si, no;               // lo que pasa si se vuelve a poner y si no
         std::string motivo;               // por qué esta vez no se puede; vacío = se puede
         std::shared_ptr<bool> elegida;

@@ -11,6 +11,7 @@
 #include "openpak_tab.hpp"
 #include "oqb_theme.hpp"
 #include "progress_event.hpp"
+#include "remoto_dibujo.hpp"
 #include "utils.hpp"
 
 namespace i18n = brls::i18n;
@@ -22,7 +23,10 @@ namespace acople {
     namespace {
         std::string t(const std::string& clave) { return i18n::getStr("menus/acople/" + clave); }
 
-        constexpr float ALTO = 118.0f, PASO = 132.0f, ARRIBA = 214.0f;
+        constexpr float ARRIBA = 214.0f;
+        // Con tres tarjetas van más juntas: si no, la última tapa el botón.
+        float alto(int n) { return n > 2 ? 90.0f : 118.0f; }
+        float paso(int n) { return n > 2 ? 100.0f : 132.0f; }
         constexpr float BOTON_Y = 597.0f;
 
         bool espera(const std::string& ruta) { return ruta == "/atmosphere/package3" || ruta == "/atmosphere/stratosphere.romfs"; }
@@ -34,7 +38,11 @@ namespace acople {
             return s;
         }
 
-        std::string nombre(Tarjeta::Que q) { return q == Tarjeta::Que::Nexus ? "Nexus Bacán" : "OpenPak"; }
+        std::string nombre(Tarjeta::Que q)
+        {
+            if (q == Tarjeta::Que::Remoto) return "OQB Remote Play";
+            return q == Tarjeta::Que::Nexus ? "Nexus Bacán" : "OpenPak";
+        }
 
         void logo(const Pincel& p, Tarjeta::Que q, float cx, float cy, float lado, bool encendido)
         {
@@ -43,6 +51,7 @@ namespace acople {
                 const Pieza z = encendido ? Pieza::Hecha : Pieza::Falta;
                 openpakPasos::dibujarLogo(p, cx - lado / 2, cy - lado / 2, lado, {z, z, z});
             }
+            else if (q == Tarjeta::Que::Remoto) remoto::imagen(p, encendido ? "logo" : "logo_apagado", cx - lado / 2, cy - lado / 2, lado, lado);
             else iconos::nexusBacan(p.vg, cx - lado / 2, cy - lado / 2, lado, p.alfa, encendido);
         }
     }  // namespace
@@ -136,6 +145,7 @@ namespace acople {
     void Elegir::pintar(const Pincel& p)
     {
         const int n = this->d.tarjetas.size();
+        const float ALTO = alto(n), PASO = paso(n);
         this->ayuda(brls::Key::A, this->foco == n ? this->d.boton : t("cambiar"));
         p.izq(130.0f, 128.0f, t("titulo"), 30.0f, p.texto);
         p.parrafo(130.0f, 150.0f, this->d.sub, 18.0f, p.tenue, 1020.0f, 24.0f);
@@ -146,9 +156,12 @@ namespace acople {
             const float y = ARRIBA + i * PASO, cy = y + ALTO / 2;
             const bool puede = c.motivo.empty(), si = puede && *c.elegida;
             p.caja(130.0f, y, 1020.0f, ALTO, this->foco == i);
-            logo(p, c.que, 192.0f, cy, c.que == Tarjeta::Que::Nexus ? 72.0f : 66.0f, si);
-            p.izq(258.0f, y + 34.0f, nombre(c.que), 23.0f, si ? p.texto : p.tenue, 400.0f);
-            p.parrafo(258.0f, y + 56.0f, puede ? (si ? c.si : c.no) : frase(c.motivo), 17.0f, puede ? p.claro : coral, 640.0f, 23.0f);
+            logo(p, c.que, 192.0f, cy, (c.que == Tarjeta::Que::OpenPak ? 66.0f : 72.0f) * (n > 2 ? 0.9f : 1.0f), si);
+            // El nombre y su texto, centrados juntos: el texto puede ser de uno o dos renglones.
+            const std::string texto = puede ? (si ? c.si : c.no) : frase(c.motivo);
+            const float arriba = cy - (30.0f + p.parrafo(258.0f, 0.0f, texto, 17.0f, p.claro, 640.0f, 23.0f, false)) / 2;
+            p.izq(258.0f, arriba + 13.0f, nombre(c.que), 23.0f, si ? p.texto : p.tenue, 400.0f);
+            p.parrafo(258.0f, arriba + 30.0f, texto, 17.0f, puede ? p.claro : coral, 640.0f, 23.0f);
             if (puede) {
                 p.der(1062.0f, cy, si ? t("se_pone") : t("no_por_ahora"), 17.0f, si ? p.verde : p.tenue, 160.0f);
                 p.interruptor(1124.0f, cy, si);
@@ -161,7 +174,7 @@ namespace acople {
         }
 
         // Cómo queda la consola con lo elegido.
-        const float ry = ARRIBA + n * PASO + 26.0f;
+        const float ry = ARRIBA + n * PASO + (n > 2 ? 16.0f : 26.0f);
         p.izq(130.0f, ry, t("queda"), 17.0f, p.tenue);
         float x = 130.0f + p.mide(t("queda"), 17.0f) + 20.0f;
         x += p.pildora(x, ry, this->d.base, p.acento) + 12.0f;
