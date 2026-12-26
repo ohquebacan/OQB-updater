@@ -261,6 +261,7 @@ namespace extract {
             if (unzGetCurrentFileInfo(zfile, &info, nombre, sizeof(nombre), NULL, 0, NULL, 0) != UNZ_OK) { ok = false; break; }
             const std::string ruta = nombre;
             if (ruta == "atmosphere/package3" && info.uncompressed_size > 0) hayPackage3 = true;
+            if (!ruta.empty() && ruta.back() != '/') actividad::detalle(actividad::texto("comprobando", ruta));
             if (unzOpenCurrentFile(zfile) != UNZ_OK) { ok = false; break; }
             int j;
             uLong total = 0;

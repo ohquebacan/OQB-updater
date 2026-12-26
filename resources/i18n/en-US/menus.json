@@ -718,6 +718,12 @@
         "no_registrada_corto": "Not registered"
     },
     "registro": {
+        "volviendo": "Putting {} back",
+        "respaldando": "Saving a copy of {}",
+        "deshaciendo": "Restoring {}",
+        "overclock": "Carrying over your overclock settings",
+        "arranque": "Setting up boot with {}",
+        "anotando": "Saving the pack file list",
         "reintentando": "Connection lost, retrying…",
         "retomando": "Checking what was already downloaded…",
         "conectando": "Connecting to {}",

@@ -931,6 +931,7 @@ namespace juegoRemoto {
             deep_clean::logPaso(quitar() ? "juego remoto: quitado" : "juego remoto: no se pudo quitar del todo");
             return;
         }
+        actividad::paso(actividad::texto("conserva", "OQB Remote Play"));
         // El pack vuelve a encender lo que se apagó para dejarle sitio.
         std::error_code ec;
         for (const auto& bandera : lista(registro(), "apagados")) std::filesystem::remove(bandera, ec);

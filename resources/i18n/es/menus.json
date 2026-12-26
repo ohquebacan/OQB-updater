@@ -739,6 +739,12 @@
         "no_registrada_corto": "No registrada"
     },
     "registro": {
+        "volviendo": "Volviendo a poner {}",
+        "respaldando": "Guardando una copia de {}",
+        "deshaciendo": "Dejando {} como estaba",
+        "overclock": "Pasando tus ajustes de overclock",
+        "arranque": "Preparando el arranque con {}",
+        "anotando": "Guardando la lista de archivos del pack",
         "reintentando": "Se cortó la conexión, reintentando…",
         "retomando": "Revisando lo que ya bajó…",
         "conectando": "Conectando con {}",

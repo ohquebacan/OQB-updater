@@ -2,6 +2,7 @@
 
 #include "acople.hpp"
 #include "openpak_oqb.hpp"
+#include "actividad.hpp"
 
 #include <switch.h>
 
@@ -595,6 +596,7 @@ namespace {
         const std::string exoOc = std::string(ZIP_OC) + "atmosphere/exosphere.bin";
         reg["oc"] = false;
         if (packConOverclock() && existe(kipOc) && existe(exoOc)) {
+            actividad::paso(actividad::texto("overclock"));
             fs::createTree("/atmosphere/kips/");
             if (existe(HOC_KIP)) reg["oc_ajustes"] = pasarAjustesHoc(HOC_KIP, kipOc);
             fs::copyFile(kipOc, HOC_KIP);
@@ -602,6 +604,7 @@ namespace {
             reg["oc"] = true;
         }
         fs::removeDir(ZIP_OC);
+        actividad::paso(actividad::texto("arranque", "Nexus Bacán"));
         apartarSysIcon(reg);
         if (!ponerUsbEnIni(true) || !ponerLoaderEnHekate(existe(KIP_NEXUS))) {
             ProgressEvent::instance().setStatusCode(STATUS_NO_SPACE);
@@ -617,6 +620,7 @@ namespace {
            crearlo, así que con una versión nueva de la app el acceso viejo
            seguía mostrando el ícono anterior. */
         else if (existe(NRO) && fwd::exists(NRO)) {
+            actividad::paso(actividad::texto("acceso_directo", "Nexus Bacán"));
             const Result r = crearAcceso();
             if (R_FAILED(r)) { nlohmann::ordered_json reg2 = registro(); reg2["acceso_error"] = fwd::resultToString(r); fs::writeJsonToFile(reg2, REGISTRO); }
         }
@@ -1625,6 +1629,7 @@ bool NexusTab::pasarAjustesHoc(const std::string& desde, const std::string& haci
 
 std::string NexusTab::reponer(const Reponer& plan)
 {
+    actividad::paso(actividad::texto("volviendo", "Nexus Bacán"));
     util::downloadArchive(plan.url, contentType::custom);
     std::string error = acople::tomarError();
     if (!error.empty()) return error;

@@ -1,6 +1,7 @@
 #include <algorithm>
 #include "ams_tab.hpp"
 #include "acople.hpp"
+#include "actividad.hpp"
 #include "openpak_oqb.hpp"
 #include "estado_pack.hpp"
 #include <memory>
@@ -272,6 +273,7 @@ void AmsTab::CreateStagedFrames(const std::string& text, const std::string& url,
                es la del pack que acaba de quedar en la SD. Despues de extraer,
                y solo si salio bien, para no dar por instalado algo que fallo. */
             if (ProgressEvent::instance().getStatusCode() <= 399) {
+                actividad::paso(actividad::texto("anotando"));
                 packVersion::recordInstalled(packKey, packDate);
                 revisarConsola::guardarLista(AMS_FILENAME, packKey, packDate);  // para «Revisar consola»
                 estadoPack::anotarInstalado();  // para saber despues si quedo en uso

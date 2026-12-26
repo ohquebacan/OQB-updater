@@ -9,6 +9,7 @@
 #include "nexus_tab.hpp"
 #include "openpak_pasos.hpp"
 #include "openpak_tab.hpp"
+#include "actividad.hpp"
 #include "oqb_theme.hpp"
 #include "progress_event.hpp"
 #include "remoto_dibujo.hpp"
@@ -72,10 +73,15 @@ namespace acople {
         return !ec && !ec2 && x == y;
     }
 
-    bool respaldar(const std::string& ruta, const std::string& copia) { return copiar(vigente(ruta), copia); }
+    bool respaldar(const std::string& ruta, const std::string& copia)
+    {
+        actividad::paso(actividad::texto("respaldando", actividad::nombre(ruta)));
+        return copiar(vigente(ruta), copia);
+    }
 
     bool deshacer(const std::string& copia, const std::string& ruta)
     {
+        actividad::paso(actividad::texto("deshaciendo", actividad::nombre(ruta)));
         const std::string destino = espera(ruta) ? ruta + ".aio" : ruta;
         if (copiar(copia, destino)) return true;
         // Un .aio a medias dejaría la consola sin arrancar: mejor el que ya estaba.
@@ -97,6 +103,7 @@ namespace acople {
 
     void ponerOpenPak(const openpakOqb::Reponer& plan, std::vector<std::string>& fallos)
     {
+        actividad::paso(actividad::texto("volviendo", "OpenPak"));
         const std::string error = openpakOqb::reponer(plan);
         if (!error.empty()) {
             fallos.push_back(i18n::getStr("menus/acople/fallo_openpak", error));

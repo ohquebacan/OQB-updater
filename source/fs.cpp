@@ -1,5 +1,7 @@
 #include "fs.hpp"
 
+#include <unistd.h>
+#include <fcntl.h>
 #include <borealis.hpp>
 #include <filesystem>
 #include <fstream>
@@ -135,17 +137,31 @@ namespace fs {
 
     bool copyFile(const std::string& from, const std::string& to)
     {
-        std::ifstream src(from, std::ios::binary);
         // Sin origen no se toca el destino: abrirlo lo vaciaria, y en el caso
         // de payload.bin eso deja la consola sin arrancar.
-        if (!src.good()) return false;
-        std::ofstream dst(to, std::ios::binary);
-
-        if (dst.good()) {
-            dst << src.rdbuf();
-            return true;
+        const int src = ::open(from.c_str(), O_RDONLY);
+        if (src < 0) return false;
+        const int dst = ::open(to.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
+        if (dst < 0) {
+            ::close(src);
+            return false;
         }
-        return false;
+        /* De a 512 KB. Con streams iba de a 1 KB, y en la SD cada escritura
+           cuesta: respaldar un package3 de 8 MB dejaba la pantalla quieta. */
+        std::vector<char> buf(0x80000);
+        bool ok = true;
+        ssize_t n;
+        while (ok && (n = ::read(src, buf.data(), buf.size())) != 0) {
+            ok = n > 0;
+            for (ssize_t va = 0; ok && va < n;) {
+                const ssize_t w = ::write(dst, buf.data() + va, n - va);
+                if (w <= 0) ok = false;
+                else va += w;
+            }
+        }
+        ::close(src);
+        if (::close(dst) != 0) ok = false;
+        return ok;
     }
 
     FILE* abrirParaEscribir(const std::string& path, std::uint64_t tamano)

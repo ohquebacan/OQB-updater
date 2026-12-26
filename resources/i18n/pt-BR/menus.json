@@ -602,6 +602,12 @@
     "prot_fail": "Falham: {}"
   },
   "registro": {
+    "volviendo": "Recolocando {}",
+    "respaldando": "Salvando uma cópia de {}",
+    "deshaciendo": "Deixando {} como estava",
+    "overclock": "Transferindo seus ajustes de overclock",
+    "arranque": "Preparando a inicialização com {}",
+    "anotando": "Salvando a lista de arquivos do pack",
     "conectando": "Conectando a {}",
     "descargando": "Baixando {}",
     "descargado": "{} baixado · {} MB",
