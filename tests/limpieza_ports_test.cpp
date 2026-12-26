@@ -129,7 +129,7 @@ int main(int argc, char** argv)
     for (const char* r : {"/Nintendo/Contents/a", "/emuMMC/emummc.ini", "/backup/a", "/JKSV/partida", "/atmosphere/package3", "/atmosphere/automatic_backups/PRODINFO.bin",
                           "/bootloader/hekate_ipl.ini", "/bootloader/bluetooth/mandos.bin", "/hbmenu.nro", "/switch/prod.keys", "/juego.nsp", "/switch/Bacan-Shop/a",
                           "/switch/chico/chico.nro", "/switch/emu/emu.nro", "/switch/anotado/a.nro", "/switch/omega-xx/saves/main", "/switch/tienda/Tienda.nro",
-                          "/switch/breeze/Breeze.nro", "/switch/registro.log", "/switch/.oculta/a", "/switch/.overlays/ajena.ovl", "/switch/mitad/datos.json",
+                          "/switch/breeze/Breeze.nro", "/switch/SwitchU/bin/a", "/switch/CustomUpdater.nro", "/noua_nx/a", "/switch/linkalho/backups/a", "/switch/registro.log", "/switch/.oculta/a", "/switch/.overlays/ajena.ovl", "/switch/mitad/datos.json",
                           "/config/chico/ajustes.ini", "/config/omega-xx/ajustes.ini", "/config/tienda/a.ini", "/config/nadie/a.ini", "/config/tesla/config.ini",
                           "/datosport/a.bin", "/misroms/a.bin", "/sxos/a.dat", "/manifest.json", "/mods/a", "/atmosphere/contents/05C1559E07C62000/exefs/main.npdm",
                           "/atmosphere/contents/01F2D6C0A9E40000/romfs/a", "/atmosphere/contents/054e4f4558454000/exefs.nsp", "/atmosphere/contents/0100000000001000/exefs.nsp",
@@ -162,12 +162,12 @@ int main(int argc, char** argv)
     }
     for (const char* r : {"/atmosphere/contents/05C1559E07C62000", "/atmosphere/contents/01F2D6C0A9E40000", "/config/aio-switch-updater/ports_listas"}) espera("cero", c, r, "port");
     // Lo que nadie reconoce.
-    for (const char* r : {"/switch/omega-xx", "/switch/raro.nro", "/misroms", "/config/omega-xx"}) {
+    for (const char* r : {"/switch/linkalho", "/switch/omega-xx", "/switch/raro.nro", "/misroms", "/config/omega-xx"}) {
         espera("cero", c, r, "desconocida");
         espera("elegir", e, r, "desconocida");
     }
     // Lo que se sabe que no es un port se sigue quitando.
-    for (const char* r : {"/switch/tienda", "/switch/suelta.nro", "/switch/breeze", "/switch/registro.log", "/switch/.oculta", "/switch/.overlays/ajena.ovl", "/switch/JKSV-viejo.nro",
+    for (const char* r : {"/switch/SwitchU", "/switch/CustomUpdater.nro", "/noua_nx", "/switch/tienda", "/switch/suelta.nro", "/switch/breeze", "/switch/registro.log", "/switch/.oculta", "/switch/.overlays/ajena.ovl", "/switch/JKSV-viejo.nro",
                           "/switch/vacia", "/vacia", "/config/tienda", "/config/nadie", "/sxos", "/manifest.json", "/mods", "/atmosphere/contents/054e4f4558454000",
                           "/atmosphere/contents/0100000000001000", "/atmosphere/kips"})
         espera("cero", c, r, "resto");

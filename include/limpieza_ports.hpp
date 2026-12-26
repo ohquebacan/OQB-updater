@@ -81,8 +81,11 @@ namespace limpiezaPorts {
     {
         static const std::set<std::string> switchs = {"appstore", "breeze", "edizon", "tinfoil", "akira", "checkpoint", "reset_parental_controls",
                                                       "aio-switch-updater", "aio-switch-updater-mod", "sys-clk-manager", "ldnmitm_config", "atmosphere-updater",
-                                                      "kefir-updater", "nx-ovlloader"};
-        static const std::set<std::string> raiz = {"reinx", "sxos", "sept", "next", "argon", "pegascape"};
+                                                      "kefir-updater", "nx-ovlloader",
+                                                      "customupdater", "homebrew-manager", "homenx", "icongrabber-tactil", "mesa_shader_cache", "nexusmanager",
+                                                      "nx-remote-play", "nxdumptool", "openpak", "simplemoddownloader-tactil", "simplemodmanager-tactil", "switchu",
+                                                      "usbloader", "xuperswitch-original"};
+        static const std::set<std::string> raiz = {"reinx", "sxos", "sept", "next", "argon", "pegascape", "gameicons", "noua_nx"};
         const auto barra = baja.find_last_of('/');
         std::string nombre = baja.substr(barra + 1);
         const std::string padre = baja.substr(0, barra);
