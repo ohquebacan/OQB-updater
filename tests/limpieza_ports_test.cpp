@@ -129,7 +129,7 @@ int main(int argc, char** argv)
     for (const char* r : {"/Nintendo/Contents/a", "/emuMMC/emummc.ini", "/backup/a", "/JKSV/partida", "/atmosphere/package3", "/atmosphere/automatic_backups/PRODINFO.bin",
                           "/bootloader/hekate_ipl.ini", "/bootloader/bluetooth/mandos.bin", "/hbmenu.nro", "/switch/prod.keys", "/juego.nsp", "/switch/Bacan-Shop/a",
                           "/switch/chico/chico.nro", "/switch/emu/emu.nro", "/switch/anotado/a.nro", "/switch/omega-xx/saves/main", "/switch/tienda/Tienda.nro",
-                          "/switch/breeze/Breeze.nro", "/switch/SwitchU/bin/a", "/switch/CustomUpdater.nro", "/noua_nx/a", "/switch/linkalho/backups/a", "/switch/registro.log", "/switch/.oculta/a", "/switch/.overlays/ajena.ovl", "/switch/mitad/datos.json",
+                          "/switch/breeze/Breeze.nro", "/retroarch/a", "/switch/2ship-switch/a", "/switch/SwitchU/bin/a", "/switch/CustomUpdater.nro", "/noua_nx/a", "/switch/linkalho/backups/a", "/switch/registro.log", "/switch/.oculta/a", "/switch/.overlays/ajena.ovl", "/switch/mitad/datos.json",
                           "/config/chico/ajustes.ini", "/config/omega-xx/ajustes.ini", "/config/tienda/a.ini", "/config/nadie/a.ini", "/config/tesla/config.ini",
                           "/datosport/a.bin", "/misroms/a.bin", "/sxos/a.dat", "/manifest.json", "/mods/a", "/atmosphere/contents/05C1559E07C62000/exefs/main.npdm",
                           "/atmosphere/contents/01F2D6C0A9E40000/romfs/a", "/atmosphere/contents/054e4f4558454000/exefs.nsp", "/atmosphere/contents/0100000000001000/exefs.nsp",
@@ -163,7 +163,7 @@ int main(int argc, char** argv)
     for (const char* r : {"/atmosphere/contents/05C1559E07C62000", "/atmosphere/contents/01F2D6C0A9E40000", "/config/aio-switch-updater/ports_listas"}) espera("cero", c, r, "port");
     // Lo que nadie reconoce.
     for (const char* r : {"/switch/linkalho", "/switch/omega-xx", "/switch/raro.nro", "/misroms", "/config/omega-xx"}) {
-        espera("cero", c, r, "desconocida");
+        espera("cero", c, r, "resto");
         espera("elegir", e, r, "desconocida");
     }
     // Lo que se sabe que no es un port se sigue quitando.
@@ -177,7 +177,7 @@ int main(int argc, char** argv)
     espera("elegir", e, "/switch/JKSV-viejo.nro", "resto");
     espera("elegir", e, "/config/nadie", "resto");
 
-    // Con todo por omisión se quedan los ports y lo no reconocido; si el usuario los quita, se van.
+    // Por omisión se quedan los ports, y lo no reconocido se va; si el usuario los quita, se van.
     Opciones op;
     ejecutar(cero, op);
     auto hay = [](const char* que, const char* r, bool debe) {
@@ -185,8 +185,8 @@ int main(int argc, char** argv)
         if (esta != debe) ++fallas;
         std::cout << (esta == debe ? "ok     " : "FALLA  ") << que << " " << r << (esta ? " está" : " no está") << "\n";
     };
-    for (const char* r : {"/switch/chico/chico.nro", "/switch/omega-xx/saves/main", "/config/chico", "/atmosphere/contents/05C1559E07C62000/exefs/main.npdm", "/Nintendo/Contents/a", "/bootloader/bluetooth/mandos.bin", "/raizgrande"}) hay("omisión", r, true);
-    for (const char* r : {"/switch/tienda", "/manifest.json", "/atmosphere/kips"}) hay("omisión", r, false);
+    for (const char* r : {"/switch/chico/chico.nro", "/retroarch/a", "/switch/2ship-switch/a", "/config/chico", "/atmosphere/contents/05C1559E07C62000/exefs/main.npdm", "/Nintendo/Contents/a", "/bootloader/bluetooth/mandos.bin", "/raizgrande"}) hay("omisión", r, true);
+    for (const char* r : {"/switch/omega-xx", "/misroms", "/switch/raro.nro", "/config/omega-xx", "/switch/linkalho", "/switch/tienda", "/manifest.json", "/atmosphere/kips"}) hay("omisión", r, false);
     op.conservar[PORTS] = op.conservar[DESCONOCIDAS] = false;
     ejecutar(armarDesdeCero(AMS_FILENAME, nx), op);
     for (const char* r : {"/switch/chico", "/switch/solo.nro", "/switch/omega-xx", "/datosport", "/raizgrande", "/config/chico", "/atmosphere/contents/05C1559E07C62000", "/config/aio-switch-updater/ports_listas"}) hay("sin ports", r, false);

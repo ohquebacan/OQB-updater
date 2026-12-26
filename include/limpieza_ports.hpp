@@ -13,8 +13,8 @@
    Antes un port era «una carpeta de 256 MB o más»: los chicos, los .nro sueltos
    y las partidas de los ports iban como restos y se borraban aunque el usuario
    dejara los ports en «Se queda». Ahora manda el catálogo (y la lista de lo que
-   esta app instaló), y lo que nadie reconoce se muestra aparte: por omisión se
-   queda, porque una partida borrada no se recupera. */
+   esta app instaló). Lo que nadie reconoce se va en «Desde cero»; en «A elegir»
+   se muestra aparte y decide el usuario. */
 namespace limpiezaPorts {
 
     enum class Que { Port, App, Desconocida };
@@ -95,9 +95,20 @@ namespace limpiezaPorts {
         return switchs.count(nombre) > 0;
     }
 
+    // Ports y emuladores que no están en el catálogo.
+    inline bool portConocido(const std::string& baja)
+    {
+        static const std::set<std::string> rutas = {"/switch/2ship-switch", "/switch/carafe", "/switch/dantheman_nx", "/switch/dk64recomp", "/switch/gtav-nx",
+                                                    "/switch/idas3-reimagined", "/switch/omega-nx", "/switch/opencmr2-nintendo", "/switch/outrunners",
+                                                    "/switch/spacecadetft", "/switch/survivalcrisisz", "/switch/umvc3-ce.nro",
+                                                    "/ce",  // los mods de umvc3-ce
+                                                    "/retroarch"};
+        return rutas.count(baja) > 0;
+    }
+
     inline Que que(const Reconocidos& r, const std::string& baja)
     {
-        if (hayEn(r.ports, baja)) return Que::Port;
+        if (hayEn(r.ports, baja) || portConocido(baja)) return Que::Port;
         if (hayEn(r.apps, baja) || restoConocido(baja)) return Que::App;
         if (r.instalados.count(baja)) return Que::Port;
         return Que::Desconocida;

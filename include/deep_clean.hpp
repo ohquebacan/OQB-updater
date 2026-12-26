@@ -43,8 +43,8 @@ void truncarLog();
 namespace estricta {
     // PORTS: lo que el catalogo (o el registro de esta app) reconoce como port o
     // emulador, pese lo que pese, y cualquier carpeta de 256 MB o mas.
-    // DESCONOCIDAS: apps y carpetas que nadie reconoce. Las dos se quedan por
-    // omision: pueden tener partidas, que no se recuperan.
+    // DESCONOCIDAS: apps y carpetas que nadie reconoce. Solo en «A elegir»:
+    // «Desde cero» las borra.
     enum Categoria { RESTOS = 0, APPS, MODS, TEMAS, RAIZ, PORTS, DESCONOCIDAS, N_CATEGORIAS };
 
     struct Elemento {
@@ -70,7 +70,7 @@ namespace estricta {
     // catalogo: de ahi sale que es un port y que es una app.
     Plan armar(const std::string& zipPath, const nlohmann::ordered_json& nxlinks);
 
-    // «Desde cero»: menos los PORTS y las DESCONOCIDAS, todo lo que no sea de la lista
+    // «Desde cero»: menos los PORTS, todo lo que no sea de la lista
     // de abajo va como RESTOS (se borra siempre). Se queda: /Nintendo, /emuMMC, /backup, /JKSV, las partidas de
     // Checkpoint, los respaldos de Atmósfera (PRODINFO), los juegos de Nexus en el USB
     // (usb_content, usb_badges), los mandos emparejados, juegos sueltos, las llaves,

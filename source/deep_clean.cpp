@@ -795,7 +795,7 @@ bool copiaDelPack(const std::string& ruta, const DelZip& zip)
 /* Lo que se sabe recien con el plan completo: la otra mitad de un port
    (mkw-launcher/ y mkw-launcher.nro, umvc3.nro y /umvc3) y las carpetas de
    /config, que siguen a su app. Al final se cuenta todo de nuevo. */
-void cerrarPlan(deep_clean::estricta::Plan& plan)
+void cerrarPlan(deep_clean::estricta::Plan& plan, bool desdeCero)
 {
     using namespace deep_clean::estricta;
     const auto padre = [](const Elemento& e) { return minusculas(e.ruta.substr(0, e.ruta.find_last_of('/'))); };
@@ -825,6 +825,11 @@ void cerrarPlan(deep_clean::estricta::Plan& plan)
         };
         if (de(clavesPorts)) e.cat = PORTS;
         else if (de(clavesDesconocidas)) e.cat = DESCONOCIDAS;
+    }
+    // «Desde cero» limpia todo: lo que nadie reconoce se va.
+    if (desdeCero) {
+        for (auto& e : plan.elementos)
+            if (e.cat == DESCONOCIDAS) e.cat = RESTOS;
     }
     for (int c = 0; c < N_CATEGORIAS; ++c) {
         plan.bytes[c] = 0;
@@ -1021,7 +1026,7 @@ deep_clean::estricta::Plan deep_clean::estricta::armar(const std::string& zipPat
         agregaAjena(ruta, "/" + baja, RAIZ);
     }
 
-    cerrarPlan(plan);
+    cerrarPlan(plan, false);
     ProgressEvent::instance().setStep(pasos);
     std::sort(plan.elementos.begin(), plan.elementos.end(), [](const Elemento& a, const Elemento& b) {
         return a.cat != b.cat ? a.cat < b.cat : a.bytes > b.bytes;
@@ -1098,7 +1103,7 @@ deep_clean::estricta::Plan deep_clean::estricta::armarDesdeCero(const std::strin
         if (baja == "/switch" || baja == "/config" || baja == ajustesDir || zipTraeAlgoEn(zip, baja)) return true;
         return std::any_of(queda.begin(), queda.end(), [&baja](const std::string& q) { return q.size() > baja.size() && prefijoDeRuta(baja, q); });
     };
-    // Los ports y lo que nadie reconoce van aparte, para poder conservarlos.
+    // Los ports van aparte, para poder conservarlos.
     auto agrega = [&](const std::string& ruta) {
         Elemento e;
         e.ruta = ruta;
@@ -1169,7 +1174,7 @@ deep_clean::estricta::Plan deep_clean::estricta::armarDesdeCero(const std::strin
         deep_clean::logPaso("plan desde cero: cancelado");
         return Plan{};  // no válido: no se borra nada
     }
-    cerrarPlan(plan);
+    cerrarPlan(plan, true);
     ProgressEvent::instance().setStep(pasos);
 
     std::sort(plan.elementos.begin(), plan.elementos.end(), [](const Elemento& a, const Elemento& b) { return a.bytes > b.bytes; });

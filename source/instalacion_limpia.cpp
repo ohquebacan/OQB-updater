@@ -207,7 +207,7 @@ namespace {
         {
             using namespace deep_clean::estricta;
             const auto& plan = this->estado->plan;
-            // «Desde cero» solo trae PORTS, DESCONOCIDAS y RESTOS.
+            // «Desde cero» solo trae PORTS y RESTOS.
             const std::pair<Categoria, const char*> opciones[] = {{PORTS, "menus/limpia/ports"},
                                                                  {DESCONOCIDAS, "menus/limpia/desconocidas"},
                                                                  {APPS, "menus/limpia/apps"},
