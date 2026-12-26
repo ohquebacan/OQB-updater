@@ -12,8 +12,12 @@
 #include "actividad.hpp"
 #include "forwarder.hpp"
 #include "led.hpp"
+#include "list_download_tab.hpp"
 #include "progress_event.hpp"
 #include "utils.hpp"
+
+namespace i18n = brls::i18n;
+using namespace i18n::literals;
 
 namespace cola {
 
@@ -31,7 +35,7 @@ namespace cola {
         std::condition_variable cv;
         std::deque<Trabajo> espera;
         std::vector<Hecho> hechos;
-        std::deque<Oferta> ofertas;
+        std::deque<Acceso> creados;
         std::deque<Hecho> fallos;
         long long bytesActual = 0;
         int miradoId = 0;
@@ -113,13 +117,27 @@ namespace cola {
 
                 std::vector<std::string> nros;
                 if (h.error.empty() && !h.cancelado && t.accesos) nros = t.accesos();
-                // El icono del acceso se baja aqui, sin otra descarga en curso.
-                for (const auto& n : nros) fwd::precargarIcono(n);
+                /* El acceso directo, antes de dar el trabajo por terminado: aqui no
+                   hay otra descarga en curso ni otra pantalla con la consola. */
+                bool accesoBien = true;
+                if (!nros.empty()) {
+                    {
+                        std::lock_guard<std::mutex> l(m);
+                        pasoTexto = "menus/apps/forwarder_creating"_i18n;
+                        detalle.clear();
+                    }
+                    for (const auto& n : nros) {
+                        fwd::precargarIcono(n);
+                        accesoBien = ListDownloadTab::crearAcceso(n, true) == "menus/common/all_done"_i18n && accesoBien;
+                    }
+                    ProgressEvent::instance().setInterupt(false);
+                    ProgressEvent::instance().setStatusCode(0);
+                }
                 bool vacia;
                 {
                     std::lock_guard<std::mutex> l(m);
                     anotar(h);
-                    if (!nros.empty()) ofertas.push_back({h.nombre, nros});
+                    if (!nros.empty()) creados.push_back({h.nombre, accesoBien});
                     // Fallo sin su pantalla a la vista: se avisa (main.cpp).
                     const bool mirado = miradoId == h.id && std::chrono::steady_clock::now() - miradoCuando < std::chrono::seconds(1);
                     if (!h.error.empty() && !h.cancelado && !mirado) fallos.push_back(h);
@@ -160,12 +178,12 @@ namespace cola {
         return id;
     }
 
-    bool siguienteOferta(Oferta& out)
+    bool siguienteAcceso(Acceso& out)
     {
         std::lock_guard<std::mutex> l(m);
-        if (ofertas.empty()) return false;
-        out = std::move(ofertas.front());
-        ofertas.pop_front();
+        if (creados.empty()) return false;
+        out = std::move(creados.front());
+        creados.pop_front();
         return true;
     }
 

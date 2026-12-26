@@ -105,6 +105,7 @@ namespace {
                     rc = nspInstaller::installAndDelete(nsp);
                     if (R_FAILED(rc)) break;
                 }
+                if (!nsps.empty()) nroPath->clear();  // el NSP ya pone su entrada en el HOME
                 if (R_SUCCEEDED(rc)) appUpdates::recordInstalled(url, fecha);
             }});
         }
@@ -143,12 +144,11 @@ void agregarEtapasApp(brls::StagedAppletFrame* frame, const nlohmann::ordered_js
             }});
     }
     for (auto& p : pasosDeApp(nxlinks, url, fecha, nroPath)) pasos.push_back(std::move(p));
-    frame->addStage(WorkerPage::deCola(frame, [nombre, pasos, nroPath]() {
+    const bool nuevo = !appUpdates::isInstalled(nxlinks, url);
+    frame->addStage(WorkerPage::deCola(frame, [nombre, pasos, nroPath, nuevo]() {
         // Ya en la cola: se muestra esa, no se baja otra vez.
         if (const int ya = cola::idDe(nombre)) return ya;
-        return cola::agregar(nombre, pasos, [nroPath]() {
-            return nroPath->empty() ? std::vector<std::string>{} : std::vector<std::string>{*nroPath};
-        });
+        return cola::agregar(nombre, pasos, [nroPath, nuevo]() { return ListDownloadTab::accesosPorCrear({*nroPath}, nuevo); });
     }));
     /* Un menu HOME nuevo (6.5.1, catalogo "apps_menu_home") no se ve hasta
        reiniciar: se dice al terminar, para que no parezca que no se instalo. */

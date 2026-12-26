@@ -191,14 +191,6 @@ namespace {
 
 namespace {
     AppletHookCookie g_luzCookie{};
-    // Avisos de otros hilos (el acceso directo creado aparte), para mostrarlos en el de la pantalla.
-    std::mutex g_avisosCandado;
-    std::vector<std::string> g_avisos;
-    std::mutex g_accesoCandado;          // de a un acceso directo por vez
-    std::atomic<int> g_creandoAccesos{0};  // al cerrar, se espera a que terminen
-    /* El hilo que crea los accesos. Sin detach(): en la consola no esta soportado,
-       lanzaba una excepcion y la app se cerraba de golpe (5.0.0). */
-    std::thread g_hiloAcceso;
     bool g_exitBloqueado = true;  // appletLockExit hasta que se pida cerrar
 }
 
@@ -489,13 +481,10 @@ int main(int argc, char* argv[])
                 d->open();
             }
         }
-        /* Termino un port: su acceso directo se ofrece aqui, estes donde estes
-           en la app (5.0.0). Si dice que si, se crea en la cola. */
-        {
-            std::lock_guard<std::mutex> l(g_avisosCandado);
-            for (const auto& a : g_avisos) brls::Application::notify(a);
-            g_avisos.clear();
-        }
+        // Su acceso directo se creo solo al terminar (7.4.0): se avisa estes donde estes.
+        cola::Acceso acceso;
+        while (cola::siguienteAcceso(acceso))
+            brls::Application::notify(fmt::format(acceso.bien ? "menus/cola/acceso_listo"_i18n : "menus/cola/acceso_fallo"_i18n, acceso.nombre));
         // Fallo algo de la cola sin su pantalla a la vista: se avisa estes donde estes.
         cola::Hecho fallo;
         if (cola::siguienteFallo(fallo)) {
@@ -504,55 +493,10 @@ int main(int argc, char* argv[])
             d->setCancelable(true);
             d->open();
         }
-        /* El aviso espera unos cuadros: si se abre en el mismo cuadro en que la
-           pantalla de descarga pasa a la de listo, esa le quita el foco y no se
-           puede elegir nada (5.0.0, al instalar una app). */
-        static bool hayOferta = false;
-        static int cuadrosOferta = 0;
-        static cola::Oferta ofertaEnEspera;
-        if (!hayOferta && cola::siguienteOferta(ofertaEnEspera)) {
-            hayOferta = true;
-            cuadrosOferta = 0;
-        }
-        if (hayOferta && ++cuadrosOferta >= 30) {
-            hayOferta = false;
-            const cola::Oferta oferta = ofertaEnEspera;
-            const std::string texto = oferta.nros.size() > 1
-                                          ? fmt::format("menus/cola/oferta_varios"_i18n, oferta.nombre, oferta.nros.size())
-                                          : fmt::format("menus/cola/oferta_uno"_i18n, oferta.nombre);
-            VentanaAviso* d = new VentanaAviso(texto);
-            d->addButton("menus/common/no"_i18n, [d](brls::View*) { d->close(); });
-            d->addButton("menus/common/yes"_i18n, [d, oferta](brls::View*) {
-                d->close([oferta] {
-                    /* Enseguida y aparte de la cola: si mientras se respondia ya
-                       empezo la siguiente descarga, el acceso esperaba detras de
-                       ella (y de todo lo que siguiera). Tarda uno o dos segundos;
-                       avisa al terminar. */
-                    const std::vector<std::string> nros = oferta.nros;
-                    const std::string nombre = oferta.nombre;
-                    ++g_creandoAccesos;
-                    if (g_hiloAcceso.joinable()) g_hiloAcceso.join();  // el anterior ya termino o le falta poco
-                    g_hiloAcceso = std::thread([nros, nombre]() {
-                        std::lock_guard<std::mutex> uno(g_accesoCandado);
-                        bool bien = true;
-                        for (const auto& n : nros)
-                            bien = ListDownloadTab::crearAcceso(n, true) == "menus/common/all_done"_i18n && bien;
-                        std::lock_guard<std::mutex> l(g_avisosCandado);
-                        g_avisos.push_back(fmt::format(bien ? "menus/cola/acceso_listo"_i18n : "menus/cola/acceso_fallo"_i18n, nombre));
-                        --g_creandoAccesos;
-                    });
-                });
-            });
-            d->setCancelable(true);
-            d->principal(1, false);
-            d->open();
-        }
         if (!(seguir && brls::Application::mainLoop())) break;
         led::refrescar();  // el pulso del mando tiene fin: se renueva mientras siga
     }
     cola::detener();
-    // Un acceso directo a medio crear se termina (son uno o dos segundos).
-    if (g_hiloAcceso.joinable()) g_hiloAcceso.join();
 
     // Antes de cerrar servicios: el hilo de la hora todavia puede estar usando
     // la red y el servicio de time.

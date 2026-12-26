@@ -20,8 +20,8 @@ namespace cola {
     };
 
     /* Agrega una instalacion al final; empieza sola cuando le toca. Devuelve su id.
-       `accesos`: si salio bien, que .nro ofrecer como acceso directo (se pregunta
-       al terminar, con siguienteOferta). */
+       `accesos`: si salio bien, los .nro que van al menu HOME (7.4.0: se crean
+       solos al terminar, sin preguntar; se avisa con siguienteAcceso). */
     int agregar(const std::string& nombre, std::vector<Paso> pasos, std::function<std::vector<std::string>()> accesos = {}, long long bytes = 0);
 
     // El id de lo que se llama asi si ya esta en la cola (instalandose o esperando); 0 si no.
@@ -35,12 +35,12 @@ namespace cola {
        avisa con siguienteFallo. */
     void mirando(int id);
 
-    struct Oferta {
+    struct Acceso {
         std::string nombre;
-        std::vector<std::string> nros;
+        bool bien = false;
     };
-    // Lo que termino bien y tiene acceso directo para ofrecer (se saca de la lista).
-    bool siguienteOferta(Oferta& out);
+    // El acceso directo que se acaba de crear, o que no se pudo (se saca de la lista).
+    bool siguienteAcceso(Acceso& out);
 
     // Trabajando o con algo esperando.
     bool ocupada();

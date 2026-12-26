@@ -514,7 +514,7 @@ namespace {
                     if (!a.is_object() || !a.contains("nro") || !a["nro"].is_string()) continue;
                     const std::string nro = a["nro"].get<std::string>();
                     p.accesos.push_back(nro);
-                    if (a.contains("icono") && a["icono"].is_string()) fwd::agregarIconoPropio(nro.substr(nro.rfind('/') + 1), a["icono"].get<std::string>());
+                    if (a.contains("icono") && a["icono"].is_string()) fwd::agregarIconoPropio(nro, a["icono"].get<std::string>());
                 }
             }
             // "parches" (5.4.0): por zip nuevo, de que subidas viene y que archivos cambiaron.
@@ -602,7 +602,7 @@ namespace {
                     if (p.nro.empty() && util::existeEnSd(nro)) p.nro = nro;
                     if (const auto* e = versionDe(nxlinks, parte.url)) {
                         const auto ic = e->find("icono_acceso");
-                        if (ic != e->end() && ic->is_string()) fwd::agregarIconoPropio(nro.substr(nro.rfind('/') + 1), ic->get<std::string>());
+                        if (ic != e->end() && ic->is_string()) fwd::agregarIconoPropio(nro, ic->get<std::string>());
                     }
                 }
                 p.partes.push_back(parte);
@@ -1694,7 +1694,7 @@ namespace ports {
     /* Las etapas que instalan esas partes, una detras de otra, y al final el
        acceso directo. Al terminar una parte de un grupo (Espanol / Ingles), las
        otras del grupo dejan de contar como instaladas: sus archivos se pisaron. */
-    static std::vector<cola::Paso> pasosDe(const nlohmann::ordered_json& nxlinks, const Port& port, const std::vector<int>& aInstalar, std::shared_ptr<std::string> nroPath)
+    static std::vector<cola::Paso> pasosDe(const nlohmann::ordered_json& nxlinks, const Port& port, const std::vector<int>& aInstalar, std::shared_ptr<std::string> nroPath, std::shared_ptr<bool> nuevo)
     {
         std::vector<cola::Paso> pasos;
         const int total = aInstalar.size();
@@ -1820,10 +1820,11 @@ namespace ports {
                     for (const auto& u : parcheDe) appUpdates::forgetInstalled(u);
                 }
             };
-            pasos.push_back({titulo, [nombre, url, faltan, habia, instalarla]() {
+            pasos.push_back({titulo, [nombre, url, faltan, habia, nuevo, instalarla]() {
                 cambiarTrabajos([&](nlohmann::ordered_json& j) {
                     // Al retomar vale lo que habia antes del primer intento.
                     const bool antes = j.contains(nombre) && j[nombre].is_object() ? j[nombre].value("habia", habia) : habia;
+                    *nuevo = !antes;
                     j[nombre] = {{"faltan", faltan}, {"habia", antes}, {"avisado", false}};
                 });
                 instalarla();
@@ -2329,13 +2330,14 @@ namespace ports {
         std::function<int()> trabajoDe(const nlohmann::ordered_json& nxlinks, const Port& port, const std::vector<int>& aInstalar)
         {
             auto nroPath = std::make_shared<std::string>();
+            auto nuevo = std::make_shared<bool>(false);  // no estaba antes de empezar, aunque se retome a medias
             const std::vector<std::string> propios = port.accesos;
             const std::string nombre = port.nombre;
             /* Si el port trae su NSP, ese ya crea su entrada en el HOME: ofrecer
                ademas el acceso directo del .nro la duplicaba (Steven Universe). */
             bool traeNsp = false;
             for (const auto& pt : port.partes) traeNsp = traeNsp || nspInstaller::isNspUrl(pt.url);
-            std::vector<cola::Paso> pasos = pasosDe(nxlinks, port, aInstalar, nroPath);
+            std::vector<cola::Paso> pasos = pasosDe(nxlinks, port, aInstalar, nroPath, nuevo);
             pasos.push_back({"", [nxlinks]() { appUpdates::precalentar(nxlinks); }});
             // Lo que va a ocupar, para que lo siguiente que se encole lo descuente del espacio libre.
             long long bytes = 0;
@@ -2343,13 +2345,15 @@ namespace ports {
                 const ports::Parte& pt = port.partes[i];
                 bytes += pt.soloParche ? pt.parcheBytes : std::max(0LL, (pt.descomprimido > 0 ? pt.descomprimido : pt.bytes) - pt.enSd);
             }
-            return [nombre, pasos, nroPath, propios, bytes, traeNsp]() {
+            /* Al retomar, la parte que trae el .nro puede estar ya instalada: vale
+               el que se encontro en la SD (Far Cry 4 terminaba sin su acceso). */
+            const std::string nroPuesto = port.nro;
+            return [nombre, pasos, nroPath, nuevo, nroPuesto, propios, bytes, traeNsp]() {
                 // Ya en la cola (se toco Instalar dos veces): se muestra ese, no se baja otra vez.
                 if (const int ya = cola::idDe(nombre)) return ya;
-                return cola::agregar(nombre, pasos, [nroPath, propios, traeNsp]() {
+                return cola::agregar(nombre, pasos, [nroPath, nuevo, nroPuesto, propios, traeNsp]() {
                     if (traeNsp) return std::vector<std::string>{};
-                    if (!propios.empty()) return propios;
-                    return nroPath->empty() ? std::vector<std::string>{} : std::vector<std::string>{*nroPath};
+                    return ListDownloadTab::accesosPorCrear(!propios.empty() ? propios : std::vector<std::string>{!nroPuesto.empty() ? nroPuesto : *nroPath}, *nuevo);
                 }, bytes);
             };
         }
@@ -2358,7 +2362,7 @@ namespace ports {
     void instalar(const nlohmann::ordered_json& nxlinks, const Port& port, const std::vector<int>& aInstalar)
     {
         /* A la cola (5.0.0): su pantalla de siempre, y con B se sigue usando la
-           app. El acceso directo se ofrece al terminar (main.cpp, siguienteOferta). */
+           app. El acceso directo se crea solo al terminar (cola.cpp). */
         brls::StagedAppletFrame* frame = new MarcoEtapas();
         frame->setTitle(port.nombre);
         frame->addStage(WorkerPage::deCola(frame, trabajoDe(nxlinks, port, aInstalar), true));

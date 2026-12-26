@@ -5,7 +5,7 @@
 
 // Instala o actualiza un .nro del catalogo con el mismo flujo que la pestana de
 // apps: confirmar, descargar donde ya este (o en su carpeta), anotar la fecha y
-// ofrecer el acceso directo del menu HOME. Acepta .nro y zip.
+// crear su acceso directo en el menu HOME. Acepta .nro y zip.
 void instalarAppDelCatalogo(const nlohmann::ordered_json& nxlinks, const std::string& nombre, const std::string& url);
 
 /** La app del catalogo segun como este: sin instalar o con version nueva, la
@@ -18,7 +18,7 @@ bool bloqueadoPorNexus(const std::string& url);
 
 // Las etapas para instalar una app por la cola (5.0.0): la pantalla de descarga
 // de siempre mirando ese trabajo, y al final la de listo. El acceso directo se
-// ofrece al terminar (main.cpp).
+// crea solo al terminar (cola.cpp).
 namespace brls { class StagedAppletFrame; }
 void agregarEtapasApp(brls::StagedAppletFrame* frame, const nlohmann::ordered_json& nxlinks, const std::string& nombre, const std::string& url, const std::string& fecha);
 

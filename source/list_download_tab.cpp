@@ -281,6 +281,17 @@ void ListDownloadTab::openSearch(contentType type, const nlohmann::ordered_json&
 namespace {
     // Crea un acceso directo; devuelve el mensaje para la pagina final.
     // `silencioso`: sin tocar la barra ni la cascada (se crea mientras la cola baja otra cosa).
+    /* El acceso de `otra` es uno viejo de `nro`: ese archivo ya no esta o es el
+       mismo con otras mayusculas. Si es otro archivo es otro juego: Left 4 Dead
+       y Left 4 Dead 2 traen un .nro con el mismo nombre, y crear el acceso de
+       uno borraba el del otro. */
+    bool accesoViejo(const std::string& otra, const std::string& nro)
+    {
+        const bool mismo = otra.size() == nro.size() && std::equal(otra.begin(), otra.end(), nro.begin(), [](unsigned char a, unsigned char b) { return std::tolower(a) == std::tolower(b); });
+        std::error_code ec;
+        return mismo || !std::filesystem::exists(otra, ec);
+    }
+
     std::string crearAccesoDe(std::shared_ptr<std::string> nroPath, bool silencioso = false)
     {
             fwd::Config config;
@@ -315,7 +326,7 @@ namespace {
             if (R_SUCCEEDED(rc)) {
                 const std::string filename = nroPath->substr(nroPath->rfind('/') + 1);
                 for (const auto& candidate : util::nroCandidatePaths(filename)) {
-                    if (candidate != *nroPath) {
+                    if (candidate != *nroPath && accesoViejo(candidate, *nroPath)) {
                         fwd::remove(candidate);
                     }
                 }
@@ -331,6 +342,23 @@ namespace {
 std::string ListDownloadTab::crearAcceso(const std::string& nro, bool silencioso)
 {
     return crearAccesoDe(std::make_shared<std::string>(nro), silencioso);
+}
+
+std::vector<std::string> ListDownloadTab::accesosPorCrear(const std::vector<std::string>& nros, bool nuevo)
+{
+    std::vector<std::string> out;
+    std::error_code ec;
+    for (const auto& nro : nros) {
+        if (nro.empty() || !std::filesystem::exists(nro, ec)) continue;
+        bool crear = nuevo;
+        if (!nuevo && !fwd::exists(nro)) {
+            // Se actualizo y el .nro cambio de carpeta: el acceso viejo ya no abre.
+            const auto otras = util::nroCandidatePaths(nro.substr(nro.rfind('/') + 1));
+            crear = std::any_of(otras.begin(), otras.end(), [&nro](const std::string& o) { return o != nro && accesoViejo(o, nro) && fwd::exists(o); });
+        }
+        if (crear) out.push_back(nro);
+    }
+    return out;
 }
 
 void ListDownloadTab::addForwarderStages(brls::StagedAppletFrame* stagedFrame, std::shared_ptr<std::string> nroPath)

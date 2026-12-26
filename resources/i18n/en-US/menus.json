@@ -1539,8 +1539,6 @@
         "ver": "View",
         "abrir": "Open queue",
         "a_la_cola": "Send to queue",
-        "oferta_uno": "{} was installed.\n\nCreate its HOME menu shortcut?",
-        "oferta_varios": "{} was installed.\n\nCreate its {} HOME menu shortcuts?",
         "acceso_de": "Shortcut for {}",
         "segundo_plano": "Keep using the app",
         "puedes_salir": "Press B to send the download to the queue and keep using the app.",

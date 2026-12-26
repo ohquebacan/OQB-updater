@@ -1167,8 +1167,6 @@
     "ver": "Ver",
     "abrir": "Abrir fila",
     "a_la_cola": "Mandar para a fila",
-    "oferta_uno": "{} foi instalado.\n\nCriar o atalho no menu HOME?",
-    "oferta_varios": "{} foi instalado.\n\nCriar os {} atalhos no menu HOME?",
     "acceso_de": "Atalho de {}",
     "segundo_plano": "Continuar usando o app",
     "puedes_salir": "Aperte B para mandar o download para a fila e continuar usando o app.",

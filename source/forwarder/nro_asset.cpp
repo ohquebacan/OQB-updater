@@ -121,14 +121,23 @@ std::string nameFromNro(const std::string& nro_path)
 
 namespace {
     std::mutex iconosMutex;
-    std::map<std::string, std::string> iconosPropios;  // nombre del .nro en minusculas -> URL
+    std::map<std::string, std::string> iconosPropios;  // .nro en minusculas, su ruta o solo su nombre -> URL
     std::set<std::string> accesos39;                    // nombres de .nro en minusculas
-    std::map<std::string, std::vector<u8>> iconosBajados;  // ya bajados (precargarIcono), por nombre de .nro
+    std::map<std::string, std::vector<u8>> iconosBajados;  // ya bajados (precargarIcono), por URL
 
     std::string minusculas(std::string t)
     {
         std::transform(t.begin(), t.end(), t.begin(), [](unsigned char c) { return std::tolower(c); });
         return t;
+    }
+
+    // Por ruta primero: hay ports distintos cuyo .nro se llama igual. "" si no tiene. Con iconosMutex.
+    std::string iconoDe(const std::string& ruta)
+    {
+        const std::string bajo = minusculas(ruta);
+        auto it = iconosPropios.find(bajo);
+        if (it == iconosPropios.end()) it = iconosPropios.find(bajo.substr(bajo.rfind('/') + 1));
+        return it == iconosPropios.end() ? "" : it->second;
     }
 }  // namespace
 
@@ -149,7 +158,9 @@ void recordarAccesos39(const std::set<std::string>& nros)
 void agregarIconoPropio(const std::string& nro, const std::string& url)
 {
     std::lock_guard<std::mutex> lock(iconosMutex);
-    iconosPropios[minusculas(nro)] = url;
+    const std::string bajo = minusculas(nro);
+    iconosPropios[bajo] = url;
+    iconosPropios[bajo.substr(bajo.rfind('/') + 1)] = url;
 }
 
 void aplicarIconoPropio(Config& config)
@@ -159,15 +170,14 @@ void aplicarIconoPropio(Config& config)
         std::lock_guard<std::mutex> lock(iconosMutex);
         const std::string nro = minusculas(config.nro_path.substr(config.nro_path.rfind('/') + 1));
         if (accesos39.count(nro)) config.espacio39 = true;
-        const auto it = iconosPropios.find(nro);
-        if (it == iconosPropios.end()) return;
-        url = it->second;
+        url = iconoDe(config.nro_path);
+        if (url.empty()) return;
     }
     // Si la cola ya lo bajo (precargarIcono), sin red: crear el acceso mientras
     // otra descarga sigue no debe abrir otra conexion (5.0.0).
     {
         std::lock_guard<std::mutex> lock(iconosMutex);
-        const auto it = iconosBajados.find(minusculas(config.nro_path.substr(config.nro_path.rfind('/') + 1)));
+        const auto it = iconosBajados.find(url);
         if (it != iconosBajados.end()) {
             config.icon = it->second;
             return;
@@ -183,20 +193,18 @@ void aplicarIconoPropio(Config& config)
 
 void precargarIcono(const std::string& nro_path)
 {
-    const std::string nro = minusculas(nro_path.substr(nro_path.rfind('/') + 1));
     std::string url;
     {
         std::lock_guard<std::mutex> lock(iconosMutex);
-        const auto it = iconosPropios.find(nro);
-        if (it == iconosPropios.end() || iconosBajados.count(nro)) return;
-        url = it->second;
+        url = iconoDe(nro_path);
+        if (url.empty() || iconosBajados.count(url)) return;
     }
     std::string jpeg;
     if (download::textoCorto(url, jpeg, 20, 0x20000) != 200) return;
     std::vector<u8> icono(jpeg.begin(), jpeg.end());
     if (!isValidHomeMenuIcon(icono)) return;
     std::lock_guard<std::mutex> lock(iconosMutex);
-    iconosBajados[nro] = std::move(icono);
+    iconosBajados[url] = std::move(icono);
 }
 
 Result configFromNro(const std::string& nro_path, Config& out)

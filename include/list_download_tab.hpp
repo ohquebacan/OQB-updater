@@ -48,6 +48,10 @@ public:
     // Estatica: la usa tambien instalarAppDelCatalogo (Bacán Shop, Nextendo).
     /// Crea el acceso directo de ese .nro (sin pantalla); devuelve el mensaje final.
     static std::string crearAcceso(const std::string& nro, bool silencioso = false);
+    /* De esos .nro, a cuales crearles el acceso al terminar de instalar (7.4.0).
+       Nuevo: a todos. Actualizacion: solo si se movio de carpeta; si el usuario
+       borro el acceso no se le vuelve a poner. */
+    static std::vector<std::string> accesosPorCrear(const std::vector<std::string>& nros, bool nuevo);
     static void addForwarderStages(brls::StagedAppletFrame* stagedFrame, std::shared_ptr<std::string> nroPath);
     /// Varios accesos (un port con multijugador y zombies): una sola pregunta para todos.
     static void addForwarderStages(brls::StagedAppletFrame* stagedFrame, const std::vector<std::string>& nros);
