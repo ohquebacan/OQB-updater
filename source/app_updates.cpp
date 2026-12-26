@@ -333,8 +333,9 @@ namespace appUpdates {
     {
         // Armando una ventana (LecturaSwitch activa) se lee una sola vez:
         // varias pestanas lo piden y cada lectura es un archivo de la SD.
-        static nlohmann::ordered_json memo;
-        static int memoGen = 0;
+        // Uno por hilo, como el indice de la LecturaSwitch (Ports relee en el suyo).
+        static thread_local nlohmann::ordered_json memo;
+        static thread_local int memoGen = 0;
         const int gen = util::generacionLectura();
         if (gen && gen == memoGen)
             return memo;

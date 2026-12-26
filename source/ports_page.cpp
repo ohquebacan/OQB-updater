@@ -4,6 +4,7 @@
 #include "donar_page.hpp"
 
 #include <algorithm>
+#include <condition_variable>
 #include <sys/stat.h>
 #include <cstring>
 #include <cmath>
@@ -15,6 +16,7 @@
 #include <memory>
 #include <mutex>
 #include <set>
+#include <thread>
 
 #include "actividad.hpp"
 #include "app_updates.hpp"
@@ -379,16 +381,34 @@ namespace {
 
     /* La portada difuminada, para el fondo de la ficha: se reduce a una grilla
        chica, se suaviza y al estirarla quedan solo las manchas de color. */
-    int crearFondo(NVGcontext* vg, const nlohmann::ordered_json& nxlinks, const ports::Port& p)
+    constexpr int LADO_FONDO = 24;
+
+    // La portada (RGBA) de la primera parte que la tenga. Se libera con stbi_image_free.
+    unsigned char* leerPortada(const nlohmann::ordered_json& nxlinks, const std::vector<std::string>& urls, int& w, int& h)
     {
-        int w = 0, h = 0, n = 0;
-        unsigned char* img = nullptr;
-        for (const auto& parte : p.partes) {
-            const std::string ruta = appUpdates::rutaIcono(nxlinks, parte.url);
-            if (!ruta.empty() && (img = stbi_load(ruta.c_str(), &w, &h, &n, 4))) break;
+        int n = 0;
+        for (const auto& url : urls) {
+            const std::string ruta = appUpdates::rutaIcono(nxlinks, url);
+            if (ruta.empty()) continue;
+            if (unsigned char* img = stbi_load(ruta.c_str(), &w, &h, &n, 4)) return img;
         }
-        if (!img) return 0;
-        constexpr int G = 24;
+        return nullptr;
+    }
+
+    std::vector<std::string> urlsDePartes(const ports::Port& p)
+    {
+        std::vector<std::string> urls;
+        for (const auto& parte : p.partes) urls.push_back(parte.url);
+        return urls;
+    }
+
+    // Vacio si no hay portada.
+    std::vector<unsigned char> calcularFondo(const nlohmann::ordered_json& nxlinks, const std::vector<std::string>& urls)
+    {
+        int w = 0, h = 0;
+        unsigned char* img = leerPortada(nxlinks, urls, w, h);
+        if (!img) return {};
+        constexpr int G = LADO_FONDO;
         std::vector<float> a(G * G * 3, 0.0f), b(G * G * 3, 0.0f);
         for (int y = 0; y < G; ++y)
             for (int x = 0; x < G; ++x) {
@@ -413,7 +433,13 @@ namespace {
         std::vector<unsigned char> rgba(G * G * 4, 255);
         for (int i = 0; i < G * G; ++i)
             for (int c = 0; c < 3; ++c) rgba[i * 4 + c] = (unsigned char)std::clamp(a[i * 3 + c], 0.0f, 255.0f);
-        const int id = nvgCreateImageRGBA(vg, G, G, 0, rgba.data());
+        return rgba;
+    }
+
+    int crearFondo(NVGcontext* vg, const nlohmann::ordered_json& nxlinks, const ports::Port& p)
+    {
+        const std::vector<unsigned char> rgba = calcularFondo(nxlinks, urlsDePartes(p));
+        const int id = rgba.empty() ? 0 : nvgCreateImageRGBA(vg, LADO_FONDO, LADO_FONDO, 0, rgba.data());
         return id > 0 ? id : 0;
     }
 
@@ -586,6 +612,126 @@ namespace {
         }
         return out;
     }
+
+}  // namespace
+
+/* Lo que Ports lee de la SD, en su propio hilo: las portadas y la lista cuando
+   termina una instalacion. Se hacia al dibujar y, con la SD ocupada por una
+   descarga, pasar por la seccion dejaba la app quieta unos segundos. */
+class CargaPorts
+{
+public:
+    struct Imagen {
+        std::string nombre;
+        bool fondo = false;
+        int w = 0, h = 0;
+        std::vector<unsigned char> rgba;  // vacio: no tiene
+    };
+
+    explicit CargaPorts(const nlohmann::ordered_json& nxlinks) : nxlinks(nxlinks), hilo([this] { this->correr(); }) {}
+    ~CargaPorts()
+    {
+        {
+            std::lock_guard<std::mutex> l(this->m);
+            this->cerrar = true;
+        }
+        this->aviso.notify_all();
+        this->hilo.join();
+    }
+
+    // Una vez por port; lo ultimo que se pide (lo que esta a la vista) va primero.
+    void pedir(const ports::Port& p, bool fondo)
+    {
+        if (!this->pedidas[fondo].insert(p.nombre).second) return;
+        {
+            std::lock_guard<std::mutex> l(this->m);
+            this->pedidos.push_back({p.nombre, fondo, urlsDePartes(p)});
+        }
+        this->aviso.notify_one();
+    }
+
+    void pedirLista()
+    {
+        {
+            std::lock_guard<std::mutex> l(this->m);
+            this->quiereLista = true;
+            this->hayLista = false;  // la que venia ya es vieja
+        }
+        this->aviso.notify_one();
+    }
+
+    bool sacarImagen(Imagen& out)
+    {
+        std::lock_guard<std::mutex> l(this->m);
+        if (this->listas.empty()) return false;
+        out = std::move(this->listas.back());
+        this->listas.pop_back();
+        return true;
+    }
+
+    bool sacarLista(std::vector<ports::Port>& out)
+    {
+        std::lock_guard<std::mutex> l(this->m);
+        if (!this->hayLista) return false;
+        this->hayLista = false;
+        out = std::move(this->lista);
+        return true;
+    }
+
+private:
+    struct Pedido {
+        std::string nombre;
+        bool fondo;
+        std::vector<std::string> urls;
+    };
+
+    void correr()
+    {
+        std::unique_lock<std::mutex> l(this->m);
+        while (true) {
+            this->aviso.wait(l, [this] { return this->cerrar || this->quiereLista || !this->pedidos.empty(); });
+            if (this->cerrar) return;
+            if (this->quiereLista) {
+                this->quiereLista = false;
+                l.unlock();
+                std::vector<ports::Port> nueva = leerPorts(this->nxlinks);
+                l.lock();
+                if (this->quiereLista) continue;  // cambio algo mientras se leia
+                this->lista = std::move(nueva);
+                this->hayLista = true;
+                continue;
+            }
+            const Pedido p = std::move(this->pedidos.back());
+            this->pedidos.pop_back();
+            l.unlock();
+            Imagen im;
+            im.nombre = p.nombre;
+            im.fondo = p.fondo;
+            if (p.fondo) {
+                im.w = im.h = LADO_FONDO;
+                im.rgba = calcularFondo(this->nxlinks, p.urls);
+            }
+            else if (unsigned char* img = leerPortada(this->nxlinks, p.urls, im.w, im.h)) {
+                im.rgba.assign(img, img + (size_t)im.w * im.h * 4);
+                stbi_image_free(img);
+            }
+            l.lock();
+            this->listas.push_back(std::move(im));
+        }
+    }
+
+    const nlohmann::ordered_json& nxlinks;  // el de la pagina: vive mas que esto
+    std::set<std::string> pedidas[2];       // solo la interfaz
+    std::mutex m;
+    std::condition_variable aviso;
+    bool cerrar = false, quiereLista = false, hayLista = false;
+    std::vector<Pedido> pedidos;
+    std::vector<Imagen> listas;
+    std::vector<ports::Port> lista;
+    std::thread hilo;  // al final: usa todo lo de arriba
+};
+
+namespace {
 
     NVGcolor celesteVersion() { return oqb::oscuro() ? nvgRGB(143, 211, 240) : nvgRGB(20, 100, 140); }
 
@@ -2434,6 +2580,13 @@ PortsPage::PortsPage(const nlohmann::ordered_json& nxlinks, const std::string& d
             this->elegirCategoria(this->panelSel);
             return true;
         }
+        /* Termino algo y la lista nueva todavia no llego: se lee ahora, para no
+           abrir una ficha que ofrezca bajar lo que ya esta. */
+        const std::string antes = this->nombreElegido();
+        if (this->releyendo || appUpdates::generacionInstalaciones() != this->genInstalaciones) {
+            this->releer();
+            if (this->nombreElegido() != antes) return true;  // la lista se movio: que se vea antes de abrir
+        }
         if (this->enCarrusel) {
             const auto d = this->tarjetas();
             if (d.empty()) return true;
@@ -2455,6 +2608,7 @@ PortsPage::PortsPage(const nlohmann::ordered_json& nxlinks, const std::string& d
 
 PortsPage::~PortsPage()
 {
+    this->carga.reset();  // primero el hilo
     NVGcontext* vg = brls::Application::getNVGContext();
     for (auto& p : this->todos)
         if (p.imagen > 0) nvgDeleteImage(vg, p.imagen);
@@ -2462,8 +2616,20 @@ PortsPage::~PortsPage()
         if (id > 0) nvgDeleteImage(vg, id);
 }
 
+std::string PortsPage::nombreElegido() const
+{
+    if (this->enCarrusel) {
+        const auto d = this->tarjetas();
+        const int cual = d.empty() ? DONAR : d[this->carr % d.size()];
+        return cual == DONAR ? "" : this->todos[cual].nombre;
+    }
+    const auto v = this->visibles();
+    return this->elegido >= 0 && this->elegido < (int)v.size() ? this->todos[v[this->elegido]].nombre : "";
+}
+
 void PortsPage::actualizarTodos()
 {
+    if (this->releyendo || appUpdates::generacionInstalaciones() != this->genInstalaciones) this->releer();
     std::vector<ports::Port> lista;
     long long pesa = 0;
     bool medido = true;
@@ -2498,7 +2664,12 @@ void PortsPage::hintVerTodo()
 void PortsPage::releer()
 {
     this->genInstalaciones = appUpdates::generacionInstalaciones();
-    std::vector<ports::Port> nuevos = leerPorts(this->nxlinks);
+    this->releyendo = false;
+    this->ponerLista(leerPorts(this->nxlinks));
+}
+
+void PortsPage::ponerLista(std::vector<ports::Port> nuevos)
+{
     // Las portadas ya creadas se conservan.
     for (auto& n : nuevos)
         for (auto& v : this->todos)
@@ -2770,7 +2941,7 @@ void PortsPage::mover(int delta)
 
 int PortsPage::portada(NVGcontext* vg, ports::Port& p)
 {
-    if (p.imagen < 0) p.imagen = crearPortada(vg, this->nxlinks, p);
+    if (p.imagen < 0) this->cargador().pedir(p, false);
     return p.imagen;
 }
 
@@ -2778,7 +2949,36 @@ int PortsPage::fondoDe(NVGcontext* vg, const ports::Port& p)
 {
     const auto it = this->fondos.find(p.nombre);
     if (it != this->fondos.end()) return it->second;
-    return this->fondos[p.nombre] = crearFondo(vg, this->nxlinks, p);
+    this->cargador().pedir(p, true);
+    return 0;
+}
+
+CargaPorts& PortsPage::cargador()
+{
+    if (!this->carga) this->carga = std::make_unique<CargaPorts>(this->nxlinks);
+    return *this->carga;
+}
+
+// Lo que ya se leyo de la SD: unas pocas texturas por cuadro.
+void PortsPage::recibir(NVGcontext* vg)
+{
+    if (!this->carga) return;
+    std::vector<ports::Port> nuevos;
+    if (this->carga->sacarLista(nuevos)) {
+        this->releyendo = false;
+        this->ponerLista(std::move(nuevos));
+    }
+    CargaPorts::Imagen im;
+    for (int i = 0; i < 4 && this->carga->sacarImagen(im); ++i) {
+        const int id = im.rgba.empty() ? 0 : std::max(0, nvgCreateImageRGBA(vg, im.w, im.h, 0, im.rgba.data()));
+        if (im.fondo) {
+            this->fondos[im.nombre] = id;
+            continue;
+        }
+        const auto p = std::find_if(this->todos.begin(), this->todos.end(), [&im](const ports::Port& x) { return x.nombre == im.nombre; });
+        if (p != this->todos.end() && p->imagen < 0) p->imagen = id;
+        else if (id > 0) nvgDeleteImage(vg, id);
+    }
 }
 
 bool PortsPage::onTouchDrag(float dx, float dy, bool fin)
@@ -2802,7 +3002,12 @@ bool PortsPage::onTouchDrag(float dx, float dy, bool fin)
 void PortsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned height, brls::Style* style, brls::FrameContext* ctx)
 {
     this->touchZones.clear();
-    if (appUpdates::generacionInstalaciones() != this->genInstalaciones) this->releer();
+    if (const int gen = appUpdates::generacionInstalaciones(); gen != this->genInstalaciones) {
+        this->genInstalaciones = gen;
+        this->releyendo = true;
+        this->cargador().pedirLista();
+    }
+    this->recibir(vg);
     if (!this->fuenteIntentada) {
         this->fuenteIntentada = true;
         this->fuente = nvgFindFont(vg, "upheaval");

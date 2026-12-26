@@ -6,6 +6,7 @@
 #include <borealis.hpp>
 #include <json.hpp>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -129,6 +130,8 @@ namespace ports {
 
 }  // namespace ports
 
+class CargaPorts;
+
 class PortsPage : public brls::View
 {
 public:
@@ -204,8 +207,14 @@ private:
     void abrirPanel();
     void elegirCategoria(int i);
 
-    void releer();
+    void releer();  // ahora mismo; al dibujar se pide a CargaPorts
+    void ponerLista(std::vector<ports::Port> nuevos);
+    std::string nombreElegido() const;
     std::vector<int> visibles() const;
+    CargaPorts& cargador();
+    void recibir(NVGcontext* vg);
+    bool releyendo = false;  // se pidio la lista nueva y todavia no llega
+    std::unique_ptr<CargaPorts> carga;
     int portada(NVGcontext* vg, ports::Port& p);
     std::map<std::string, int> fondos;  // la portada difuminada de los destacados, por nombre
     int fondoDe(NVGcontext* vg, const ports::Port& p);
