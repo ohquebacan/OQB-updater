@@ -28,6 +28,7 @@
 #include "fs.hpp"
 #include "juego_remoto.hpp"
 #include "limpieza_mac.hpp"
+#include "limpieza_ports.hpp"
 #include "utils.hpp"
 
 namespace {
@@ -723,6 +724,118 @@ bool zipTraeAlgoEn(const DelZip& zip, const std::string& baja)
     return it != zip.rutas.end() && it->rfind(dentro, 0) == 0;
 }
 
+// Todas las URL de una seccion del catalogo, este como este anidada.
+void sumarUrls(const nlohmann::ordered_json& nodo, std::set<std::string>& urls)
+{
+    if (nodo.is_string()) {
+        const std::string u = nodo.get<std::string>();
+        if (u.rfind("http", 0) == 0) urls.insert(u);
+    }
+    else if (nodo.is_structured()) {
+        for (const auto& hijo : nodo) sumarUrls(hijo, urls);
+    }
+}
+
+/* Que rutas de la SD son de ports y cuales de apps, segun el catalogo que el
+   arranque ya bajo, mas las listas de archivos que esta app anoto al instalar. */
+limpiezaPorts::Reconocidos reconocer(const nlohmann::ordered_json& nxlinks)
+{
+    limpiezaPorts::Reconocidos r;
+    std::set<std::string> ports, apps;
+    if (nxlinks.is_object()) {
+        for (const char* s : {"apps_ports", "ports_propios", "ports_nsp", "ports", "apps_emuladores"}) {
+            if (nxlinks.contains(s)) sumarUrls(nxlinks[s], ports);
+        }
+        if (nxlinks.contains("apps")) sumarUrls(nxlinks["apps"], apps);
+    }
+    const nlohmann::ordered_json& versiones = appUpdates::catalogoGuardado();
+    if (versiones.is_object()) {
+        for (const auto& [url, detalle] : versiones.items()) {
+            if (!detalle.is_object()) continue;
+            auto& rutas = apps.count(url) && !ports.count(url) ? r.apps : r.ports;
+            limpiezaPorts::sumarNro(rutas, archivoDe(url));
+            if (detalle.contains("nros") && detalle["nros"].is_array()) {
+                for (const auto& n : detalle["nros"])
+                    if (n.is_object() && n.contains("ruta") && n["ruta"].is_string()) limpiezaPorts::sumar(rutas, n["ruta"].get<std::string>());
+            }
+            if (detalle.contains("marcas") && detalle["marcas"].is_array()) {
+                for (const auto& m : detalle["marcas"])
+                    if (m.is_string()) limpiezaPorts::sumar(rutas, m.get<std::string>());
+            }
+        }
+    }
+    const std::string listas = std::string(CONFIG_PATH) + "ports_listas";
+    for (const auto& nombre : nombresDe(listas)) {
+        if (!terminaEn(nombre, ".txt")) continue;
+        std::ifstream f(listas + "/" + nombre);
+        // Son miles de lineas seguidas de la misma carpeta: solo cuenta el cambio.
+        std::string linea, ultima;
+        while (std::getline(f, linea)) {
+            const std::string raiz = limpiezaPorts::raizDe(linea);
+            if (raiz.empty() || raiz == ultima) continue;
+            r.instalados.insert(raiz);
+            ultima = raiz;
+        }
+    }
+    return r;
+}
+
+constexpr uint64_t PORT_GRANDE = 256ull << 20;
+
+// El .nro es otra copia de una app que el pack ya trae.
+bool copiaDelPack(const std::string& ruta, const DelZip& zip)
+{
+    FILE* f = std::fopen(ruta.c_str(), "rb");
+    if (!f) return false;
+    const std::string app = nombreApp(lectorDeArchivo(f));
+    std::fclose(f);
+    return !app.empty() && zip.apps.count(app);
+}
+
+/* Lo que se sabe recien con el plan completo: la otra mitad de un port
+   (mkw-launcher/ y mkw-launcher.nro, umvc3.nro y /umvc3) y las carpetas de
+   /config, que siguen a su app. Al final se cuenta todo de nuevo. */
+void cerrarPlan(deep_clean::estricta::Plan& plan)
+{
+    using namespace deep_clean::estricta;
+    const auto padre = [](const Elemento& e) { return minusculas(e.ruta.substr(0, e.ruta.find_last_of('/'))); };
+    const auto claveDe = [](const Elemento& e) {
+        const std::string n = archivoDe(e.ruta);
+        return clave(esApp(minusculas(n)) ? sinExtension(n) : n);
+    };
+    std::set<std::string> ports;
+    std::vector<std::string> clavesPorts, clavesDesconocidas;
+    const auto suelta = [&padre](const Elemento& e) {
+        const std::string p = padre(e);
+        return p.empty() || p == "/switch";
+    };
+    for (const auto& e : plan.elementos)
+        if (e.cat == PORTS && suelta(e)) ports.insert(claveDe(e));
+    for (auto& e : plan.elementos) {
+        if (!suelta(e)) continue;
+        if (e.cat == DESCONOCIDAS && ports.count(claveDe(e))) e.cat = PORTS;
+        if (e.cat == PORTS) clavesPorts.push_back(claveDe(e));
+        if (e.cat == DESCONOCIDAS) clavesDesconocidas.push_back(claveDe(e));
+    }
+    for (auto& e : plan.elementos) {
+        if (padre(e) != "/config" || (e.cat != RESTOS && e.cat != DESCONOCIDAS)) continue;
+        const std::string k = clave(sinExtension(archivoDe(e.ruta)));
+        const auto de = [&k](const std::vector<std::string>& claves) {
+            return std::any_of(claves.begin(), claves.end(), [&k](const std::string& c) { return clavesCoinciden(k, c); });
+        };
+        if (de(clavesPorts)) e.cat = PORTS;
+        else if (de(clavesDesconocidas)) e.cat = DESCONOCIDAS;
+    }
+    for (int c = 0; c < N_CATEGORIAS; ++c) {
+        plan.bytes[c] = 0;
+        plan.cuenta[c] = 0;
+    }
+    for (const auto& e : plan.elementos) {
+        plan.bytes[e.cat] += e.bytes;
+        plan.cuenta[e.cat] += 1;
+    }
+}
+
 // En la raiz: lo que nunca se toca (en minusculas).
 constexpr const char* RAIZ_INTOCABLE[] = {"nintendo", "emummc", "backup", "jksv", "atmosphere", "bootloader", "config", "switch",
                                           // Prelude / Nextendo dejan su estado aqui: borrarlo deja Nextendo a medias.
@@ -732,7 +845,7 @@ constexpr const char* RAIZ_MODS[] = {"ultimate", "mods", "saltysd"};
 
 }  // namespace
 
-deep_clean::estricta::Plan deep_clean::estricta::armar(const std::string& zipPath)
+deep_clean::estricta::Plan deep_clean::estricta::armar(const std::string& zipPath, const nlohmann::ordered_json& nxlinks)
 {
     Plan plan;
     deep_clean::logPaso("=== inicio plan instalacion limpia");
@@ -745,7 +858,7 @@ deep_clean::estricta::Plan deep_clean::estricta::armar(const std::string& zipPat
         deep_clean::logPaso("plan: zip ilegible");
         return plan;
     }
-    const Conocidos conocidos = conocidosDelCatalogo();
+    const limpiezaPorts::Reconocidos reconocidos = reconocer(nxlinks);
 
     // Nombres de las apps del pack, para reconocer su carpeta de datos.
     std::vector<std::string> clavesPack;
@@ -763,19 +876,28 @@ deep_clean::estricta::Plan deep_clean::estricta::armar(const std::string& zipPat
     };
     const std::string propia = minusculas(util::getAppPath());
 
-    // Las apps ajenas que entran al plan, con su categoria final (APPS o PORTS):
+    // Las apps ajenas que entran al plan, con su categoria final:
     // su carpeta de /config sigue a la app.
     std::vector<std::pair<std::string, Categoria>> clavesApps;
     auto agrega = [&plan](const std::string& ruta, Categoria cat) {
-        Elemento e;
-        e.ruta = ruta;
-        e.bytes = tamano(ruta);
-        // Una app ajena grande es un port o un emulador con los juegos del usuario.
-        if (cat == APPS && e.bytes >= (256ull << 20)) cat = PORTS;
-        e.cat = cat;
-        plan.bytes[cat] += e.bytes;
-        plan.cuenta[cat] += 1;
-        plan.elementos.push_back(std::move(e));
+        plan.elementos.push_back({ruta, tamano(ruta), cat});
+        return cat;
+    };
+    /* Una cosa de /switch o de la raiz que el pack no trae: port, app o nadie
+       sabe. Lo suelto que no es una app y las carpetas vacias van a `resto`. */
+    auto agregaAjena = [&](const std::string& ruta, const std::string& baja, Categoria resto) {
+        const uint64_t bytes = tamano(ruta);
+        const bool carpeta = esCarpeta(ruta);
+        Categoria cat = resto;
+        switch (limpiezaPorts::que(reconocidos, baja)) {
+            case limpiezaPorts::Que::Port: cat = PORTS; break;
+            case limpiezaPorts::Que::App: cat = bytes >= PORT_GRANDE ? PORTS : limpiezaPorts::restoConocido(baja) ? resto : APPS; break;
+            case limpiezaPorts::Que::Desconocida:
+                if (bytes >= PORT_GRANDE) cat = PORTS;
+                else if (bytes > 0 && (carpeta || esApp(baja))) cat = DESCONOCIDAS;
+                break;
+        }
+        plan.elementos.push_back({ruta, bytes, cat});
         return cat;
     };
     // Nunca: las llaves de la consola (prod.keys, title.keys) y lo de Nextendo/Prelude.
@@ -830,19 +952,11 @@ deep_clean::estricta::Plan deep_clean::estricta::armar(const std::string& zipPat
         if (esCarpeta(ruta)) {
             // La carpeta de datos de una app del pack (Checkpoint guarda ahi las partidas).
             if (esDelPack(nombre)) continue;
-            clavesApps.emplace_back(clave(nombre), agrega(ruta, APPS));
+            clavesApps.emplace_back(clave(nombre), agregaAjena(ruta, baja, APPS));
             continue;
         }
         // Un .nro suelto: si es otra copia de una app del pack, es un resto.
-        bool repetida = false;
-        if (esApp(baja)) {
-            if (FILE* f = std::fopen(ruta.c_str(), "rb")) {
-                const std::string app = nombreApp(lectorDeArchivo(f));
-                std::fclose(f);
-                repetida = !app.empty() && zip.apps.count(app);
-            }
-        }
-        const Categoria catFinal = agrega(ruta, repetida ? RESTOS : APPS);
+        const Categoria catFinal = esApp(baja) && copiaDelPack(ruta, zip) ? agrega(ruta, RESTOS) : agregaAjena(ruta, baja, APPS);
         if (esApp(baja)) clavesApps.emplace_back(clave(sinExtension(nombre)), catFinal);
     }
 
@@ -904,12 +1018,10 @@ deep_clean::estricta::Plan deep_clean::estricta::armar(const std::string& zipPat
             agrega(ruta, RESTOS);
             continue;
         }
-        // Datos en la raiz de una app del catalogo que ya no esta en el pack (tico/).
-        const std::string dentro = "/" + baja + "/";
-        const bool deCatalogo = std::any_of(conocidos.rutas.begin(), conocidos.rutas.end(), [&dentro](const std::string& r) { return r.rfind(dentro, 0) == 0; });
-        agrega(ruta, deCatalogo ? APPS : RAIZ);
+        agregaAjena(ruta, "/" + baja, RAIZ);
     }
 
+    cerrarPlan(plan);
     ProgressEvent::instance().setStep(pasos);
     std::sort(plan.elementos.begin(), plan.elementos.end(), [](const Elemento& a, const Elemento& b) {
         return a.cat != b.cat ? a.cat < b.cat : a.bytes > b.bytes;
@@ -928,14 +1040,16 @@ constexpr const char* DESDE_CERO_QUEDA[] = {
     "/nintendo", "/emummc", "/backup", "/jksv", "/emuiibo",
     "/switch/checkpoint/saves", "/switch/bacan-shop",
     "/atmosphere/automatic_backups", "/atmosphere/usb_content", "/atmosphere/usb_badges", "/atmosphere/bluetooth_devices.db",
-    "/config/nexusmanager", "/config/missioncontrol"};
+    "/config/nexusmanager", "/config/missioncontrol",
+    // Los mandos emparejados en hekate y el firmware de la radio.
+    "/bootloader/bluetooth"};
 // De los ajustes de esta app, lo que deja de ser cierto al borrar todo lo demás.
 constexpr const char* DESDE_CERO_REGISTROS[] = {"nexus_bacan.json", "nexus_bacan_prueba.json", "nexus-prueba.zip", "nexus_respaldo"};
 // El registro de ports instalados sigue a los ports: se borra solo si se borran ellos.
 constexpr const char* DESDE_CERO_REGISTRO_PORTS[] = {"ports_listas", "ports_pendientes.json", "ports_a_medias"};
 }  // namespace
 
-deep_clean::estricta::Plan deep_clean::estricta::armarDesdeCero(const std::string& zipPath)
+deep_clean::estricta::Plan deep_clean::estricta::armarDesdeCero(const std::string& zipPath, const nlohmann::ordered_json& nxlinks)
 {
     Plan plan;
     deep_clean::logPaso("=== inicio plan instalacion desde cero");
@@ -949,6 +1063,7 @@ deep_clean::estricta::Plan deep_clean::estricta::armarDesdeCero(const std::strin
         deep_clean::logPaso("plan: zip ilegible");
         return plan;
     }
+    const limpiezaPorts::Reconocidos reconocidos = reconocer(nxlinks);
     const std::string propia = minusculas(util::getAppPath());
     const std::string ajustes = minusculas(std::string(CONFIG_PATH));  // termina en '/'
     const std::string ajustesDir = ajustes.substr(0, ajustes.size() - 1);
@@ -983,24 +1098,39 @@ deep_clean::estricta::Plan deep_clean::estricta::armarDesdeCero(const std::strin
         if (baja == "/switch" || baja == "/config" || baja == ajustesDir || zipTraeAlgoEn(zip, baja)) return true;
         return std::any_of(queda.begin(), queda.end(), [&baja](const std::string& q) { return q.size() > baja.size() && prefijoDeRuta(baja, q); });
     };
-    // Un port o emulador con sus juegos (o cualquier carpeta grande de la raíz):
-    // va aparte para poder conservarlo; por omisión se borra igual.
+    // Los ports y lo que nadie reconoce van aparte, para poder conservarlos.
     auto agrega = [&](const std::string& ruta) {
         Elemento e;
         e.ruta = ruta;
         e.bytes = tamano(ruta);
         const std::string baja = minusculas(ruta);
-        const std::string padre = baja.substr(0, baja.rfind('/'));
-        const bool grande = e.bytes >= (256ull << 20) && esCarpeta(ruta) && archivoDe(baja)[0] != '.';
+        const std::string padre = baja.substr(0, baja.rfind('/')), nombre = archivoDe(baja);
+        const bool carpeta = esCarpeta(ruta);
         bool registro = false;
         if (baja.rfind(ajustes, 0) == 0) {
-            const std::string nombre = baja.substr(ajustes.size());
+            const std::string dentro = baja.substr(ajustes.size());
             registro = std::any_of(std::begin(DESDE_CERO_REGISTRO_PORTS), std::end(DESDE_CERO_REGISTRO_PORTS),
-                                   [&nombre](const char* r) { return nombre == r; });
+                                   [&dentro](const char* r) { return dentro == r; });
         }
-        e.cat = ((grande && (padre.empty() || padre == "/switch")) || registro) ? PORTS : RESTOS;
-        plan.bytes[e.cat] += e.bytes;
-        plan.cuenta[e.cat] += 1;
+        const limpiezaPorts::Que que = limpiezaPorts::que(reconocidos, baja);
+        const bool port = que == limpiezaPorts::Que::Port;
+        std::error_code ec;
+        if (registro)
+            e.cat = PORTS;
+        else if (padre == "/atmosphere/contents") {
+            if (port || (que == limpiezaPorts::Que::Desconocida && carpeta && limpiezaPorts::esAccesoDePort(nombre, std::filesystem::exists(ruta + "/exefs.nsp", ec))))
+                e.cat = PORTS;
+        }
+        else if (padre == "/config") {
+            if (port) e.cat = PORTS;  // las demás siguen a su app: cerrarPlan
+        }
+        else if (padre.empty() || padre == "/switch") {
+            const bool mods = padre.empty() && std::any_of(std::begin(RAIZ_MODS), std::end(RAIZ_MODS), [&nombre](const char* n) { return nombre == n; });
+            if (port || (carpeta && e.bytes >= PORT_GRANDE && nombre[0] != '.'))
+                e.cat = PORTS;
+            else if (que == limpiezaPorts::Que::Desconocida && nombre[0] != '.' && !mods && e.bytes > 0 && (carpeta || (esApp(baja) && !copiaDelPack(ruta, zip))))
+                e.cat = DESCONOCIDAS;
+        }
         plan.elementos.push_back(std::move(e));
     };
     /* Avance: un paso por cada cosa de la raíz y de las carpetas de la raíz en
@@ -1039,6 +1169,7 @@ deep_clean::estricta::Plan deep_clean::estricta::armarDesdeCero(const std::strin
         deep_clean::logPaso("plan desde cero: cancelado");
         return Plan{};  // no válido: no se borra nada
     }
+    cerrarPlan(plan);
     ProgressEvent::instance().setStep(pasos);
 
     std::sort(plan.elementos.begin(), plan.elementos.end(), [](const Elemento& a, const Elemento& b) { return a.bytes > b.bytes; });
@@ -1061,7 +1192,7 @@ uint64_t deep_clean::estricta::aBorrar(const Plan& plan, const Opciones& op)
 
 int deep_clean::estricta::ejecutar(const Plan& plan, const Opciones& op)
 {
-    static const char* NOMBRES[] = {"resto", "app", "mods", "tema", "raiz", "port"};
+    static const char* NOMBRES[] = {"resto", "app", "mods", "tema", "raiz", "port", "desconocida"};
     std::ofstream log(std::string(CONFIG_PATH) + "limpieza.log", std::ios::trunc);
     log << "Instalacion limpia: lo que se quito antes de instalar el pack\n";
     int quitadas = 0;

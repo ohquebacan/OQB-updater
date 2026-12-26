@@ -367,6 +367,8 @@
     "trabajando": "Nettoyage et installation",
     "ports": "Ports et émulateurs avec leurs jeux",
     "cat_port": "Port",
+    "cat_desconocida": "Non reconnu",
+    "desconocidas": "Ce que l'app ne reconnaît pas",
     "modo_cero": "Depuis zéro (recommandé)",
     "modo_elegir": "Au choix",
     "cero_nexus": "Tu avais Nexus Bacán : après l’installation, remets-le depuis l’app pour jouer à ce qui est sur l’USB. Tes jeux de l’USB ne sont pas supprimés."

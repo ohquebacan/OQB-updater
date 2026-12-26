@@ -5,6 +5,8 @@
 #include <string>
 #include <vector>
 
+#include <json.hpp>
+
 namespace deep_clean {
 // Restos de otros packs: sincroniza /atmosphere (fuera de contents) y /config
 // con lo que trae el zip y conoce el catálogo, quita de /switch los .nro/.ovl
@@ -39,9 +41,11 @@ void truncarLog();
 // Atmosphere, lo de preserve.txt, juegos sueltos (.nsp/.xci), las llaves (.keys)
 // ni lo de Nextendo/Prelude.
 namespace estricta {
-    // PORTS: una app ajena con mas de 256 MB (un port con los datos del juego, un
-    // emulador con sus juegos): es contenido del usuario, por omision se queda.
-    enum Categoria { RESTOS = 0, APPS, MODS, TEMAS, RAIZ, PORTS, N_CATEGORIAS };
+    // PORTS: lo que el catalogo (o el registro de esta app) reconoce como port o
+    // emulador, pese lo que pese, y cualquier carpeta de 256 MB o mas.
+    // DESCONOCIDAS: apps y carpetas que nadie reconoce. Las dos se quedan por
+    // omision: pueden tener partidas, que no se recuperan.
+    enum Categoria { RESTOS = 0, APPS, MODS, TEMAS, RAIZ, PORTS, DESCONOCIDAS, N_CATEGORIAS };
 
     struct Elemento {
         std::string ruta;
@@ -59,19 +63,20 @@ namespace estricta {
 
     // conservar[cat]: true = esa categoria se queda. RESTOS siempre se borra.
     struct Opciones {
-        bool conservar[N_CATEGORIAS] = {false, true, true, true, false, true};
+        bool conservar[N_CATEGORIAS] = {false, true, true, true, false, true, true};
     };
 
-    // Lee el zip del pack y recorre la SD. No borra nada.
-    Plan armar(const std::string& zipPath);
+    // Lee el zip del pack y recorre la SD. No borra nada. `nxlinks` es el
+    // catalogo: de ahi sale que es un port y que es una app.
+    Plan armar(const std::string& zipPath, const nlohmann::ordered_json& nxlinks);
 
-    // «Desde cero»: todo lo que no sea de la lista de abajo va como RESTOS (se borra
-    // siempre). Se queda: /Nintendo, /emuMMC, /backup, /JKSV, las partidas de
+    // «Desde cero»: menos los PORTS y las DESCONOCIDAS, todo lo que no sea de la lista
+    // de abajo va como RESTOS (se borra siempre). Se queda: /Nintendo, /emuMMC, /backup, /JKSV, las partidas de
     // Checkpoint, los respaldos de Atmósfera (PRODINFO), los juegos de Nexus en el USB
     // (usb_content, usb_badges), los mandos emparejados, juegos sueltos, las llaves,
     // Nextendo/Prelude, preserve.txt y esta app con sus ajustes (sin los registros
     // de Nexus y de ports, que dejan de ser ciertos). No borra nada.
-    Plan armarDesdeCero(const std::string& zipPath);
+    Plan armarDesdeCero(const std::string& zipPath, const nlohmann::ordered_json& nxlinks);
 
     uint64_t aBorrar(const Plan& plan, const Opciones& op);
 

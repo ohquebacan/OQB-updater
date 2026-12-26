@@ -732,6 +732,8 @@
     "trabajando": "Limpando e instalando",
     "ports": "Ports e emuladores com seus jogos",
     "cat_port": "Port",
+    "cat_desconocida": "Não reconhecido",
+    "desconocidas": "O que o app não reconhece",
     "explica": "A instalação limpa instala {} e deixa seu SD como recém-formatado, só com o que o pack traz.\n\n1. O pack é baixado e seu SD é verificado. Nada é apagado ainda.\n2. Você vê o que sai e o que fica, e escolhe se mantém os apps que não são do pack, os mods e os temas.\n3. Você confirma segurando A por três segundos. Só então tudo é apagado (fica anotado em limpieza.log) e o pack é instalado.\n\nSeus jogos, saves, emuNAND, backups do hekate e o que estiver em preserve.txt nunca são tocados.",
     "explica_normal": "A instalação normal atualiza {} de forma rápida e fácil.\n\nSe você quer limpar os arquivos inúteis de outros packs, use a instalação limpa.",
     "cero_ports": "Ports, emuladores e pastas grandes com jogos",

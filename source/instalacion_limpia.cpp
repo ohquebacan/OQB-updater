@@ -37,6 +37,7 @@ namespace {
 
     struct Estado {
         std::string nombre, url, clave, fecha;
+        nlohmann::ordered_json nxlinks;  // el catalogo: que es un port y que es una app
         deep_clean::estricta::Plan plan;
         deep_clean::estricta::Opciones op;
         bool erista = true;
@@ -147,7 +148,8 @@ namespace {
     void verLista(std::shared_ptr<Estado> estado)
     {
         static const char* CAT[] = {"menus/limpia/cat_resto", "menus/limpia/cat_app", "menus/limpia/cat_mods", "menus/limpia/cat_tema",
-                                    "menus/limpia/cat_raiz", "menus/limpia/cat_port"};
+                                    "menus/limpia/cat_raiz", "menus/limpia/cat_port", "menus/limpia/cat_desconocida"};
+        static_assert(sizeof(CAT) / sizeof(*CAT) == deep_clean::estricta::N_CATEGORIAS);
         brls::AppletFrame* marco = new brls::AppletFrame(true, true);
         marco->setTitle("menus/limpia/ver_lista"_i18n);
         brls::List* l = new brls::List();
@@ -205,8 +207,9 @@ namespace {
         {
             using namespace deep_clean::estricta;
             const auto& plan = this->estado->plan;
-            // «Desde cero» solo trae PORTS y RESTOS.
+            // «Desde cero» solo trae PORTS, DESCONOCIDAS y RESTOS.
             const std::pair<Categoria, const char*> opciones[] = {{PORTS, "menus/limpia/ports"},
+                                                                 {DESCONOCIDAS, "menus/limpia/desconocidas"},
                                                                  {APPS, "menus/limpia/apps"},
                                                                  {MODS, "menus/limpia/mods"},
                                                                  {TEMAS, "menus/limpia/temas"},
@@ -300,7 +303,8 @@ namespace {
 
             // Las filas.
             const int n = (int)this->filas.size();
-            const float alto = std::min(74.0f, 350.0f / n);
+            // Con el aviso de Nexus debajo, las filas le dejan sitio antes de Continuar.
+            const float alto = std::min(74.0f, (this->avisoNexus ? 280.0f : 350.0f) / n);
             const bool chica = alto < 66.0f;
             float fy = y + 128.0f;
             for (int i = 0; i < n; ++i, fy += alto) {
@@ -513,6 +517,7 @@ void instalacionLimpia::abrirCon(const nlohmann::ordered_json& nxlinks, bool eri
 {
     auto estado = std::make_shared<Estado>();
     estado->erista = erista;
+    estado->nxlinks = nxlinks;
     estado->nombre = nombre;
     estado->url = url;
     estado->clave = packVersion::keyFromUrl(url);
@@ -530,7 +535,7 @@ void instalacionLimpia::abrirCon(const nlohmann::ordered_json& nxlinks, bool eri
         util::downloadArchive(estado->url, contentType::ams_cfw);
     }));
     frame->addStage(new WorkerPage(frame, "menus/limpia/revisando"_i18n, [estado]() {
-        estado->plan = estado->desdeCero ? deep_clean::estricta::armarDesdeCero(AMS_FILENAME) : deep_clean::estricta::armar(AMS_FILENAME);
+        estado->plan = estado->desdeCero ? deep_clean::estricta::armarDesdeCero(AMS_FILENAME, estado->nxlinks) : deep_clean::estricta::armar(AMS_FILENAME, estado->nxlinks);
         if (!estado->plan.valido)
             ProgressEvent::instance().setStatusCode(STATUS_INCOMPLETE_DOWNLOAD);
         ProgressEvent::instance().setStep(ProgressEvent::instance().getMax());
@@ -543,6 +548,7 @@ void instalacionLimpia::abrir(const nlohmann::ordered_json& nxlinks, bool erista
 {
     auto estado = std::make_shared<Estado>();
     estado->erista = erista;
+    estado->nxlinks = nxlinks;
     brls::StagedAppletFrame* frame = new MarcoEtapas();
     frame->setTitle("menus/limpia/titulo"_i18n);
     frame->addStage(new EligePack(frame, estado, nxlinks));
@@ -552,7 +558,7 @@ void instalacionLimpia::abrir(const nlohmann::ordered_json& nxlinks, bool erista
         util::downloadArchive(estado->url, contentType::ams_cfw);
     }));
     frame->addStage(new WorkerPage(frame, "menus/limpia/revisando"_i18n, [estado]() {
-        estado->plan = estado->desdeCero ? deep_clean::estricta::armarDesdeCero(AMS_FILENAME) : deep_clean::estricta::armar(AMS_FILENAME);
+        estado->plan = estado->desdeCero ? deep_clean::estricta::armarDesdeCero(AMS_FILENAME, estado->nxlinks) : deep_clean::estricta::armar(AMS_FILENAME, estado->nxlinks);
         if (!estado->plan.valido)
             ProgressEvent::instance().setStatusCode(STATUS_INCOMPLETE_DOWNLOAD);
         ProgressEvent::instance().setStep(ProgressEvent::instance().getMax());
