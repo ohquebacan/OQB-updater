@@ -1,0 +1,14 @@
+<body style="margin:0"><script>
+const W=160,H=90,k=8,c=document.createElement('canvas');c.width=W*k;c.height=H*k;document.body.append(c);c.style.display='block';const g=c.getContext('2d');
+const p=(x,y,w,h,f)=>{g.fillStyle=f;g.fillRect(x*k,y*k,w*k,h*k)};
+['#0b1440','#10205c','#16307c','#1d469c','#2a66bd','#3f8fd8'].forEach((f,i)=>p(0,i*13,W,14,f));
+for(let y=-11;y<=11;y++){const w=Math.floor(Math.sqrt(130-y*y));p(118-w,24+y,w*2,1,'#e9f7ff')}
+for(let i=0;i<26;i++)p((i*47)%W,(i*29)%42,1,1,'#bfe6ff');
+const hill=(b,a,f,q,col)=>{for(let x=0;x<W;x++){const h=Math.round(b+a*Math.sin(x*f+q)+a*.4*Math.sin(x*f*2.7+q));p(x,H-h,1,h,col)}};
+hill(34,9,.05,1,'#1a3f86');hill(24,6,.08,3,'#12306a');
+p(0,74,W,16,'#0c2148');p(0,72,W,3,'#6cc4ff');for(let x=0;x<W;x+=8)p(x,78,4,2,'#18386f');
+p(92,54,34,5,'#6cc4ff');p(92,59,34,3,'#234f94');
+[[98,45],[107,45],[116,45]].forEach(([x,y])=>{p(x,y,4,5,'#ffd25a');p(x+1,y-1,2,7,'#ffd25a')});
+p(50,55,11,8,'#ffd9b8');p(49,52,13,4,'#ff6fae');p(57,58,2,2,'#0b1440');p(49,62,13,7,'#ff6fae');p(50,69,4,3,'#fff');p(57,69,4,3,'#fff');
+for(let i=0;i<3;i++){p(6+i*10,6,3,3,'#ff6fae');p(10+i*10,6,3,3,'#ff6fae');p(6+i*10,8,7,3,'#ff6fae');p(8+i*10,11,3,2,'#ff6fae')}
+</script></body>

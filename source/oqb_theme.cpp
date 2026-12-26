@@ -296,19 +296,21 @@ namespace oqb {
         constexpr unsigned HEADER_HEIGHT = 0;  // MainFrame va sin cabecera (rediseno)
         constexpr unsigned FOOTER_HEIGHT = 73;  // AppletFrame.footerHeight
 
-        /* 4.6.0: ocho secciones (con Ports) y tres lineas entre grupos
-           (Inicio y Packs | Apps y Ports | Bacán Shop, Nextendo y Nexus |
-           Herramientas): 8*57 + 3*13 = 495 sobre 497. */
-        constexpr unsigned SIDEBAR_ITEM_HEIGHT = 57;
-        constexpr unsigned SIDEBAR_SEPARATOR_HEIGHT = 13;
+        /* Nueve secciones en cuatro grupos: tres con titulo (Consola: Inicio y
+           Packs | Descargar: Apps y Ports | Jugar: Bacán Shop, OpenPak, Nexus y
+           Juego remoto) y Herramientas, solo con una linea:
+           9*45 + 3*29 + 17 = 509 sobre 509. Justo: otra seccion no entra. */
+        constexpr unsigned SIDEBAR_ITEM_HEIGHT = 45;
+        constexpr unsigned SIDEBAR_SEPARATOR_HEIGHT = 17;
         constexpr unsigned SIDEBAR_MARGIN = 26;
-        constexpr unsigned SIDEBAR_MARGIN_TOP = 124;  // el logo, en dos lineas, va arriba del panel
+        constexpr unsigned SIDEBAR_MARGIN_TOP = 112;  // el logo, en dos lineas, va arriba del panel
 
-        constexpr unsigned MAX_TABS = 8;
-        constexpr unsigned SEPARATORS = 3;
+        constexpr unsigned MAX_TABS = 9;
+        constexpr unsigned TITULOS = 3;
+        constexpr unsigned SEPARATORS = 1;
 
         constexpr unsigned SIDEBAR_AVAILABLE = SCREEN_HEIGHT - HEADER_HEIGHT - FOOTER_HEIGHT - SIDEBAR_MARGIN_TOP - SIDEBAR_MARGIN;
-        constexpr unsigned SIDEBAR_USED = MAX_TABS * SIDEBAR_ITEM_HEIGHT + SEPARATORS * SIDEBAR_SEPARATOR_HEIGHT;
+        constexpr unsigned SIDEBAR_USED = MAX_TABS * SIDEBAR_ITEM_HEIGHT + TITULOS * ALTO_TITULO_MENU + SEPARATORS * SIDEBAR_SEPARATOR_HEIGHT;
 
         static_assert(SIDEBAR_USED <= SIDEBAR_AVAILABLE,
                       "La barra lateral no cabe en la pantalla: bajar la altura de las entradas, "

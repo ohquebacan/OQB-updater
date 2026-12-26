@@ -59,6 +59,7 @@ private:
     // Nexus Bacán: la entrada del menu y si lleva el punto (version nueva o quitado por el pack).
     brls::View* itemNexus = nullptr;
     bool nexusAviso = false;
+    brls::View* itemRemoto = nullptr;  // Juego remoto
     void irA(brls::View* item);
 
 public:
