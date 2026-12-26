@@ -24,7 +24,9 @@
 #include "download.hpp"
 #include "extract.hpp"
 #include "fs.hpp"
+#include "nexus_tab.hpp"
 #include "oqb_theme.hpp"
+#include "pack_version.hpp"
 #include "paginas_comunes.hpp"
 #include "progress_event.hpp"
 #include "remoto_dibujo.hpp"
@@ -295,10 +297,37 @@ namespace {
         reg["apagados"] = apagados;
     }
 
-    // Vuelve a encender lo que apagamos, si su módulo sigue en la SD.
-    void encenderApagados()
+    /* El pack de overclock usa más hilos que el normal (Horizon OC 8, sys-clk 2, y
+       trae SaltyNX): con Remote Play, emuiibo y Mission Control a la vez no alcanzan
+       y la consola se cae con el error 0034. Se anotan aparte de «apagados», que es
+       lo que se eligió al instalar: con el pack normal, estos vuelven. */
+    bool apagarPorOverclock(nlohmann::ordered_json& reg)
     {
-        for (const auto& bandera : lista(registro(), "apagados")) {
+        const auto elegidos = lista(reg, "apagados");
+        auto porOc = lista(reg, "por_oc");
+        bool alguno = false;
+        for (const char* bandera : {EMUIIBO, MISSION}) {
+            std::error_code ec;
+            if (!std::filesystem::remove(bandera, ec) || existe(bandera)) continue;
+            alguno = true;
+            const auto esta = [bandera](const std::vector<std::string>& l) { return std::find(l.begin(), l.end(), bandera) != l.end(); };
+            if (!esta(elegidos) && !esta(porOc)) porOc.push_back(bandera);
+        }
+        reg["por_oc"] = porOc;
+        return alguno;
+    }
+
+    // Con el pack de overclock, si no se eligió dejarlos encendidos con este mismo pack.
+    bool tocaApagarPorOverclock(const nlohmann::ordered_json& reg)
+    {
+        if (!NexusTab::conOverclock()) return false;
+        return !reg.contains("oc_dejar") || !reg["oc_dejar"].is_string() || reg["oc_dejar"].get<std::string>() != packVersion::current();
+    }
+
+    // Vuelve a encender lo que apagamos, si su módulo sigue en la SD.
+    void encender(const std::vector<std::string>& banderas)
+    {
+        for (const auto& bandera : banderas) {
             const auto carpeta = std::filesystem::path(bandera).parent_path().parent_path();
             if (existe(bandera) || !existe((carpeta / "exefs.nsp").string())) continue;
             fs::createTree((carpeta / "flags/").string());
@@ -309,7 +338,10 @@ namespace {
     bool quitar()
     {
         const bool bien = borrar(instalados());
-        if (bien) encenderApagados();
+        if (bien) {
+            encender(lista(registro(), "apagados"));
+            encender(lista(registro(), "por_oc"));
+        }
         std::error_code ec;
         if (bien) std::filesystem::remove(REGISTRO, ec);
         return bien;
@@ -351,6 +383,8 @@ namespace {
         // Una sola vez: si después lo vuelven a encender, al actualizar se respeta.
         const bool yaApagado = viejo.contains("apagados");
         reg["apagados"] = lista(viejo, "apagados");
+        reg["por_oc"] = lista(viejo, "por_oc");
+        if (viejo.contains("oc_dejar")) reg["oc_dejar"] = viejo["oc_dejar"];
         fs::writeJsonToFile(reg, REGISTRO);
 
         /* De fábrica comparte la consola desde el primer arranque, y sus códigos
@@ -375,6 +409,7 @@ namespace {
         borrar(sobran);
         if (!yaApagado) apagar(reg, EMUIIBO);
         if (sinMission) apagar(reg, MISSION);
+        if (tocaApagarPorOverclock(reg)) apagarPorOverclock(reg);
         reg["version"] = paquete.version;
         fs::writeJsonToFile(reg, REGISTRO);
     }
@@ -588,8 +623,33 @@ namespace {
             return true;
         }
 
+        /* Ya tenía Remote Play y pasó al overclock con una versión que no los apagaba, o
+           los volvió a encender. Se pregunta al usar la sección, no al pasar por el menú. */
+        bool avisoOverclock()
+        {
+            if ((!existe(EMUIIBO) && !existe(MISSION)) || !tocaApagarPorOverclock(registro())) return false;
+            auto* d = new VentanaAviso(t("oc_aviso"));
+            d->addButton(t("oc_dejar"), [d](brls::View*) {
+                auto reg = registro();
+                reg["oc_dejar"] = packVersion::current();
+                fs::writeJsonToFile(reg, REGISTRO);
+                d->close();
+            });
+            d->addButton(t("oc_apagar"), [d](brls::View*) {
+                auto reg = registro();
+                apagarPorOverclock(reg);
+                fs::writeJsonToFile(reg, REGISTRO);
+                pendiente = true;
+                d->close([] { ConfirmPage_AmsUpdate::reiniciar(util::isErista()); });
+            });
+            d->setCancelable(true);
+            d->open();
+            return true;
+        }
+
         void abrir()
         {
+            if (this->instalado && this->zona != Opciones && this->avisoOverclock()) return;
             if (!this->instalado) this->flujoInstalar();
             else if (this->zona == Opciones) {
                 const auto hacer = this->opciones[this->indice].hacer;  // una copia: la lista puede rearmarse
@@ -827,8 +887,8 @@ namespace {
         void flujoInstalar()
         {
             /* Mission Control se elige: quien juega con un control de PS o Xbox lo necesita.
-               Solo la primera vez, y si está encendido. */
-            if (!existe(MISSION) || registro().contains("apagados")) {
+               Solo la primera vez, y si está encendido. Con overclock no hay elección: no alcanzan los hilos. */
+            if (!existe(MISSION) || registro().contains("apagados") || tocaApagarPorOverclock(registro())) {
                 this->flujoInstalar(false);
                 return;
             }
@@ -856,7 +916,8 @@ namespace {
             d.columnas = {{t("i_pone"), Explica::Tono::Acento, false, {{t("i_a"), t("i_a2")}, {t("i_b"), t("i_b2")}, {t("i_c"), t("i_c2")}}},
                           {t("i_saber"), Explica::Tono::Aviso, false, {{t("i_d"), t("i_d2")}, {t("i_e"), t("i_e2")}, {t("i_f"), t("i_f2")}}}};
             // Lo que se apaga importa más que repetir que está en beta: la portada ya lo dice.
-            if (existe(EMUIIBO) && !registro().contains("apagados")) d.columnas[1].lineas[0] = {t("i_emuiibo"), t("i_emuiibo2")};
+            if ((existe(EMUIIBO) || existe(MISSION)) && tocaApagarPorOverclock(registro())) d.columnas[1].lineas[0] = {t("i_oc"), t("i_oc2")};
+            else if (existe(EMUIIBO) && !registro().contains("apagados")) d.columnas[1].lineas[0] = {t("i_emuiibo"), t("i_emuiibo2")};
             d.boton = t("instalar");
             frame->addStage(new Explica(frame, d));
             this->soltar();
@@ -934,7 +995,18 @@ namespace juegoRemoto {
         actividad::paso(actividad::texto("conserva", "OQB Remote Play"));
         // El pack vuelve a encender lo que se apagó para dejarle sitio.
         std::error_code ec;
-        for (const auto& bandera : lista(registro(), "apagados")) std::filesystem::remove(bandera, ec);
+        auto reg = registro();
+        for (const auto& bandera : lista(reg, "apagados")) std::filesystem::remove(bandera, ec);
+        // Pack nuevo, elección nueva. Con el de overclock se apagan los dos; con el normal vuelven.
+        reg.erase("oc_dejar");
+        if (NexusTab::conOverclock()) {
+            if (apagarPorOverclock(reg)) actividad::paso(actividad::texto("apagando_oc", "Mission Control y emuiibo"));
+        }
+        else {
+            encender(lista(reg, "por_oc"));
+            reg.erase("por_oc");
+        }
+        fs::writeJsonToFile(reg, REGISTRO);
         deep_clean::logPaso("juego remoto: conservado");
     }
 }

@@ -250,7 +250,7 @@ void AmsTab::CreateStagedFrames(const std::string& text, const std::string& url,
             a.base = "menus/acople/pack"_i18n;
             if (nexus.tenia) a.tarjetas.push_back({acople::Tarjeta::Que::Nexus, "menus/acople/nx_si"_i18n, "menus/acople/nx_no"_i18n, nexus.motivo, conNexus});
             if (openpak.tenia) a.tarjetas.push_back({acople::Tarjeta::Que::OpenPak, "menus/acople/op_si"_i18n, "menus/acople/op_no"_i18n, openpak.motivo, conOpenPak});
-            if (remoto) a.tarjetas.push_back({acople::Tarjeta::Que::Remoto, "menus/acople/jr_si"_i18n, "menus/acople/jr_no"_i18n, "", conRemoto});
+            if (remoto) a.tarjetas.push_back({acople::Tarjeta::Que::Remoto, util::lowerCase(packKey).find("-oc-") != std::string::npos ? "menus/acople/jr_si_oc"_i18n : "menus/acople/jr_si"_i18n, "menus/acople/jr_no"_i18n, "", conRemoto});
             a.boton = "menus/acople/instalar"_i18n;
             stagedFrame->addStage(new acople::Elegir(stagedFrame, a));
         }

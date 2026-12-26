@@ -608,6 +608,7 @@
     "overclock": "Transferindo seus ajustes de overclock",
     "arranque": "Preparando a inicialização com {}",
     "anotando": "Salvando a lista de arquivos do pack",
+    "apagando_oc": "Desligando {} por causa do overclock",
     "conectando": "Conectando a {}",
     "descargando": "Baixando {}",
     "descargado": "{} baixado · {} MB",
