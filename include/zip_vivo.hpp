@@ -41,7 +41,7 @@ namespace zipvivo {
        bien; 0 o >399 si no (STATUS_NO_SPACE, STATUS_CORRUPT_ARCHIVE,
        STATUS_EXTRACT_FAILED...).
 
-       Se puede seguir donde quedo (7.3.0). Si la red se corta, reintenta sola
+       Se puede seguir donde quedo (7.4.0). Si la red se corta, reintenta sola
        un rato. Si no vuelve, si se cancela o si se apaga la consola, en `punto`
        queda guardado hasta donde iba, y la proxima vez sigue desde ahi, tambien
        dentro de un archivo grande. Se guarda cada 15 segundos y al cortarse. Al

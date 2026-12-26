@@ -82,7 +82,7 @@ namespace {
         f << j.dump();
     }
 
-    /* ---- Seguir donde quedo (7.3.0) ----
+    /* ---- Seguir donde quedo (7.4.0) ----
        ports_a_medias/<parte>.punto: hasta donde bajo ese zip (zip_vivo).
        ports_a_medias/trabajos.json: que port se estaba instalando y que partes
        le faltaban, para preguntar al abrir la app. */

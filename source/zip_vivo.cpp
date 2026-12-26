@@ -73,7 +73,7 @@ namespace zipvivo {
 
         constexpr size_t BLOQUE = 512 * 1024;
 
-        /* ---- El punto guardado (7.3.0) ----
+        /* ---- El punto guardado (7.4.0) ----
            En que archivo iba y, si quedo adentro de uno, cuanto se habia escrito
            y su CRC. Uno comprimido solo se puede retomar entre dos bloques de
            deflate: hacen falta los bits que sobraron del ultimo byte y los

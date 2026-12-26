@@ -32,7 +32,7 @@ namespace ports {
         std::vector<std::string> parcheDe, parcheArchivos;
         bool soloParche = false;
         long long parcheBytes = 0;  // lo que pesan los archivos que cambiaron (0 si no se sabe)
-        // Se corto a la mitad y sigue desde ahi (7.3.0): lo que bajo del zip, el zip entero y lo que ya ocupa.
+        // Se corto a la mitad y sigue desde ahi (7.4.0): lo que bajo del zip, el zip entero y lo que ya ocupa.
         long long bajado = 0, deZip = 0, enSd = 0;
     };
 
@@ -72,7 +72,7 @@ namespace ports {
         int instaladas() const;
         // 0 sin instalar, 1 completo, 2 a medias (del juego base).
         int estado() const;
-        // Cuanto lleva, de 0 a 99, si una parte se corto a la mitad (7.3.0). -1 si no.
+        // Cuanto lleva, de 0 a 99, si una parte se corto a la mitad (7.4.0). -1 si no.
         int porcentaje() const;
         std::string dondeQuedo() const;   // «Parte 1 de 4 · 84 %», o «84 %» si es una sola; vacio si nada quedo a la mitad
         std::string cuantoLleva() const;  // «Llevas 0.9 GB de 5.6 GB»; vacio si no se sabe
