@@ -40,6 +40,37 @@ private:
         int estado = 0;  // 0 sin instalar, 1 instalada, 2 version nueva
         int imagen = -1;  // textura del icono (-1 sin pedir, 0 sin icono)
         int pack = -1;    // apps del pack: su lugar en `delPack` (solo en el chip «Del pack»)
+        int familia = -1;      // las que son la misma app con varias formas de instalarla: una sola fila
+        int orden = 1 << 20;   // su lugar dentro del tema
+        std::string agregada;  // cuándo entró al catálogo («2026-12-26T04:37Z»), si se sabe
+    };
+    struct Opcion {
+        int app;
+        std::string titulo, detalle;
+    };
+    struct Familia {
+        std::string nombre, desc;
+        std::vector<Opcion> opciones;
+        int elegida = 0;
+    };
+    /* La lista por temas (7.5): lo que tiene versión nueva, lo recién agregado,
+       cada tema, y al final lo instalado, plegado en una sola fila. */
+    enum class Tipo { Nuevas, Recientes, Tema, Instaladas };
+    struct Grupo {
+        std::string titulo;
+        Tipo tipo;
+        int cuantos = 0;
+        float y = 0;  // donde va su título
+    };
+    struct Fila {
+        int app = -1;      // -1: la fila «Ya instaladas», que muestra u oculta las suyas
+        int familia = -1;
+        int grupo = -1;
+        float y = 0, alto = 0;
+    };
+    struct TemaRecomendado {
+        std::string nombre;
+        std::vector<std::string> apps;
     };
     struct Chip {
         std::string texto;
@@ -62,7 +93,27 @@ private:
     ListDownloadTab* oculto = nullptr;  // las entradas de siempre, para instalar
     std::map<std::string, ListDownloadTab*> ocultosSeccion;  // lo mismo para las secciones que no están en «Todas»
 
-    std::vector<int> visibles() const;
+    std::vector<Familia> familias;
+    std::vector<TemaRecomendado> temasRecomendados;
+    std::vector<Grupo> grupos;
+    std::vector<Fila> lista;
+    std::string firmaLista;  // con qué se armó `lista`: se rehace solo si algo de eso cambia
+    int genLista = 0;
+    bool verInstaladas = false;
+    bool alInicio = false;  // tras ZL/ZR: el tema elegido queda arriba de la lista
+    const std::vector<Fila>& filas();
+    int indiceDe(const Fila& f) const { return f.familia >= 0 ? this->familias[f.familia].opciones[this->familias[f.familia].elegida].app : f.app; }
+    int estadoDe(const Fila& f) const;
+    bool pasaFila(const Fila& f, const std::string& clave, const std::string& cat) const;
+    int contar(const std::string& clave, const std::string& cat) const;
+    std::vector<Fila> todasLasFilas() const;
+    void elegirOpciones(int dejar);
+    void seguir(int app);
+    App* appElegida();
+    void mover(int dir);
+    bool enPlegable();
+    bool puedeActualizarTodas() const;
+    void alternarInstaladas();
     void releer(bool conPack = true);
     void instalar();
     const std::string& rutaAcceso();
@@ -71,7 +122,6 @@ private:
     std::vector<Chip> categorias;
     std::vector<Chip> catCatalogo;  // las de "apps_categorias" del catálogo
     std::string categoria;  // "" todas
-    int nuevasCatalogo = 0;
     float altoLista = 0;
     PadState pad;
     void abrirCategorias();
@@ -99,4 +149,8 @@ private:
     void instalarDelPack(const std::vector<appsPack::App>& lista);
     std::vector<appsPack::App> packPendientes() const;
     int icono(NVGcontext* vg, App& app);
+    void cuadroIcono(NVGcontext* vg, App& app, const std::string& nombre, float x, float y, float lado, float radio);
+    void filaPlegable(NVGcontext* vg, const Fila& f, float lx, float fy, float lw, float top, float bot, bool sel, bool conFoco, brls::FrameContext* ctx);
+    void fichaInstaladas(NVGcontext* vg, float fx, float y, float fw, float height, brls::FrameContext* ctx);
+    std::vector<Fila> instaladasDeLaLista() const;
 };

@@ -1,0 +1,299 @@
+{
+  "temas": [
+    {
+      "nombre": {
+        "es": "Streaming y música",
+        "en": "Streaming and music",
+        "pt": "Streaming e música"
+      },
+      "categorias": [
+        "Películas, series y TV",
+        "Música y radio"
+      ]
+    },
+    {
+      "nombre": {
+        "es": "Tiendas e instaladores",
+        "en": "Stores and installers",
+        "pt": "Lojas e instaladores"
+      },
+      "categorias": [
+        "Tiendas e instaladores"
+      ]
+    },
+    {
+      "nombre": {
+        "es": "Menú HOME e íconos",
+        "en": "HOME menu and icons",
+        "pt": "Menu HOME e ícones"
+      },
+      "categorias": [
+        "Menú HOME e íconos"
+      ]
+    },
+    {
+      "nombre": {
+        "es": "Emuladores y juegos",
+        "en": "Emulators and games",
+        "pt": "Emuladores e jogos"
+      },
+      "categorias": [
+        "Emuladores",
+        "Juegos"
+      ]
+    },
+    {
+      "nombre": {
+        "es": "Mods y partidas",
+        "en": "Mods and saves",
+        "pt": "Mods e saves"
+      },
+      "categorias": [
+        "Mods",
+        "Partidas y editores"
+      ]
+    },
+    {
+      "nombre": {
+        "es": "Jugar a distancia",
+        "en": "Remote play",
+        "pt": "Jogar à distância"
+      },
+      "categorias": [
+        "Jugar a distancia y en la nube"
+      ]
+    },
+    {
+      "nombre": {
+        "es": "Rendimiento y utilidades",
+        "en": "Performance and utilities",
+        "pt": "Desempenho e utilitários"
+      },
+      "categorias": [
+        "Rendimiento y pantalla",
+        "Utilidades"
+      ]
+    },
+    {
+      "nombre": {
+        "es": "En línea y logros",
+        "en": "Online and achievements",
+        "pt": "Online e conquistas"
+      },
+      "categorias": [
+        "Logros",
+        "En línea y red"
+      ]
+    }
+  ],
+  "recomendadas": [
+    {
+      "nombre": {
+        "es": "Para empezar",
+        "en": "Start here",
+        "pt": "Para começar"
+      },
+      "apps": [
+        "Bacán Shop",
+        "JKSV BACAN"
+      ]
+    },
+    {
+      "nombre": {
+        "es": "Ver y escuchar",
+        "en": "Watch and listen",
+        "pt": "Ver e ouvir"
+      },
+      "apps": [
+        "XUPER TV SWITCH",
+        "YouTube (NSP + parches)",
+        "SpotiBacán (Spotify, con descargas)"
+      ]
+    },
+    {
+      "nombre": {
+        "es": "Tu menú HOME",
+        "en": "Your HOME menu",
+        "pt": "Seu menu HOME"
+      },
+      "apps": [
+        "CardsNX (nuevo menú HOME)",
+        "IconGrabber OQB"
+      ]
+    },
+    {
+      "nombre": {
+        "es": "Mods para tus juegos",
+        "en": "Mods for your games",
+        "pt": "Mods para seus jogos"
+      },
+      "apps": [
+        "SimpleModManager",
+        "SimpleModDownloader"
+      ]
+    },
+    {
+      "nombre": {
+        "es": "Utilidades",
+        "en": "Utilities",
+        "pt": "Utilitários"
+      },
+      "apps": [
+        "LocalSend (pasar archivos)",
+        "PlayGuard (control parental)"
+      ]
+    }
+  ],
+  "familias": [
+    {
+      "nombre": "CardsNX",
+      "desc": {
+        "es": "Reemplaza el menú HOME por tarjetas con las carátulas de tus juegos, con logros, Discord, el Álbum y música.",
+        "en": "Replaces the HOME menu with cards showing your game covers, plus achievements, Discord, the Album and music.",
+        "pt": "Substitui o menu HOME por cartões com as capas dos seus jogos, com conquistas, Discord, o Álbum e música."
+      },
+      "opciones": [
+        {
+          "app": "CardsNX (nuevo menú HOME)",
+          "titulo": {
+            "es": "Como menú HOME",
+            "en": "As HOME menu",
+            "pt": "Como menu HOME"
+          },
+          "detalle": {
+            "es": "Reemplaza el de la consola",
+            "en": "Replaces the console's own",
+            "pt": "Substitui o do console"
+          }
+        },
+        {
+          "app": "CardsNX (como app)",
+          "titulo": {
+            "es": "Como app",
+            "en": "As an app",
+            "pt": "Como app"
+          },
+          "detalle": {
+            "es": "Para probarla sin cambiar nada",
+            "en": "Try it without changing anything",
+            "pt": "Para testar sem mudar nada"
+          }
+        },
+        {
+          "app": "NXToggle (CardsNX)",
+          "titulo": "NXToggle",
+          "detalle": {
+            "es": "Para activarla o apagarla",
+            "en": "Turns it on or off",
+            "pt": "Para ativar ou desativar"
+          }
+        }
+      ]
+    },
+    {
+      "nombre": "TheLauncherNX",
+      "desc": {
+        "es": "Reemplaza el menú HOME por uno con varios estilos, páginas de cada juego, música de fondo y Discord.",
+        "en": "Replaces the HOME menu with one that has several styles, a page for each game, background music and Discord.",
+        "pt": "Substitui o menu HOME por um com vários estilos, páginas de cada jogo, música de fundo e Discord."
+      },
+      "opciones": [
+        {
+          "app": "TheLauncherNX (nuevo menú HOME)",
+          "titulo": {
+            "es": "Como menú HOME",
+            "en": "As HOME menu",
+            "pt": "Como menu HOME"
+          },
+          "detalle": {
+            "es": "Reemplaza el de la consola",
+            "en": "Replaces the console's own",
+            "pt": "Substitui o do console"
+          }
+        },
+        {
+          "app": "TheLauncherNX (como app)",
+          "titulo": {
+            "es": "Como app",
+            "en": "As an app",
+            "pt": "Como app"
+          },
+          "detalle": {
+            "es": "Para probarla sin cambiar nada",
+            "en": "Try it without changing anything",
+            "pt": "Para testar sem mudar nada"
+          }
+        },
+        {
+          "app": "TheLauncherNX Installer",
+          "titulo": "Installer",
+          "detalle": {
+            "es": "Para activarla o apagarla",
+            "en": "Turns it on or off",
+            "pt": "Para ativar ou desativar"
+          }
+        }
+      ]
+    },
+    {
+      "nombre": "Tico",
+      "desc": {
+        "es": "Un menú para tus emuladores, pensado para el control, rápido y sencillo.",
+        "en": "A menu for your emulators, made for the controller, fast and simple.",
+        "pt": "Um menu para seus emuladores, pensado para o controle, rápido e simples."
+      },
+      "opciones": [
+        {
+          "app": "Tico installer",
+          "titulo": {
+            "es": "Instalador",
+            "en": "Installer",
+            "pt": "Instalador"
+          },
+          "detalle": {
+            "es": "Instala Tico desde la consola",
+            "en": "Installs Tico from the console",
+            "pt": "Instala o Tico pelo console"
+          }
+        },
+        {
+          "app": "Tico + Cores/Bios",
+          "titulo": {
+            "es": "Con todo incluido",
+            "en": "Everything included",
+            "pt": "Com tudo incluído"
+          },
+          "detalle": {
+            "es": "Trae los núcleos y las BIOS",
+            "en": "Comes with cores and BIOS",
+            "pt": "Traz os núcleos e as BIOS"
+          }
+        }
+      ]
+    }
+  ],
+  "agregadas": {
+    "2on1 UI (estilo Switch 2)": "2026-12-26T04:37Z",
+    "Ultimate Mod Changer (mods de Smash)": "2026-12-26T03:21Z",
+    "HeliumNX (menú de juegos)": "2026-12-26T01:51Z",
+    "TheLauncherNX (nuevo menú HOME)": "2026-12-24T11:17Z",
+    "TheLauncherNX Installer": "2026-12-24T11:17Z",
+    "TheLauncherNX (como app)": "2026-12-24T11:17Z",
+    "noua nx (nuevo menú HOME)": "2026-12-22T06:43Z",
+    "Stremio NX (Stremio)": "2026-12-15T07:25Z",
+    "StremNX (Stremio, con descargas)": "2026-12-15T07:25Z",
+    "ThugTV (películas y series)": "2026-12-15T07:25Z",
+    "AniPM (anime)": "2026-12-15T07:25Z",
+    "sys-con (mandos con cable) (2.1.3)": "2026-12-09T06:17Z",
+    "NXDock (1.0.0)": "2026-12-09T06:17Z",
+    "Switch Frame Tap (jugar en la PC) (0.7.26)": "2026-12-09T06:17Z",
+    "TrophyNX (logros)": "2026-12-08T02:44Z",
+    "LocalSend (pasar archivos)": "2026-12-07T07:14Z",
+    "CardsNX (nuevo menú HOME)": "2026-12-02T20:51Z",
+    "NXToggle (CardsNX)": "2026-12-02T20:51Z",
+    "Greeny (logros)": "2026-11-29T23:24Z",
+    "ReverseNX-RT (2.2.1+r1)": "2026-11-25T19:30Z",
+    "SaltyNX-Tool": "2026-11-25T19:30Z",
+    "Chromium NX (navegador)": "2026-11-24T03:11Z"
+  }
+}

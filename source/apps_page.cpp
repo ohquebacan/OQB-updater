@@ -2,12 +2,15 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
+#include <ctime>
 #include <functional>
 #include <map>
 
 #include "app_updates.hpp"
 #include "desinstalar_app.hpp"
+#include "fs.hpp"
 #include "instalar_app.hpp"
 #include "cola_page.hpp"
 #include "confirm_page.hpp"
@@ -64,6 +67,83 @@ namespace {
         return out.empty() ? "?" : out;
     }
 
+    // "temas", "recomendadas", "familias" o "agregadas": lo del catálogo ("apps_temas") o, si no está, lo que trae la app.
+    nlohmann::ordered_json datosTemas(const nlohmann::ordered_json& nxlinks, const char* parte)
+    {
+        const auto cat = nxlinks.find("apps_temas");
+        if (cat != nxlinks.end() && cat->is_object() && cat->contains(parte)) return (*cat)[parte];
+        static const nlohmann::ordered_json propios = fs::parseJsonFile("romfs:/apps/temas.json");
+        return propios.is_object() && propios.contains(parte) ? propios[parte] : nlohmann::ordered_json();
+    }
+
+    // objeto[campo]: un texto suelto, o {"es": …, "en": …, "pt": …}. Vacío si no hay o no es texto.
+    std::string enIdioma(const nlohmann::ordered_json& objeto, const char* campo)
+    {
+        if (!objeto.is_object() || !objeto.contains(campo)) return "";
+        const auto& t = objeto[campo];
+        if (t.is_string()) return t.get<std::string>();
+        if (!t.is_object()) return "";
+        const std::string loc = i18n::getCurrentLocale();
+        for (const char* idioma : {loc.rfind("en", 0) == 0 ? "en" : loc.rfind("pt", 0) == 0 ? "pt" : "es", "es"})
+            if (t.contains(idioma) && t[idioma].is_string()) return t[idioma].get<std::string>();
+        return "";
+    }
+
+    bool contiene(const nlohmann::ordered_json& objeto, const char* campo, const std::string& valor)
+    {
+        if (!objeto.is_object() || !objeto.contains(campo) || !objeto[campo].is_array()) return false;
+        for (const auto& v : objeto[campo])
+            if (v.is_string() && v.get<std::string>() == valor) return true;
+        return false;
+    }
+
+    // En mayúsculas, con las tildes y la ñ (en UTF-8, C3 A0…BE pasa a C3 80…9E).
+    std::string mayusculas(std::string s)
+    {
+        for (size_t i = 0; i < s.size(); ++i) {
+            const unsigned char ch = s[i];
+            if (ch < 0x80) s[i] = (char)std::toupper(ch);
+            else if (ch == 0xC3 && i + 1 < s.size()) {
+                const unsigned char sig = s[++i];
+                if (sig >= 0xA0 && sig <= 0xBE && sig != 0xB7) s[i] = (char)(sig - 0x20);
+            }
+        }
+        return s;
+    }
+
+    long diaCivil(int a, int m, int d)
+    {
+        a -= m <= 2;
+        const long era = a / 400;
+        const int ade = a - era * 400, dda = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+        return era * 146097L + ade * 365 + ade / 4 - ade / 100 + dda - 719468;
+    }
+
+    // Cuántos días hace, contados con el calendario de la consola. Sin fecha: un número enorme.
+    long diasDesde(const std::string& iso)
+    {
+        int a, m, d, h = 0, mi = 0;
+        if (std::sscanf(iso.c_str(), "%d-%d-%dT%d:%d", &a, &m, &d, &h, &mi) < 3) return 1L << 20;
+        const std::time_t cuando = (std::time_t)diaCivil(a, m, d) * 86400 + h * 3600 + mi * 60, ahora = std::time(nullptr);
+        std::tm x{}, y{};
+        localtime_r(&cuando, &x);
+        localtime_r(&ahora, &y);
+        return diaCivil(y.tm_year + 1900, y.tm_mon + 1, y.tm_mday) - diaCivil(x.tm_year + 1900, x.tm_mon + 1, x.tm_mday);
+    }
+
+    std::string hace(const std::string& iso)
+    {
+        const long dias = diasDesde(iso);
+        if (dias == 0) return "menus/inicio/apps_agregada_hoy"_i18n;
+        if (dias == 1) return "menus/inicio/apps_agregada_ayer"_i18n;
+        if (dias < 0) return "menus/inicio/apps_agregada_poco"_i18n;  // la hora de la consola está atrasada
+        return fmt::format("menus/inicio/apps_agregada_dias"_i18n, dias);
+    }
+
+    constexpr int MAX_RECIENTES = 4;
+    constexpr long DIAS_RECIENTE = 30;
+    constexpr float FILA = 64.0f, CAB = 36.0f, PLEGABLE = 68.0f;
+
 }  // namespace
 
 AppsPage::AppsPage(const nlohmann::ordered_json& nxlinks, const nlohmann::ordered_json& manifiesto) : nxlinks(nxlinks), manifiestoPack(manifiesto)
@@ -83,7 +163,10 @@ AppsPage::AppsPage(const nlohmann::ordered_json& nxlinks, const nlohmann::ordere
     }
     /* Categorías del catálogo (6.5.2): "apps_categorias" = [{nombre, en, pt, apps:[...]}].
        Si están, reemplazan a las secciones viejas (que siguen ahí para las
-       versiones anteriores). "apps_recomendadas" arma el chip Recomendadas. */
+       versiones anteriores). "apps_recomendadas" arma el chip Recomendadas.
+       Cada tema (7.5) junta una o más de esas categorías: una app nueva del
+       catálogo cae sola en el suyo, y una categoría sin tema queda como está. */
+    std::map<std::string, int> ordenDe;
     {
         const std::string loc = i18n::getCurrentLocale();
         const char* campo = loc.rfind("en", 0) == 0 ? "en" : loc.rfind("pt", 0) == 0 ? "pt" : "nombre";
@@ -92,25 +175,54 @@ AppsPage::AppsPage(const nlohmann::ordered_json& nxlinks, const nlohmann::ordere
             categoriaDe.clear();
             for (const auto& s : SECCIONES)
                 if (std::string(s.clave) != "apps_ports") this->porSeccion.erase(s.clave);
-            int k = 0;
+            const nlohmann::ordered_json temas = datosTemas(nxlinks, "temas");
             for (const auto& c : *cats) {
                 if (!c.is_object() || !c.contains("apps") || !c["apps"].is_array()) continue;
                 std::string nombre = c.value(campo, c.value("nombre", std::string()));
                 if (nombre.empty()) continue;
-                const std::string clave = "cat:" + std::to_string(k++);
-                this->catCatalogo.push_back({nombre, clave});
+                const std::string original = c.value("nombre", nombre);
+                int lugar = 1000;
+                for (int t = 0; temas.is_array() && t < (int)temas.size(); ++t)
+                    if (contiene(temas[t], "categorias", original)) {
+                        nombre = enIdioma(temas[t], "nombre");
+                        lugar = t;
+                        break;
+                    }
+                std::string clave;
+                for (const auto& ya : this->catCatalogo)
+                    if (ya.texto == nombre) clave = ya.clave;
+                if (clave.empty()) {
+                    // «cat:0002»: ordenadas por su clave quedan en el orden de los temas.
+                    clave = fmt::format("cat:{:04}", lugar + (lugar == 1000 ? (int)this->catCatalogo.size() : 0));
+                    this->catCatalogo.push_back({nombre, clave});
+                }
                 for (const auto& n : c["apps"]) {
                     if (!n.is_string()) continue;
                     this->porSeccion[clave].push_back(n.get<std::string>());
                     if (!categoriaDe.count(n.get<std::string>())) categoriaDe[n.get<std::string>()] = nombre;
+                    ordenDe.emplace(n.get<std::string>(), (int)ordenDe.size());
                 }
             }
+            std::stable_sort(this->catCatalogo.begin(), this->catCatalogo.end(), [](const Chip& x, const Chip& y) { return x.clave < y.clave; });
         }
         const auto rec = nxlinks.find("apps_recomendadas");
         if (rec != nxlinks.end() && rec->is_array())
             for (const auto& n : *rec)
                 if (n.is_string()) this->porSeccion["_recomendadas"].push_back(n.get<std::string>());
+        const nlohmann::ordered_json temasRec = datosTemas(nxlinks, "recomendadas");
+        if (temasRec.is_array())
+            for (const auto& t : temasRec) {
+                TemaRecomendado tema{enIdioma(t, "nombre"), {}};
+                if (tema.nombre.empty() || !t.contains("apps") || !t["apps"].is_array()) continue;
+                for (const auto& n : t["apps"])
+                    if (n.is_string()) tema.apps.push_back(n.get<std::string>());
+                this->temasRecomendados.push_back(tema);
+            }
     }
+    // Las fechas de la app, y encima las del catálogo: ahí se anotan las que lleguen después.
+    nlohmann::ordered_json fechas = datosTemas(nxlinks, "agregadas");
+    if (!fechas.is_object()) fechas = nlohmann::ordered_json::object();
+    if (const auto f = nxlinks.find("apps_agregadas"); f != nxlinks.end() && f->is_object()) fechas.update(*f);
     const auto descs = nxlinks.find("apps_descripciones");
     const auto todas = nxlinks.find("apps");
     if (todas != nxlinks.end() && todas->is_object()) {
@@ -121,9 +233,32 @@ AppsPage::AppsPage(const nlohmann::ordered_json& nxlinks, const nlohmann::ordere
             a.url = url.get<std::string>();
             a.categoria = categoriaDe.count(nombre) ? categoriaDe[nombre] : "";
             if (descs != nxlinks.end() && descs->is_object() && descs->contains(nombre) && (*descs)[nombre].is_string()) a.desc = (*descs)[nombre].get<std::string>();
+            if (ordenDe.count(nombre)) a.orden = ordenDe[nombre];
+            if (fechas.contains(nombre) && fechas[nombre].is_string()) a.agregada = fechas[nombre].get<std::string>();
             this->apps.push_back(a);
         }
     }
+    /* La misma app con varias formas de instalarla (CardsNX: como menú HOME,
+       como app o NXToggle) va en una fila, y la forma se elige en la ficha. */
+    const nlohmann::ordered_json familiasDatos = datosTemas(nxlinks, "familias");
+    if (familiasDatos.is_array())
+        for (const auto& f : familiasDatos) {
+            if (!f.is_object() || !f.contains("opciones") || !f["opciones"].is_array()) continue;
+            Familia fam;
+            fam.nombre = enIdioma(f, "nombre");
+            fam.desc = enIdioma(f, "desc");
+            for (const auto& o : f["opciones"]) {
+                if (!o.is_object()) continue;
+                const std::string app = enIdioma(o, "app");
+                for (int i = 0; i < (int)this->apps.size(); ++i)
+                    if (this->apps[i].nombre == app && this->apps[i].familia < 0)
+                        fam.opciones.push_back({i, enIdioma(o, "titulo"), enIdioma(o, "detalle")});
+            }
+            // En la ficha caben tres; con menos de dos no hay nada que elegir.
+            if (fam.nombre.empty() || fam.opciones.size() < 2 || fam.opciones.size() > 3) continue;
+            for (const auto& o : fam.opciones) this->apps[o.app].familia = (int)this->familias.size();
+            this->familias.push_back(fam);
+        }
     for (const char* clave : SOLO_EN_SU_SECCION) {
         if (conPestanaPorts && std::string(clave) == "apps_ports") continue;
         const auto sec = nxlinks.find(clave);
@@ -153,6 +288,7 @@ AppsPage::AppsPage(const nlohmann::ordered_json& nxlinks, const nlohmann::ordere
     }
     desinstalar::ponerManifiesto(this->manifiestoPack);
     this->releer(false);
+    this->elegirOpciones(-1);
 
     /* Botones como en Ports (6.5.2): en la lista, A «Ver» pasa a la ficha de la
        derecha; en la ficha, A instala/actualiza/abre, X elimina, Y acceso
@@ -164,13 +300,16 @@ AppsPage::AppsPage(const nlohmann::ordered_json& nxlinks, const nlohmann::ordere
             this->cerrarCategorias(true);
             return true;
         }
-        if (this->visibles().empty()) return true;
+        if (this->enPlegable()) {
+            this->alternarInstaladas();
+            return true;
+        }
+        if (!this->appElegida()) return true;
         if (!this->enPanel) {
             this->enPanel = true;
             return true;
         }
-        const auto v = this->visibles();
-        const App& a = this->apps[v[this->elegida]];
+        const App& a = *this->appElegida();
         if (a.pack < 0 && a.estado == 1 && !this->rutaAcceso().empty())
             this->abrirElegida();
         else
@@ -200,7 +339,7 @@ AppsPage::AppsPage(const nlohmann::ordered_json& nxlinks, const nlohmann::ordere
         if (this->enCats) return true;
         const std::string clave = this->chips.empty() ? "" : this->chips[this->chip].clave;
         if (!this->enPanel) {
-            if (clave == "_nuevas") this->actualizarTodas();
+            if (this->puedeActualizarTodas()) this->actualizarTodas();
             else if (clave == "_pack") {
                 const auto lista = this->packPendientes();
                 if (!lista.empty()) this->instalarDelPack(lista);
@@ -225,7 +364,7 @@ AppsPage::AppsPage(const nlohmann::ordered_json& nxlinks, const nlohmann::ordere
             this->elegirCategoria(this->catSel - 1);
             return true;
         }
-        this->elegida = std::max(0, this->elegida - 1);
+        this->mover(-1);
         return true;
     }, true);
     this->registerAction("", brls::Key::DDOWN, [this] {
@@ -233,8 +372,7 @@ AppsPage::AppsPage(const nlohmann::ordered_json& nxlinks, const nlohmann::ordere
             this->elegirCategoria(this->catSel + 1);
             return true;
         }
-        this->elegida = std::min((int)this->visibles().size() - 1, this->elegida + 1);
-        if (this->elegida < 0) this->elegida = 0;
+        this->mover(1);
         return true;
     }, true);
     this->registerAction("", brls::Key::DLEFT, [this] {
@@ -247,7 +385,7 @@ AppsPage::AppsPage(const nlohmann::ordered_json& nxlinks, const nlohmann::ordere
         return true;
     }, true);
     this->registerAction("", brls::Key::DRIGHT, [this] {
-        if (!this->enCats && !this->visibles().empty()) this->enPanel = true;
+        if (!this->enCats && this->appElegida()) this->enPanel = true;
         return true;
     }, true);
     this->registerAction("", brls::Key::L, [this] {
@@ -282,7 +420,6 @@ void AppsPage::releer(bool conPack)
     this->genInstalaciones = appUpdates::generacionInstalaciones();
     util::LecturaSwitch lectura;  // /switch se lee una vez para todas
     const nlohmann::ordered_json instaladas = appUpdates::installed();
-    int nuevas = 0;
     int pendientes = 0;
     for (auto& a : this->apps) {
         if (a.pack >= 0) {
@@ -297,17 +434,13 @@ void AppsPage::releer(bool conPack)
         a.estado = appUpdates::hasUpdate(this->nxlinks, instaladas, a.url) ? 2 : (appUpdates::isInstalled(this->nxlinks, a.url) ? 1 : 0);
         a.tengo = appUpdates::installedVersion(a.url);
         a.nueva = appUpdates::publishedVersion(this->nxlinks, a.url);
-        if (a.estado == 2) ++nuevas;
     }
-    this->nuevasCatalogo = nuevas;
-    int cuantasInstaladas = 0;
-    for (const auto& a : this->apps)
-        if (a.pack < 0 && a.soloEn.empty() && a.estado >= 1) ++cuantasInstaladas;
+    ++this->genLista;
+    const int nuevas = this->contar("_nuevas", "");
     const std::string antes = this->chips.empty() ? "" : this->chips[this->chip].clave;
     this->chips.clear();
     this->chips.push_back({"menus/inicio/apps_chip_todas"_i18n, ""});
     if (this->porSeccion.count("_recomendadas")) this->chips.push_back({"menus/inicio/apps_chip_recomendadas"_i18n, "_recomendadas"});
-    (void)cuantasInstaladas;  // «Instaladas» ya no es filtro: en Todas van agrupadas (6.5.2)
     if (nuevas) this->chips.push_back({fmt::format("menus/inicio/apps_chip_nuevas"_i18n, nuevas), "_nuevas"});
     if (!this->delPack.empty())
         this->chips.push_back({pendientes ? fmt::format("menus/apps_pack/chip"_i18n, pendientes) : "menus/apps_pack/chip_sin"_i18n, "_pack"});
@@ -378,34 +511,274 @@ bool AppsPage::pasa(const App& a, const std::string& clave, const std::string& c
     return it != this->porSeccion.end() && std::find(it->second.begin(), it->second.end(), a.nombre) != it->second.end();
 }
 
+// Una fila por app; las que son la misma con varias formas de instalarla, una sola.
+std::vector<AppsPage::Fila> AppsPage::todasLasFilas() const
+{
+    std::vector<Fila> out;
+    std::vector<bool> puesta(this->familias.size(), false);
+    for (int i = 0; i < (int)this->apps.size(); ++i) {
+        const int f = this->apps[i].familia;
+        if (f >= 0) {
+            if (puesta[f]) continue;
+            puesta[f] = true;
+        }
+        Fila fila;
+        fila.app = i;
+        fila.familia = f;
+        out.push_back(fila);
+    }
+    // En el orden de los temas, y dentro de cada uno como lo nombra el catálogo.
+    std::stable_sort(out.begin(), out.end(), [this](const Fila& x, const Fila& y) { return this->apps[x.app].orden < this->apps[y.app].orden; });
+    return out;
+}
+
+int AppsPage::estadoDe(const Fila& f) const
+{
+    if (f.familia < 0) return this->apps[f.app].estado;
+    int e = 0;
+    for (const auto& o : this->familias[f.familia].opciones) e = std::max(e, this->apps[o.app].estado);
+    return e;
+}
+
+bool AppsPage::pasaFila(const Fila& f, const std::string& clave, const std::string& cat) const
+{
+    if (f.familia < 0) return this->pasa(this->apps[f.app], clave, cat);
+    for (const auto& o : this->familias[f.familia].opciones)
+        if (this->pasa(this->apps[o.app], clave, cat)) return true;
+    return false;
+}
+
+int AppsPage::contar(const std::string& clave, const std::string& cat) const
+{
+    int n = 0;
+    for (const auto& f : this->todasLasFilas()) n += this->pasaFila(f, clave, cat);
+    return n;
+}
+
+/* Las filas de la lista con sus grupos y su lugar. Se rehace solo cuando cambia
+   el filtro, la categoría, lo instalado o si se ven las ya instaladas. */
+const std::vector<AppsPage::Fila>& AppsPage::filas()
+{
+    const std::string clave = this->chips.empty() ? "" : this->chips[this->chip].clave;
+    const std::string firma = fmt::format("{}|{}|{}|{}|{}", clave, this->categoria, this->verInstaladas, this->genLista, this->chips.size());
+    if (firma == this->firmaLista) return this->lista;
+    this->firmaLista = firma;
+    this->grupos.clear();
+    this->lista.clear();
+    if (this->chips.empty()) return this->lista;
+
+    std::vector<Fila> pasan;
+    for (const auto& f : this->todasLasFilas())
+        if (this->pasaFila(f, clave, this->categoria)) pasan.push_back(f);
+
+    if (clave == "_pack") {
+        // Las del pack van seguidas: primero lo que tiene versión nueva, después lo instalado.
+        std::stable_sort(pasan.begin(), pasan.end(), [this](const Fila& x, const Fila& y) { return this->estadoDe(x) > this->estadoDe(y); });
+        this->lista = pasan;
+    }
+    else {
+        auto agregar = [this](const std::string& titulo, Tipo tipo, const std::vector<Fila>& cuales) {
+            if (cuales.empty()) return;
+            this->grupos.push_back({titulo, tipo, (int)cuales.size()});
+            for (Fila f : cuales) {
+                f.grupo = (int)this->grupos.size() - 1;
+                this->lista.push_back(f);
+            }
+        };
+        std::vector<Fila> nuevas, instaladas, resto;
+        for (const auto& f : pasan) (this->estadoDe(f) == 2 ? nuevas : this->estadoDe(f) == 1 ? instaladas : resto).push_back(f);
+        agregar("menus/inicio/apps_grupo_actualizar"_i18n, Tipo::Nuevas, nuevas);
+
+        if (clave.empty() && this->categoria.empty()) {
+            std::vector<Fila> recientes;
+            for (const auto& f : resto)
+                if (diasDesde(this->apps[f.app].agregada) <= DIAS_RECIENTE) recientes.push_back(f);
+            std::stable_sort(recientes.begin(), recientes.end(), [this](const Fila& x, const Fila& y) { return this->apps[x.app].agregada > this->apps[y.app].agregada; });
+            if ((int)recientes.size() > MAX_RECIENTES) recientes.resize(MAX_RECIENTES);
+            agregar("menus/inicio/apps_grupo_recientes"_i18n, Tipo::Recientes, recientes);
+            for (const auto& r : recientes)
+                resto.erase(std::find_if(resto.begin(), resto.end(), [&r](const Fila& f) { return f.app == r.app; }));
+        }
+
+        // Los temas de Recomendadas nombran sus apps; lo que no esté en ninguno va con los generales.
+        if (clave == "_recomendadas")
+            for (const auto& t : this->temasRecomendados) {
+                std::vector<Fila> suyas;
+                for (const auto& n : t.apps) {
+                    const auto it = std::find_if(resto.begin(), resto.end(), [this, &n](const Fila& f) {
+                        if (this->apps[f.app].nombre == n) return true;
+                        return f.familia >= 0 &&
+                               std::any_of(this->familias[f.familia].opciones.begin(), this->familias[f.familia].opciones.end(), [this, &n](const Opcion& o) { return this->apps[o.app].nombre == n; });
+                    });
+                    if (it == resto.end()) continue;
+                    suyas.push_back(*it);
+                    resto.erase(it);
+                }
+                agregar(t.nombre, Tipo::Tema, suyas);
+            }
+        for (const auto& cat : this->categorias) {
+            if (cat.clave.empty()) continue;
+            std::vector<Fila> suyas, quedan;
+            for (const auto& f : resto) (this->apps[f.app].categoria == cat.texto ? suyas : quedan).push_back(f);
+            agregar(cat.texto, Tipo::Tema, suyas);
+            resto = quedan;
+        }
+        agregar("menus/inicio/apps_grupo_otras"_i18n, Tipo::Tema, resto);
+
+        // Lo instalado, plegado. Si no hay nada más en la lista, se ve directamente.
+        if (!instaladas.empty()) {
+            if (this->grupos.empty()) agregar("menus/inicio/apps_grupo_ya"_i18n, Tipo::Instaladas, instaladas);
+            else {
+                this->grupos.push_back({"menus/inicio/apps_grupo_ya"_i18n, Tipo::Instaladas, (int)instaladas.size()});
+                Fila plegable;
+                plegable.grupo = (int)this->grupos.size() - 1;
+                this->lista.push_back(plegable);
+                if (this->verInstaladas)
+                    for (Fila f : instaladas) {
+                        f.grupo = plegable.grupo;
+                        this->lista.push_back(f);
+                    }
+            }
+        }
+    }
+
+    float y = 0;
+    int previo = -1;
+    for (auto& f : this->lista) {
+        f.alto = f.app < 0 ? PLEGABLE : FILA;
+        if (f.grupo != previo) {
+            // La fila «Ya instaladas» hace de título: el fijo aparece recién cuando ella ya subió.
+            this->grupos[f.grupo].y = f.app < 0 ? y + PLEGABLE - CAB : y;
+            if (f.app >= 0) y += CAB;
+            previo = f.grupo;
+        }
+        f.y = y;
+        y += f.alto;
+    }
+    this->altoLista = y;
+    return this->lista;
+}
+
+AppsPage::App* AppsPage::appElegida()
+{
+    const auto& v = this->filas();
+    if (this->elegida < 0 || this->elegida >= (int)v.size() || v[this->elegida].app < 0) return nullptr;
+    return &this->apps[this->indiceDe(v[this->elegida])];
+}
+
+bool AppsPage::enPlegable()
+{
+    const auto& v = this->filas();
+    return this->elegida >= 0 && this->elegida < (int)v.size() && v[this->elegida].app < 0;
+}
+
+void AppsPage::alternarInstaladas()
+{
+    this->verInstaladas = !this->verInstaladas;
+    this->enPanel = false;
+}
+
+// Con lo que tiene versión nueva a la vista: en «Todas» y en «Con actualización», sin categoría elegida.
+bool AppsPage::puedeActualizarTodas() const
+{
+    if (this->chips.empty()) return false;
+    const std::string& clave = this->chips[this->chip].clave;
+    if (clave == "_nuevas") return true;
+    if (!clave.empty() || !this->categoria.empty()) return false;
+    return std::any_of(this->chips.begin(), this->chips.end(), [](const Chip& c) { return c.clave == "_nuevas"; });
+}
+
+/* Qué forma de cada familia queda elegida: la que tiene versión nueva, si no la
+   instalada, si no la primera. `dejar` (la que se está mirando) no se toca. */
+void AppsPage::elegirOpciones(int dejar)
+{
+    for (auto& f : this->familias) {
+        int mejor = 0;
+        bool esta = false;
+        for (int i = 0; i < (int)f.opciones.size(); ++i) {
+            if (this->apps[f.opciones[i].app].estado > this->apps[f.opciones[mejor].app].estado) mejor = i;
+            if (f.opciones[i].app == dejar) esta = true;
+        }
+        if (!esta) f.elegida = mejor;
+    }
+}
+
+/* Después de instalar o quitar algo, las filas cambian de grupo: lo elegido
+   sigue siendo la misma app. Con la ficha abierta se va con ella aunque haya
+   pasado a «Ya instaladas» (ahí se puede abrir); arriba del todo, no se mueve. */
+void AppsPage::seguir(int app)
+{
+    this->elegirOpciones(this->enPanel ? app : -1);
+    if (!this->enPanel && this->elegida == 0) return;
+    auto buscar = [this, app] {
+        const auto& v = this->filas();
+        for (int i = 0; i < (int)v.size(); ++i)
+            if (v[i].app >= 0 && (v[i].app == app || (v[i].familia >= 0 && v[i].familia == this->apps[app].familia))) return i;
+        return -1;
+    };
+    if (app >= 0) {
+        int i = buscar();
+        if (i < 0 && this->enPanel) {
+            this->verInstaladas = true;
+            i = buscar();
+        }
+        if (i >= 0) {
+            this->elegida = i;
+            return;
+        }
+        this->enPanel = false;
+    }
+    this->elegida = std::clamp(this->elegida, 0, std::max(0, (int)this->filas().size() - 1));
+}
+
+// Arriba y abajo: en la lista cambian de app; en la ficha de una con varias formas, de forma.
+void AppsPage::mover(int dir)
+{
+    const auto& v = this->filas();
+    if (v.empty()) return;
+    this->alInicio = false;
+    this->elegida = std::clamp(this->elegida, 0, (int)v.size() - 1);
+    const int familia = v[this->elegida].familia;
+    if (this->enPanel && familia >= 0) {
+        Familia& f = this->familias[familia];
+        f.elegida = std::clamp(f.elegida + dir, 0, (int)f.opciones.size() - 1);
+        return;
+    }
+    this->elegida = std::clamp(this->elegida + dir, 0, (int)v.size() - 1);
+    if (v[this->elegida].app < 0) this->enPanel = false;
+}
+
 void AppsPage::saltarGrupo(int dir)
 {
-    const auto v = this->visibles();
+    if (this->enCats) return;
+    const auto& v = this->filas();
     if (v.empty()) return;
     int i = std::clamp(this->elegida, 0, (int)v.size() - 1);
-    const int e = this->apps[v[i]].estado;
+    const int g = v[i].grupo;
     if (dir > 0) {
-        while (i < (int)v.size() && this->apps[v[i]].estado == e) ++i;
+        while (i < (int)v.size() && v[i].grupo == g) ++i;
         if (i >= (int)v.size()) return;
     }
     else {
-        // Al principio del grupo actual; si ya estaba ahi, al principio del anterior.
-        while (i > 0 && this->apps[v[i - 1]].estado == e) --i;
+        // Al principio del grupo actual; si ya estaba ahí, al principio del anterior.
+        while (i > 0 && v[i - 1].grupo == g) --i;
         if (i == this->elegida && i > 0) {
-            const int e2 = this->apps[v[i - 1]].estado;
+            const int g2 = v[i - 1].grupo;
             --i;
-            while (i > 0 && this->apps[v[i - 1]].estado == e2) --i;
+            while (i > 0 && v[i - 1].grupo == g2) --i;
         }
     }
     this->elegida = i;
+    if (v[i].app < 0) this->enPanel = false;
+    // El grupo empieza arriba de la pantalla, no al borde de abajo.
+    this->alInicio = v[i].grupo >= 0;
 }
 
 // Las pistas de abajo segun donde esta el foco (la lista o la ficha), como en Ports.
 void AppsPage::ponerHints()
 {
     const std::string clave = this->chips.empty() ? "" : this->chips[this->chip].clave;
-    const auto v = this->visibles();
-    const App* a = (this->elegida >= 0 && this->elegida < (int)v.size()) ? &this->apps[v[this->elegida]] : nullptr;
+    const App* a = this->appElegida();
     std::string hA = "menus/ports/hint_ver"_i18n, hX = "menus/ports/hint_buscar"_i18n, hY, hM = "menus/ports/hint_categoria"_i18n;
     if (this->enCats) {
         hA = "menus/apps/cat_elegir"_i18n;
@@ -413,7 +786,8 @@ void AppsPage::ponerHints()
         hM.clear();
     }
     else if (!this->enPanel) {
-        if (clave == "_nuevas") hY = "menus/inicio/apps_actualizar_todas"_i18n;
+        if (this->enPlegable()) hA = this->verInstaladas ? "menus/inicio/apps_ocultar"_i18n : "menus/inicio/apps_mostrar"_i18n;
+        if (this->puedeActualizarTodas()) hY = "menus/inicio/apps_actualizar_todas"_i18n;
         else if (clave == "_pack" && !this->packPendientes().empty()) hY = "menus/apps_pack/todas_accion"_i18n;
     }
     else {
@@ -451,9 +825,9 @@ std::string AppsPage::textoAccion(const App& a)
 
 void AppsPage::abrirElegida()
 {
-    const auto v = this->visibles();
-    if (this->elegida < 0 || this->elegida >= (int)v.size() || this->rutaAcceso().empty()) return;
-    util::abrirAppInstalada(this->rutaAcceso(), this->apps[v[this->elegida]].nombre, "");
+    const App* a = this->appElegida();
+    if (!a || this->rutaAcceso().empty()) return;
+    util::abrirAppInstalada(this->rutaAcceso(), a->nombre, "");
 }
 
 void AppsPage::actualizarTodas()
@@ -466,28 +840,16 @@ void AppsPage::actualizarTodas()
     ColaPage::abrir();
 }
 
-std::vector<int> AppsPage::visibles() const
-{
-    std::vector<int> out;
-    if (this->chips.empty()) return out;
-    const std::string& clave = this->chips[this->chip].clave;
-    for (int i = 0; i < (int)this->apps.size(); ++i)
-        if (this->pasa(this->apps[i], clave, this->categoria)) out.push_back(i);
-    // Primero lo que tiene version nueva, despues lo instalado (cada grupo con su titulo).
-    std::stable_sort(out.begin(), out.end(), [this](int x, int y) { return this->apps[x].estado > this->apps[y].estado; });
-    return out;
-}
-
 void AppsPage::instalar()
 {
-    const auto v = this->visibles();
-    if (this->elegida < 0 || this->elegida >= (int)v.size()) return;
-    if (this->apps[v[this->elegida]].pack >= 0) {
-        this->instalarDelPack({this->delPack[this->apps[v[this->elegida]].pack]});
+    const App* a = this->appElegida();
+    if (!a) return;
+    if (a->pack >= 0) {
+        this->instalarDelPack({this->delPack[a->pack]});
         return;
     }
-    const std::string& nombre = this->apps[v[this->elegida]].nombre;
-    const std::string& soloEn = this->apps[v[this->elegida]].soloEn;
+    const std::string& nombre = a->nombre;
+    const std::string& soloEn = a->soloEn;
     ListDownloadTab*& lista = soloEn.empty() ? this->oculto : this->ocultosSeccion[soloEn];
     if (!lista) {
         util::LecturaSwitch lectura;  // /switch se lee una vez para toda la lista
@@ -548,9 +910,9 @@ void AppsPage::instalarDelPack(const std::vector<appsPack::App>& lista)
 // La elegida, si está instalada y se puede eliminar (las del pack no: ahí son del pack).
 const AppsPage::App* AppsPage::elegidaEliminable()
 {
-    const auto v = this->visibles();
-    if (this->elegida < 0 || this->elegida >= (int)v.size()) return nullptr;
-    const App& a = this->apps[v[this->elegida]];
+    const App* elegida = this->appElegida();
+    if (!elegida) return nullptr;
+    const App& a = *elegida;
     if (a.pack >= 0 || a.estado < 1) return nullptr;
     if (a.url != this->eliminableUrl || this->eliminableGen != this->genInstalaciones) {
         this->eliminableUrl = a.url;
@@ -565,8 +927,8 @@ const AppsPage::App* AppsPage::elegidaEliminable()
    pack quedan fuera: ahí Y es «Actualizar todas». */
 const std::string& AppsPage::rutaAcceso()
 {
-    const auto v = this->visibles();
-    const int indice = (this->elegida >= 0 && this->elegida < (int)v.size()) ? v[this->elegida] : -1;
+    const App* elegida = this->appElegida();
+    const int indice = elegida ? (int)(elegida - this->apps.data()) : -1;
     if (indice != this->accesoDe || this->accesoGen != this->genInstalaciones) {
         this->accesoDe = indice;
         this->accesoGen = this->genInstalaciones;
@@ -582,10 +944,10 @@ const std::string& AppsPage::rutaAcceso()
 void AppsPage::crearAcceso()
 {
     const std::string ruta = this->rutaAcceso();
-    const auto v = this->visibles();
-    if (ruta.empty() || this->elegida < 0 || this->elegida >= (int)v.size()) return;
+    const App* a = this->appElegida();
+    if (ruta.empty() || !a) return;
     brls::StagedAppletFrame* frame = new MarcoEtapas();
-    frame->setTitle(this->apps[v[this->elegida]].nombre);
+    frame->setTitle(a->nombre);
     auto mensaje = std::make_shared<std::string>();
     frame->addStage(new WorkerPage(frame, "menus/apps/forwarder_creating"_i18n, [ruta, mensaje]() {
         *mensaje = ListDownloadTab::crearAcceso(ruta);
@@ -621,9 +983,149 @@ int AppsPage::icono(NVGcontext* vg, App& app)
     return app.imagen;
 }
 
+void AppsPage::cuadroIcono(NVGcontext* vg, App& app, const std::string& nombre, float ix, float iy, float lado, float radio)
+{
+    const int img = this->icono(vg, app);
+    nvgBeginPath(vg);
+    nvgRoundedRect(vg, ix, iy, lado, lado, radio);
+    if (img > 0)
+        nvgFillPaint(vg, nvgImagePattern(vg, ix, iy, lado, lado, 0, img, this->getAlpha()));
+    else
+        nvgFillColor(vg, this->a(oqb::velo(30)));
+    nvgFill(vg);
+    if (img > 0) return;
+    nvgFontSize(vg, lado * 0.32f);
+    nvgFillColor(vg, this->a(brls::Application::getTheme()->textColor));
+    nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+    nvgBeginPath(vg);
+    nvgText(vg, ix + lado / 2, iy + lado / 2, iniciales(nombre).c_str(), nullptr);
+    nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+}
+
+// Lo que guarda la fila «Ya instaladas», con el filtro y la categoría de ahora.
+std::vector<AppsPage::Fila> AppsPage::instaladasDeLaLista() const
+{
+    std::vector<Fila> out;
+    const std::string clave = this->chips.empty() ? "" : this->chips[this->chip].clave;
+    for (const auto& f : this->todasLasFilas())
+        if (this->pasaFila(f, clave, this->categoria) && this->estadoDe(f) == 1) out.push_back(f);
+    return out;
+}
+
+void AppsPage::filaPlegable(NVGcontext* vg, const Fila& f, float lx, float fy, float lw, float top, float bot, bool sel, bool conFoco, brls::FrameContext* ctx)
+{
+    const float cy = fy + 8.0f, ch = 52.0f, medio = cy + ch / 2;
+    Desliz::zona(this, lx, cy, lw, ch, top, bot, [this, &f] {
+        if (this->enCats) this->cerrarCategorias(true);
+        this->elegida = (int)(&f - this->lista.data());
+        this->alInicio = false;
+        this->alternarInstaladas();
+    });
+    const bool marcada = sel && conFoco && !this->enCats;
+    nvgBeginPath(vg);
+    nvgRoundedRect(vg, lx + 0.5f, cy + 0.5f, lw - 1.0f, ch - 1.0f, 12.0f);
+    nvgFillColor(vg, this->a(oqb::tarjeta()));
+    nvgFill(vg);
+    nvgStrokeColor(vg, this->a(marcada ? ctx->theme->highlightColor1 : ctx->theme->sidebarSeparatorColor));
+    nvgStrokeWidth(vg, marcada ? 2.5f : 1.0f);
+    nvgStroke(vg);
+    const Grupo& g = this->grupos[f.grupo];
+    nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+    nvgFontSize(vg, 17.0f);
+    nvgFillColor(vg, this->a(ctx->theme->textColor));
+    nvgBeginPath(vg);
+    float tx = nvgText(vg, lx + 20.0f, medio + 1.0f, g.titulo.c_str(), nullptr) + 10.0f;
+    nvgFontSize(vg, 14.0f);
+    nvgFillColor(vg, this->a(ctx->theme->descriptionColor));
+    nvgBeginPath(vg);
+    tx = nvgText(vg, tx, medio + 1.0f, std::to_string(g.cuantos).c_str(), nullptr);
+    if (!this->verInstaladas) {
+        const auto suyas = this->instaladasDeLaLista();
+        const int n = std::min<int>({6, (int)suyas.size(), (int)((lx + lw - 54.0f - tx - 20.0f) / 36.0f)});
+        for (int i = 0; i < n; ++i) {
+            App& a = this->apps[this->indiceDe(suyas[i])];
+            this->cuadroIcono(vg, a, a.nombre, lx + lw - 54.0f - (n - i) * 36.0f, medio - 14.0f, 28.0f, 7.0f);
+        }
+    }
+    const float fx = lx + lw - 28.0f, d = this->verInstaladas ? -3.0f : 3.0f;
+    nvgBeginPath(vg);
+    nvgMoveTo(vg, fx - 6.0f, medio - d);
+    nvgLineTo(vg, fx, medio + d);
+    nvgLineTo(vg, fx + 6.0f, medio - d);
+    nvgStrokeColor(vg, this->a(ctx->theme->descriptionColor));
+    nvgStrokeWidth(vg, 2.0f);
+    nvgStroke(vg);
+}
+
+void AppsPage::fichaInstaladas(NVGcontext* vg, float fx, float y, float fw, float height, brls::FrameContext* ctx)
+{
+    const float px = fx + 28.0f, pw = fw - 56.0f;
+    const NVGcolor texto = this->a(ctx->theme->textColor), tenue = this->a(ctx->theme->descriptionColor);
+    nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
+    nvgFontSize(vg, 24.0f);
+    nvgFillColor(vg, texto);
+    nvgBeginPath(vg);
+    nvgText(vg, px, y + 30.0f, "menus/inicio/apps_grupo_ya"_i18n.c_str(), nullptr);
+    nvgFontSize(vg, 16.0f);
+    nvgTextLineHeight(vg, 1.35f);
+    nvgFillColor(vg, tenue);
+    const std::string t = "menus/inicio/apps_ya_texto"_i18n;
+    float caja[4];
+    nvgTextBoxBounds(vg, px, y + 72.0f, pw, t.c_str(), nullptr, caja);
+    nvgBeginPath(vg);
+    nvgTextBox(vg, px, y + 72.0f, pw, t.c_str(), nullptr);
+    float py = caja[3] + 16.0f;
+    const auto suyas = this->instaladasDeLaLista();
+    const float boton = y + height - 24.0f - 46.0f;
+    int i = 0;
+    for (; i < (int)suyas.size() && i < 6 && py + 36.0f < boton - 40.0f; ++i, py += 50.0f) {
+        App& a = this->apps[this->indiceDe(suyas[i])];
+        const std::string& nombre = suyas[i].familia >= 0 ? this->familias[suyas[i].familia].nombre : a.nombre;
+        this->cuadroIcono(vg, a, nombre, px, py, 36.0f, 8.0f);
+        nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+        nvgFontSize(vg, 16.0f);
+        nvgFillColor(vg, texto);
+        nvgBeginPath(vg);
+        nvgText(vg, px + 48.0f, py + 18.0f, cortar(vg, nombre, pw - 48.0f).c_str(), nullptr);
+    }
+    if (i < (int)suyas.size()) {
+        nvgFontSize(vg, 14.0f);
+        nvgFillColor(vg, tenue);
+        nvgBeginPath(vg);
+        nvgText(vg, px, py + 8.0f, fmt::format("menus/inicio/apps_ya_mas"_i18n, suyas.size() - i).c_str(), nullptr);
+    }
+    // El botón, como el principal de la ficha.
+    this->touchZone(px, boton, pw, 46.0f, [this] { this->alternarInstaladas(); });
+    const NVGcolor sobre = this->a(oqb::oscuro() ? oqb::sobreAcento() : nvgRGB(255, 255, 255));
+    nvgBeginPath(vg);
+    nvgRoundedRect(vg, px + 0.5f, boton + 0.5f, pw - 1.0f, 45.0f, 12.0f);
+    nvgFillColor(vg, this->a(oqb::esmeralda()));
+    nvgFill(vg);
+    nvgBeginPath(vg);
+    nvgCircle(vg, px + 30.0f, boton + 23.0f, 12.0f);
+    nvgFillColor(vg, sobre);
+    nvgFill(vg);
+    nvgFontSize(vg, 14.0f);
+    nvgFillColor(vg, this->a(oqb::esmeralda()));
+    nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+    nvgBeginPath(vg);
+    nvgText(vg, px + 30.0f, boton + 24.0f, "A", nullptr);
+    nvgFontSize(vg, 17.0f);
+    nvgFillColor(vg, sobre);
+    nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+    nvgBeginPath(vg);
+    nvgText(vg, px + 52.0f, boton + 24.0f, (this->verInstaladas ? "menus/inicio/apps_ocultar_todas"_i18n : "menus/inicio/apps_mostrar_todas"_i18n).c_str(), nullptr);
+    nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
+}
+
 void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned height, brls::Style* style, brls::FrameContext* ctx)
 {
-    if (appUpdates::generacionInstalaciones() != this->genInstalaciones) this->releer();
+    if (appUpdates::generacionInstalaciones() != this->genInstalaciones) {
+        const App* antes = this->appElegida();
+        const int seguida = antes ? (int)(antes - this->apps.data()) : -1;
+        this->releer();
+        this->seguir(seguida);
+    }
     // ZL/ZR: saltar al grupo anterior/siguiente, como en Ports (6.5.2).
     padUpdate(&this->pad);
     if (this->isFocused()) {
@@ -699,6 +1201,8 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
         nvgText(vg, tx, py + h / 2 + 1, cortar(vg, t, px + w - 8.0f - tx).c_str(), nullptr);
     };
     {
+        size_t totalFilas = this->apps.size() - this->delPack.size();
+        for (const auto& f : this->familias) totalFilas -= f.opciones.size() - 1;
         std::string catNombre = "menus/inicio/apps_categorias"_i18n;  // sin elegir: «Categorías»
         for (const auto& c : this->categorias)
             if (!this->categoria.empty() && c.clave == this->categoria) catNombre = c.texto;
@@ -716,7 +1220,7 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
         nvgFillColor(vg, tenue);
         nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
         nvgBeginPath(vg);
-        nvgText(vg, bx + 16.0f, ly + 22.0f, cortar(vg, fmt::format("menus/inicio/apps_buscar_en"_i18n, this->apps.size() - this->delPack.size()), bw - 24.0f).c_str(), nullptr);
+        nvgText(vg, bx + 16.0f, ly + 22.0f, cortar(vg, fmt::format("menus/inicio/apps_buscar_en"_i18n, totalFilas), bw - 24.0f).c_str(), nullptr);
         chipDe(lx + lw - cw, ly, cw, 44.0f, catNombre, this->enCats || !this->categoria.empty(), [this] {
             if (this->enCats) this->cerrarCategorias(true);
             else this->abrirCategorias();
@@ -798,70 +1302,113 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
     }
 
     // La lista.
-    const auto v = this->visibles();
+    const auto& v = this->filas();
     if (this->elegida >= (int)v.size()) this->elegida = std::max(0, (int)v.size() - 1);
-    const float fila = 64.0f, cab = 36.0f;
-    /* En «Todas» e «Instaladas», cada grupo con su título (6.5.2): con versión
-       nueva, instaladas y sin instalar. `arriba[i]`: donde empieza la fila i. */
-    const bool conGrupos = this->chips[this->chip].clave != "_pack";
-    std::vector<float> arriba(v.size());
-    std::vector<int> grupoEn(v.size(), -1);  // la fila i abre un grupo (su estado) o -1
-    std::map<int, int> cuantos;
-    for (int i : v) ++cuantos[this->apps[i].estado];
-    {
-        float yy = 0;
-        int previo = -1;
-        for (int idx = 0; idx < (int)v.size(); ++idx) {
-            const int e = this->apps[v[idx]].estado;
-            if (conGrupos && cuantos.size() > 1 && e != previo) {
-                grupoEn[idx] = e;
-                yy += cab;
-            }
-            previo = e;
-            arriba[idx] = yy;
-            yy += fila;
-        }
-        this->altoLista = yy;
-    }
+    const bool conGrupos = !this->grupos.empty();
+    const float cab = conGrupos ? CAB : 0.0f;  // el título fijo tapa esto de arriba
     // Desplazamiento suave: en pixeles, con inercia al soltar.
     const float alto = y + height - 10.0f - ly;
     if (!v.empty()) {
-        const float sy = arriba[this->elegida] - (grupoEn[this->elegida] >= 0 ? cab : 0);
-        this->desliz.paso(this->altoLista - alto, sy, arriba[this->elegida] + fila, alto);
+        const Fila& f = v[this->elegida];
+        const float sy = f.y - cab;
+        this->desliz.paso(this->altoLista - alto, sy, this->alInicio ? sy + alto : f.y + f.alto, alto);
     }
     if (!this->desliz.libre() && !v.empty()) {
         int pri = 0, ult = (int)v.size() - 1;
-        while (pri < (int)v.size() - 1 && arriba[pri] < this->desliz.limitada() - 0.5f) ++pri;
-        while (ult > pri && arriba[ult] + fila > this->desliz.limitada() + alto + 0.5f) --ult;
+        while (pri < (int)v.size() - 1 && v[pri].y < this->desliz.limitada() + cab - 0.5f) ++pri;
+        while (ult > pri && v[ult].y + v[ult].alto > this->desliz.limitada() + alto + 0.5f) --ult;
         this->elegida = std::clamp(this->elegida, pri, ult);
+        this->alInicio = false;
     }
-    nvgSave(vg);
-    nvgScissor(vg, x, ly, width - panel, y + height - ly);
-    for (int idx = 0; idx < (int)v.size(); ++idx) {
-        App& a = this->apps[v[idx]];
-        const float fy = ly + arriba[idx] - this->desliz.pos;
-        if (fy >= ly + alto + 10.0f) break;
-        if (fy + fila < ly - cab) continue;
-        // El titulo del grupo, encima de su primera fila.
-        if (grupoEn[idx] >= 0) {
-            const int e = grupoEn[idx];
-            const std::string t = fmt::format(e == 2 ? "menus/inicio/apps_grupo_nuevas"_i18n : e == 1 ? "menus/inicio/apps_grupo_instaladas"_i18n : "menus/inicio/apps_grupo_resto"_i18n, cuantos[e]);
-            nvgFontSize(vg, 13.0f);
-            nvgTextLetterSpacing(vg, 1.0f);
-            nvgFillColor(vg, this->a(e == 2 ? oqb::doradoTexto() : e == 1 ? oqb::verdeTexto() : oqb::grisTexto()));
+    /* El título de un grupo, con su número y una raya hasta el borde. El de
+       arriba lleva su botón: Y actualizar todas, o ZL/ZR para cambiar de tema. */
+    auto titulo = [&](const Grupo& g, float ty, bool deArriba) {
+        // Las filas pasan por debajo: con fondo propio.
+        if (deArriba && this->desliz.pos > 0.5f) {
+            nvgBeginPath(vg);
+            nvgRect(vg, x + 1.0f, ty, width - panel - 1.0f, CAB);
+            nvgFillColor(vg, this->a(ctx->theme->backgroundColorRGB));
+            nvgFill(vg);
+        }
+        const float my = ty + 18.5f;
+        NVGcolor color = g.tipo == Tipo::Nuevas ? oqb::doradoTexto() : ctx->theme->activeTabColor;
+        if (g.tipo != Tipo::Nuevas) color.a *= oqb::oscuro() ? 0.72f : 0.95f;
+        nvgFontSize(vg, 13.5f);
+        nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+        nvgTextLetterSpacing(vg, 1.3f);
+        nvgFillColor(vg, this->a(color));
+        nvgBeginPath(vg);
+        const std::string t = mayusculas(g.titulo), n = std::to_string(g.cuantos);
+        float desde = nvgText(vg, lx + 12.0f, my, t.c_str(), nullptr) + 7.0f;
+        nvgTextLetterSpacing(vg, 0.0f);
+        nvgFillColor(vg, tenue);
+        nvgBeginPath(vg);
+        desde = nvgText(vg, desde, my, n.c_str(), nullptr) + 14.0f;
+
+        float hasta = lx + lw - 12.0f;
+        auto accion = [&](const std::vector<std::string>& teclas, const std::string& que, std::function<void()> tocar) {
+            nvgFontSize(vg, 14.0f);
+            const float w = nvgTextBounds(vg, 0, 0, que.c_str(), nullptr, nullptr);
+            float tx = hasta - w;
+            nvgFillColor(vg, texto);
             nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
             nvgBeginPath(vg);
-            nvgText(vg, lx + 12.0f, fy - cab / 2 + 4.0f, t.c_str(), nullptr);
-            nvgTextLetterSpacing(vg, 0.0f);
+            nvgText(vg, tx, my, que.c_str(), nullptr);
+            tx -= 8.0f;
+            for (int i = (int)teclas.size() - 1; i >= 0; --i) {
+                const float tw = teclas[i].size() > 1 ? 30.0f : 20.0f;
+                nvgBeginPath(vg);
+                nvgRoundedRect(vg, tx - tw, my - 10.0f, tw, 20.0f, teclas[i].size() > 1 ? 6.0f : 10.0f);
+                nvgFillColor(vg, texto);
+                nvgFill(vg);
+                nvgFontSize(vg, 13.0f);
+                nvgFillColor(vg, this->a(ctx->theme->backgroundColorRGB));
+                nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+                nvgBeginPath(vg);
+                nvgText(vg, tx - tw / 2, my + 0.5f, teclas[i].c_str(), nullptr);
+                tx -= tw + 4.0f;
+            }
+            if (tocar) this->touchZone(tx, ty, hasta - tx, CAB, tocar);
+            hasta = tx - 8.0f;
+        };
+        if (g.tipo == Tipo::Nuevas && this->puedeActualizarTodas())
+            accion({"Y"}, "menus/inicio/apps_actualizar_todas"_i18n, [this] {
+                if (!this->enCats) this->actualizarTodas();
+            });
+        else if (deArriba && this->grupos.size() > 1)
+            accion({"ZL", "ZR"}, "menus/inicio/apps_cambiar_tema"_i18n, nullptr);
+        if (desde < hasta) {
+            nvgBeginPath(vg);
+            nvgRect(vg, desde, my, hasta - desde, 1.0f);
+            nvgFillColor(vg, this->a(nvgLerpRGBA(borde, ctx->theme->textColor, 0.14f)));
+            nvgFill(vg);
         }
+        nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+    };
+    nvgSave(vg);
+    nvgScissor(vg, x, ly, width - panel, y + height - ly);
+    const float corte = ly + (this->desliz.pos > 0.5f ? cab : 0.0f);  // de aquí para arriba manda el título fijo
+    for (int idx = 0; idx < (int)v.size(); ++idx) {
+        const float fila = v[idx].alto;
+        const float fy = ly + v[idx].y - this->desliz.pos;
+        if (fy >= ly + alto + 10.0f) break;
+        if (fy + fila < ly) continue;
+        if (v[idx].app < 0) {
+            this->filaPlegable(vg, v[idx], lx, fy, lw, corte, ly + alto + 10.0f, idx == this->elegida, conFoco, ctx);
+            continue;
+        }
+        App& a = this->apps[this->indiceDe(v[idx])];
+        const Familia* fam = v[idx].familia >= 0 ? &this->familias[v[idx].familia] : nullptr;
+        const int estado = this->estadoDe(v[idx]);
         const bool sel = idx == this->elegida;
         // Tocar una app la elige; tocarla otra vez (o el botón de la ficha) la instala.
-        Desliz::zona(this, lx, fy, lw, fila, ly, ly + alto + 10.0f, [this, idx, pulsar] {
+        Desliz::zona(this, lx, fy, lw, fila, corte, ly + alto + 10.0f, [this, idx] {
             if (this->enCats) this->cerrarCategorias(true);
             if (this->elegida == idx) this->enPanel = true;
             else {
                 this->elegida = idx;
                 this->enPanel = false;
+                this->alInicio = false;
             }
         });
         if (sel) {
@@ -876,25 +1423,10 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
             }
         }
         const float lado = 44.0f, ix = lx + 12.0f, iy = fy + (fila - lado) / 2;
-        const int img = this->icono(vg, a);
-        nvgBeginPath(vg);
-        nvgRoundedRect(vg, ix, iy, lado, lado, 10.0f);
-        if (img > 0)
-            nvgFillPaint(vg, nvgImagePattern(vg, ix, iy, lado, lado, 0, img, this->getAlpha()));
-        else
-            nvgFillColor(vg, this->a(oqb::velo(30)));
-        nvgFill(vg);
-        if (img <= 0) {
-            nvgFontSize(vg, 14.0f);
-            nvgFillColor(vg, texto);
-            nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
-            nvgBeginPath(vg);
-            nvgText(vg, ix + lado / 2, iy + lado / 2, iniciales(a.nombre).c_str(), nullptr);
-            nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
-        }
+        this->cuadroIcono(vg, a, fam ? fam->nombre : a.nombre, ix, iy, lado, 10.0f);
         // Estado a la derecha.
         const bool incompleta = a.pack >= 0 && this->delPack[a.pack].estado == appsPack::Incompleta;
-        const std::string est = incompleta ? "menus/apps_pack/incompleta"_i18n : a.estado == 2 ? "menus/apps/new_version"_i18n : (a.estado == 1 ? "menus/apps/installed"_i18n : "menus/inicio/apps_sin_instalar"_i18n);
+        const std::string est = incompleta ? "menus/apps_pack/incompleta"_i18n : estado == 2 ? "menus/apps/new_version"_i18n : estado == 1 ? "menus/apps/installed"_i18n : fam ? fmt::format("menus/inicio/apps_opciones"_i18n, fam->opciones.size()) : "menus/inicio/apps_sin_instalar"_i18n;
         nvgFontSize(vg, 13.0f);
         const float ew = nvgTextBounds(vg, 0, 0, est.c_str(), nullptr, nullptr) + 20.0f;
         float ex = lx + lw - 14.0f - ew;
@@ -915,9 +1447,9 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
         else {
         nvgBeginPath(vg);
         nvgRoundedRect(vg, ex, fy + fila / 2 - 13, ew, 26.0f, 13.0f);
-        nvgFillColor(vg, this->a(a.estado == 2 ? nvgRGBA(230, 185, 92, oqb::oscuro() ? 46 : 70) : (a.estado == 1 ? nvgRGBA(52, 213, 131, 46) : oqb::velo(16))));
+        nvgFillColor(vg, this->a(estado == 2 ? nvgRGBA(230, 185, 92, oqb::oscuro() ? 46 : 70) : (estado == 1 ? nvgRGBA(52, 213, 131, 46) : oqb::velo(16))));
         nvgFill(vg);
-        nvgFillColor(vg, this->a(a.estado == 2 ? oqb::doradoTexto() : (a.estado == 1 ? oqb::verdeTexto() : oqb::grisTexto())));
+        nvgFillColor(vg, this->a(estado == 2 ? oqb::doradoTexto() : (estado == 1 ? oqb::verdeTexto() : oqb::grisTexto())));
         nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
         nvgBeginPath(vg);
         nvgText(vg, ex + ew / 2, fy + fila / 2 + 1, est.c_str(), nullptr);
@@ -927,11 +1459,38 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
         nvgFontSize(vg, 18.0f);
         nvgFillColor(vg, texto);
         nvgBeginPath(vg);
-        nvgText(vg, tx, fy + 22.0f, cortar(vg, a.nombre, tw).c_str(), nullptr);
+        nvgText(vg, tx, fy + 22.0f, cortar(vg, fam ? fam->nombre : a.nombre, tw).c_str(), nullptr);
         nvgFontSize(vg, 13.0f);
+        // Debajo, qué hace la app: el tema ya está en el título. Fuera de los temas, cuál es el suyo.
+        const Tipo tipo = v[idx].grupo >= 0 ? this->grupos[v[idx].grupo].tipo : Tipo::Instaladas;
+        const std::string& desc = fam ? fam->desc : a.desc;
+        std::string debajo = tipo == Tipo::Tema && !desc.empty() ? desc : a.categoria;
+        std::replace(debajo.begin(), debajo.end(), '\n', ' ');
+        float dx = tx;
+        if (tipo == Tipo::Recientes) {
+            nvgFillColor(vg, this->a(ctx->theme->activeTabColor));
+            nvgBeginPath(vg);
+            dx = nvgText(vg, tx, fy + 44.0f, hace(this->apps[v[idx].app].agregada).c_str(), nullptr);
+            debajo = "  ·  " + debajo;
+        }
         nvgFillColor(vg, tenue);
         nvgBeginPath(vg);
-        nvgText(vg, tx, fy + 44.0f, cortar(vg, a.categoria, tw).c_str(), nullptr);
+        nvgText(vg, dx, fy + 44.0f, cortar(vg, debajo, tx + tw - dx).c_str(), nullptr);
+    }
+    // Los títulos, encima de las filas: el del grupo que se está viendo queda fijo arriba.
+    if (conGrupos && !v.empty()) {
+        int actual = 0;
+        for (int g = 1; g < (int)this->grupos.size(); ++g)
+            if (this->grupos[g].y <= this->desliz.pos + 0.5f) actual = g;
+        for (int g = actual + 1; g < (int)this->grupos.size(); ++g) {
+            const float ty = ly + this->grupos[g].y - this->desliz.pos;
+            if (ty > y + height) break;
+            if (this->grupos[g].tipo != Tipo::Instaladas) titulo(this->grupos[g], ty, false);
+        }
+        // El siguiente lo empuja hacia arriba al llegar. Estirando la lista desde arriba, baja con ella.
+        float ty = std::max(ly, ly + this->grupos[actual].y - this->desliz.pos);
+        if (actual + 1 < (int)this->grupos.size()) ty = std::min(ty, ly + this->grupos[actual + 1].y - this->desliz.pos - CAB);
+        titulo(this->grupos[actual], ty, true);
     }
     if (v.empty()) {
         nvgFontSize(vg, 17.0f);
@@ -959,7 +1518,7 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
         nvgStrokeWidth(vg, 2.5f);
         nvgStroke(vg);
     }
-    if (v.empty()) this->enPanel = false;
+    if (!this->appElegida()) this->enPanel = false;
     if (this->enCats) {
         // El selector de categorías ocupa la ficha; cada una con cuántas apps tiene con el filtro de arriba.
         const float px = fx + 28.0f, pw = fw - 56.0f;
@@ -991,9 +1550,7 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
                 nvgFillColor(vg, this->a(oqb::esmeralda()));
                 nvgFill(vg);
             }
-            int n = 0;
-            for (const auto& a : this->apps)
-                if (this->pasa(a, clave, this->categorias[i].clave)) ++n;
+            const int n = this->contar(clave, this->categorias[i].clave);
             nvgFontSize(vg, 17.0f);
             nvgFillColor(vg, sel ? texto : tenue);
             nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
@@ -1007,8 +1564,12 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
         }
         nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
     }
-    else if (this->elegida < (int)v.size()) {
-        App& a = this->apps[v[this->elegida]];
+    else if (this->enPlegable())
+        this->fichaInstaladas(vg, fx, y, fw, height, ctx);
+    else if (App* elegidaApp = this->appElegida()) {
+        App& a = *elegidaApp;
+        Familia* fam = v[this->elegida].familia >= 0 ? &this->familias[v[this->elegida].familia] : nullptr;
+        const std::string& nombre = fam ? fam->nombre : a.nombre;
         const float px = fx + 28.0f, pw = fw - 56.0f;
         float py = y + 30.0f;
         const int img = this->icono(vg, a);
@@ -1027,7 +1588,7 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
             float tam = 22.0f;
             {
                 std::string palabra, larga;
-                for (char c : a.nombre + " ") {
+                for (char c : nombre + " ") {
                     if (c == ' ') {
                         if (palabra.size() > larga.size()) larga = palabra;
                         palabra.clear();
@@ -1043,11 +1604,11 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
             nvgFillColor(vg, texto);
             float caja[4];
             nvgTextLineHeight(vg, 1.15f);
-            nvgTextBoxBounds(vg, tx, py + 8.0f, tw, a.nombre.c_str(), nullptr, caja);
+            nvgTextBoxBounds(vg, tx, py + 8.0f, tw, nombre.c_str(), nullptr, caja);
             const float ny = caja[3] - caja[1] > 60.0f ? py : py + 8.0f;
             nvgBeginPath(vg);
-            nvgTextBox(vg, tx, ny, tw, a.nombre.c_str(), nullptr);
-            nvgTextBoxBounds(vg, tx, ny, tw, a.nombre.c_str(), nullptr, caja);
+            nvgTextBox(vg, tx, ny, tw, nombre.c_str(), nullptr);
+            nvgTextBoxBounds(vg, tx, ny, tw, nombre.c_str(), nullptr, caja);
             nvgFontSize(vg, 15.0f);
             nvgFillColor(vg, tenue);
             nvgBeginPath(vg);
@@ -1055,8 +1616,22 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
         }
         py += lado + 18.0f;
         const appsPack::App* p = a.pack >= 0 ? &this->delPack[a.pack] : nullptr;
-        const std::string desc = p ? "menus/apps_pack/desc"_i18n + (p->reinicio ? " " + "menus/apps_pack/desc_reinicio"_i18n : "") : a.desc;
-        if (!desc.empty()) {
+        const std::string desc = p ? "menus/apps_pack/desc"_i18n + (p->reinicio ? " " + "menus/apps_pack/desc_reinicio"_i18n : "") : fam ? fam->desc : a.desc;
+        if (!desc.empty() && fam) {
+            // Con las formas de instalarla debajo, la descripción no pasa de cuatro líneas.
+            nvgFontSize(vg, 16.0f);
+            nvgFillColor(vg, texto);
+            NVGtextRow renglon[4];
+            const int n = nvgTextBreakLines(vg, desc.c_str(), nullptr, pw, renglon, 4);
+            for (int i = 0; i < n; ++i) {
+                std::string t(renglon[i].start, renglon[i].end);
+                if (i == 3 && *renglon[i].next) t = cortar(vg, t + " " + renglon[i].next, pw);
+                nvgBeginPath(vg);
+                nvgText(vg, px, py + i * 21.6f, t.c_str(), nullptr);
+            }
+            py += n * 21.6f + 10.0f;
+        }
+        else if (!desc.empty()) {
             nvgFontSize(vg, 16.0f);
             nvgTextLineHeight(vg, 1.35f);
             nvgFillColor(vg, this->a(ctx->theme->textColor));
@@ -1080,13 +1655,81 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
             nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
             py += 27.0f;
         };
-        dato("menus/inicio/apps_tienes"_i18n, a.tengo, texto);
+        if (fam) {
+            // Cómo instalarla: arriba y abajo cambian, y el botón de abajo actúa sobre la marcada.
+            NVGcolor color = ctx->theme->activeTabColor;
+            color.a *= oqb::oscuro() ? 0.72f : 0.95f;
+            nvgFontSize(vg, 13.0f);
+            nvgTextLetterSpacing(vg, 1.1f);
+            nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
+            nvgFillColor(vg, this->a(color));
+            nvgBeginPath(vg);
+            nvgText(vg, px, py, "menus/inicio/apps_elige"_i18n.c_str(), nullptr);
+            nvgTextLetterSpacing(vg, 0.0f);
+            py += 21.0f;
+            for (int i = 0; i < (int)fam->opciones.size(); ++i) {
+                const Opcion& o = fam->opciones[i];
+                const App& suya = this->apps[o.app];
+                const bool marcada = i == fam->elegida;
+                const float oh = 56.0f;
+                this->touchZone(px, py, pw, oh, [this, fam, i] {
+                    if (this->enCats) this->cerrarCategorias(true);
+                    fam->elegida = i;
+                    this->enPanel = true;
+                });
+                nvgBeginPath(vg);
+                nvgRoundedRect(vg, px + 0.5f, py + 0.5f, pw - 1.0f, oh - 1.0f, 12.0f);
+                nvgFillColor(vg, marcada ? this->a(oqb::tarjetaElegida()) : fondo);
+                nvgFill(vg);
+                nvgStrokeColor(vg, marcada ? this->a(oqb::esmeralda()) : borde);
+                nvgStrokeWidth(vg, marcada ? 2.0f : 1.0f);
+                nvgStroke(vg);
+                nvgBeginPath(vg);
+                nvgCircle(vg, px + 24.0f, py + oh / 2, 8.0f);
+                nvgStrokeColor(vg, marcada ? this->a(oqb::esmeralda()) : tenue);
+                nvgStrokeWidth(vg, 2.0f);
+                nvgStroke(vg);
+                if (marcada) {
+                    nvgBeginPath(vg);
+                    nvgCircle(vg, px + 24.0f, py + oh / 2, 4.0f);
+                    nvgFillColor(vg, this->a(oqb::esmeralda()));
+                    nvgFill(vg);
+                }
+                // Lo que ya está en la consola lo dice a la derecha.
+                float libre = pw - 44.0f - 14.0f;
+                if (suya.estado >= 1) {
+                    const std::string e = suya.estado == 2 ? "menus/apps/new_version"_i18n : "menus/apps/installed"_i18n;
+                    nvgFontSize(vg, 13.0f);
+                    nvgFillColor(vg, this->a(suya.estado == 2 ? oqb::doradoTexto() : oqb::verdeTexto()));
+                    nvgTextAlign(vg, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
+                    nvgBeginPath(vg);
+                    nvgText(vg, px + pw - 14.0f, py + 19.0f, e.c_str(), nullptr);
+                    libre -= nvgTextBounds(vg, 0, 0, e.c_str(), nullptr, nullptr) + 8.0f;
+                }
+                nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+                nvgFontSize(vg, 16.0f);
+                nvgFillColor(vg, texto);
+                nvgBeginPath(vg);
+                nvgText(vg, px + 44.0f, py + 19.0f, cortar(vg, o.titulo, libre).c_str(), nullptr);
+                nvgFontSize(vg, 13.0f);
+                nvgFillColor(vg, tenue);
+                nvgBeginPath(vg);
+                nvgText(vg, px + 44.0f, py + 38.0f, cortar(vg, o.detalle, pw - 58.0f).c_str(), nullptr);
+                py += oh + 7.0f;
+            }
+            nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
+        }
+        else
+            dato("menus/inicio/apps_tienes"_i18n, a.tengo, texto);
         if (p) {
             dato("menus/apps_pack/en_pack"_i18n, p->version, this->a(a.estado == 2 ? oqb::verdeTexto() : ctx->theme->textColor));
             dato("menus/apps_pack/descarga"_i18n, fmt::format("{:.1f} MB", p->bytes / 1e6), texto);
         }
-        else if (a.estado == 2)
+        else if (a.estado == 2 && !fam)
             dato("menus/inicio/apps_nueva"_i18n, a.nueva, this->a(oqb::verdeTexto()));
+        const bool eliminable = !p && this->elegidaEliminable() != nullptr;
+        const bool conAcceso = !p && !this->rutaAcceso().empty();
+        const float topeBotones = y + height - 24.0f - 46.0f - (eliminable ? 56.0f : 0.0f) - (conAcceso ? 56.0f : 0.0f);
         // Aviso: se activa al reiniciar (menú HOME) o reemplaza a otra instalada.
         if (!p) {
             if (a.url != this->avisoUrl || this->avisoGen != this->genInstalaciones) {
@@ -1109,6 +1752,8 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
                 nvgTextLineHeight(vg, 1.3f);
                 float caja[4];
                 nvgTextBoxBounds(vg, px + 14.0f, py + 11.0f, pw - 28.0f, this->aviso.c_str(), nullptr, caja);
+                // Con las formas de instalarla puede no caber sobre los botones: ya instalada, el aviso sobra.
+                if (!fam || caja[3] + 17.0f <= topeBotones) {
                 nvgBeginPath(vg);
                 nvgRoundedRect(vg, px, py, pw, caja[3] - py + 11.0f, 12.0f);
                 NVGcolor fa = oqb::esmeralda();
@@ -1118,6 +1763,7 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
                 nvgFillColor(vg, texto);
                 nvgBeginPath(vg);
                 nvgTextBox(vg, px + 14.0f, py + 11.0f, pw - 28.0f, this->aviso.c_str(), nullptr);
+                }
             }
         }
 
@@ -1167,8 +1813,6 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
                 pulsar(b);
             };
         };
-        const bool eliminable = !p && this->elegidaEliminable() != nullptr;
-        const bool conAcceso = !p && !this->rutaAcceso().empty();
         if (eliminable) {
             boton(px, by, pw, "X", "menus/ports/eliminar"_i18n, 2, enFicha(GLFW_GAMEPAD_BUTTON_X));
             by -= bh + gap;
