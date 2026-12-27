@@ -7,6 +7,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -71,9 +72,9 @@ namespace {
 
     // Nuestra versión: la oficial con el módulo recompilado para 23.6.
     struct Paquete {
-        std::string version = "1.0.0-beta.2-oqb.7";
-        std::string url = "https://github.com/ohquebacan/NX-Remote-Play/releases/download/v1.0.0-beta.2%2Boqb.7/NX-Remote-Play-Switch.zip";
-        std::string sha256 = "9b5645496e4d3ea56e6bf6948227af8dbe904198788db1a4864581a16858ef01";
+        std::string version = "1.0.0-beta.2-oqb.8";
+        std::string url = "https://github.com/ohquebacan/NX-Remote-Play/releases/download/v1.0.0-beta.2%2Boqb.8/NX-Remote-Play-Switch.zip";
+        std::string sha256 = "06c7b1d747d7e3df105d7ceb2bbb4820cc0f93da5066e3304f612dd3d7c2c0ed";
         std::vector<std::string> firmwares = {"23.0.1", "23.5.0", "23.6.0"};  // en los que arranca
     };
 
@@ -82,6 +83,15 @@ namespace {
        Se apagan sin borrar nada: solo se les quita el arranque. */
     constexpr const char EMUIIBO[] = "/atmosphere/contents/0100000000000352/flags/boot2.flag";
     constexpr const char MISSION[] = "/atmosphere/contents/010000000000BD00/flags/boot2.flag";
+
+    /* Desde la oqb.8 un teléfono entra directo a la consola. Antes hacía falta una Mac
+       o PC en el medio. Sin registro (instalado a mano) no se sabe: cuenta como vieja. */
+    bool entraTelefono(const std::string& version)
+    {
+        constexpr const char MARCA[] = "oqb.";
+        const size_t i = version.rfind(MARCA);
+        return i != std::string::npos && std::atoi(version.c_str() + i + sizeof(MARCA) - 1) >= 8;
+    }
 
     // Se instaló, actualizó o quitó en esta sesión: hace falta reiniciar.
     bool pendiente = false;
@@ -601,12 +611,6 @@ namespace {
             this->opciones.push_back({t("o_quitar"), [this] { this->flujoQuitar(); }, true});
         }
 
-        bool hayAlguien() const
-        {
-            for (int i = 0; i < PUESTOS; ++i)
-                if (this->enPuesto(i)) return true;
-            return false;
-        }
         // Quien juega en ese puesto, o nadie.
         const Persona* enPuesto(int lugar) const
         {
@@ -683,8 +687,7 @@ namespace {
             else if (this->zona == Gente) {
                 // Un puesto libre invita: la ventana con el ID, la clave y los pasos de cada equipo.
                 if (const Persona* q = this->enPuesto(this->indice)) this->preguntarSacar(*q);
-                // Con alguien dentro suele haber una Mac o PC, que es lo que necesita un teléfono: se abre en su código.
-                else this->como(this->hayAlguien());
+                else this->como(true);
             }
             else if (!this->corriendo)
                 ConfirmPage_AmsUpdate::reiniciar(util::isErista());
@@ -878,19 +881,27 @@ namespace {
             using comoConectarse::Sala;
             this->soltar();
             auto s = std::make_shared<Servicio>();
-            comoConectarse::mostrar({[s]() -> Sala {
+            // Si actualizar no cambia nada (el catálogo ofrece otra que tampoco puede), no se ofrece.
+            const bool vieja = !entraTelefono(this->version) && this->version != this->paquete.version;
+            comoConectarse::mostrar({[s, vieja]() -> Sala {
                                          Codigos c{};
+                                         Sala sala;
                                          const bool vivo = s->leer(c);
                                          comparte = vivo && c.estado != Apagado;
-                                         if (!vivo) return {};
-                                         if (!comparte) return {Sala::Cerrada, "", ""};
-                                         if (c.id[0] && c.clave[0]) return {Sala::Abierta, c.id, c.clave};
-                                         return {c.estado == Error ? Sala::SinRed : Sala::Abriendo, "", ""};
+                                         if (comparte && c.id[0] && c.clave[0]) sala = {Sala::Abierta, c.id, c.clave};
+                                         else if (vivo) sala.estado = !comparte ? Sala::Cerrada : c.estado == Error ? Sala::SinRed : Sala::Abriendo;
+                                         // Recién actualizado sigue corriendo el módulo de antes, hasta reiniciar.
+                                         sala.telefono = pendiente ? Sala::SinServicio : vieja ? Sala::Vieja : sala.estado;
+                                         return sala;
                                      },
                                      [s] {
                                          if (!s->encender(true)) brls::Application::notify(t("no_responde"));
                                      },
                                      [] { ConfirmPage_AmsUpdate::reiniciar(util::isErista()); },
+                                     [this, s] {
+                                         s->cerrar();
+                                         this->flujoInstalar();
+                                     },
                                      [s] { s->cerrar(); }}, invitar);
         }
 

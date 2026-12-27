@@ -8,14 +8,17 @@
 namespace comoConectarse {
 
     struct Sala {
-        enum Estado { SinServicio, Cerrada, Abriendo, SinRed, Abierta } estado = SinServicio;
-        std::string id, clave;  // solo con la sala abierta
+        // Vieja: el módulo instalado todavía no deja entrar a un teléfono sin una computadora.
+        enum Estado { SinServicio, Cerrada, Abriendo, SinRed, Abierta, Vieja } estado = SinServicio;
+        std::string id, clave;          // solo con la sala abierta
+        Estado telefono = SinServicio;  // lo mismo, visto desde un teléfono
     };
 
     struct Fuente {
         std::function<Sala()> mirar;         // se llama una vez por segundo
         std::function<void()> abrir;         // abre la sala
         std::function<void()> reiniciar;     // el servicio no responde
+        std::function<void()> actualizar;    // con el módulo viejo
         std::function<void()> soltar;        // la ventana se cierra
     };
 

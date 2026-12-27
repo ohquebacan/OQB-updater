@@ -31,10 +31,26 @@ namespace {
     };
     constexpr Equipo LISTA[EQUIPOS] = {{"android", nullptr}, {"windows", DESCARGAS}, {"mac", DESCARGAS}, {"iphone", nullptr}, {"switch", nullptr}};
 
-    // Un teléfono no instala nada: entra por la página, con una Mac o PC que le pasa la imagen.
+    // Un teléfono no instala nada: entra por la página, directo a la consola.
     bool telefono(int equipo) { return equipo == Android || equipo == IPhone; }
 
     std::string texto(int equipo, const char* cual) { return t(fmt::format("c_{}_{}", LISTA[equipo].nombre, cual)); }
+
+    // Un paso: su título y lo que explica. Los de un teléfono dependen de cómo está la sala.
+    struct Paso {
+        std::string titulo, sub;
+        bool hecho = false;
+    };
+    Paso paso(int equipo, int n, Sala::Estado estado)
+    {
+        const std::string num = std::to_string(n);
+        if (!telefono(equipo)) return {texto(equipo, num.c_str()), texto(equipo, (num + "b").c_str())};
+        const bool vieja = estado == Sala::Vieja;
+        if (n == 1 && estado == Sala::Abierta) return {t("c_abierta"), t("c_tel_1_abierta"), true};
+        if (n == 1 && !vieja) return {t("c_tel_1"), t(estado == Sala::Cerrada ? "c_tel_1b" : estado == Sala::SinServicio ? "c_tel_1_reinicia" : "c_tel_1_abriendo")};
+        const std::string clave = "c_tel_" + num + (vieja && n < 3 ? "_vieja" : "");
+        return {t(clave), t(clave + "b")};
+    }
 
     // La sala, consultada una vez por segundo entre todas las ventanas de aquí.
     class Mirador
@@ -62,13 +78,13 @@ namespace {
         std::chrono::steady_clock::time_point ultima{};
     };
 
-    // El código que entra a la sala, rehecho cuando cambian el ID o la clave. Nada si la sala no está abierta.
+    // El código con el que un teléfono entra a la sala, rehecho cuando cambian el ID o la clave. Nada si todavía no puede entrar.
     class QrSala
     {
     public:
         const vista::Qr* de(const Sala& sala)
         {
-            if (sala.estado != Sala::Abierta) return nullptr;
+            if (sala.telefono != Sala::Abierta) return nullptr;
             const std::string codigo = sala.id + sala.clave;
             if (!this->qr || codigo != this->puesto) {
                 this->puesto = codigo;
@@ -137,7 +153,8 @@ namespace {
     {
         const float k = w / 240.0f;
         if (equipo == Switch) return imagen(p, fmt::format("eq_switch_{}", escena), x, y, w, 140.0f * k);
-        imagen(p, fmt::format("eq_{}{}", LISTA[equipo].nombre, grande ? "_g" : ""), x, y, w, 140.0f * k);
+        // El marco del iPhone ya es grande: no tiene otro.
+        imagen(p, fmt::format("eq_{}{}", LISTA[equipo].nombre, grande && equipo != IPhone ? "_g" : ""), x, y, w, 140.0f * k);
 
         const int id = textura(p.vg, fmt::format("esc_{}.jpg", escena), NVG_IMAGE_GENERATE_MIPMAPS);
         if (id <= 0) return;
@@ -202,8 +219,11 @@ namespace {
         Pagina(Fuente fuente, bool invitar) : Vista(30.0f, 0.0f), mirador(std::make_shared<Mirador>(std::move(fuente))), descargas(DESCARGAS), equipo(invitar ? IPhone : Android)
         {
             this->accion("", brls::Key::A, [this] { this->pulsar(); });
-            this->tecla(brls::Key::DUP, [this] { this->elegir(this->equipo - 1); });
-            this->tecla(brls::Key::DDOWN, [this] { this->elegir(this->equipo + 1); });
+            // La cruceta recorre la lista; a la derecha está el botón. A hace lo mismo desde los dos lados.
+            this->tecla(brls::Key::DUP, [this] { if (!this->conBoton()) this->elegir(this->equipo - 1); });
+            this->tecla(brls::Key::DDOWN, [this] { if (!this->conBoton()) this->elegir(this->equipo + 1); });
+            this->tecla(brls::Key::DRIGHT, [this] { this->enBoton = this->hacer() != Hacer::Nada; });
+            this->tecla(brls::Key::DLEFT, [this] { this->enBoton = false; });
         }
 
         void willDisappear(bool resetState = false) override
@@ -227,18 +247,27 @@ namespace {
 
     private:
         // Lo que hace A (y el botón) con este equipo y la sala como está.
-        enum class Hacer { Nada, Reiniciar, Abrir, Ampliar };
+        enum class Hacer { Nada, Reiniciar, Actualizar, Abrir, Ampliar };
+        Sala::Estado estado() const { return telefono(this->equipo) ? this->sala.telefono : this->sala.estado; }
         Hacer hacer() const
         {
-            if (this->sala.estado == Sala::SinServicio) return Hacer::Reiniciar;
-            if (this->sala.estado == Sala::Cerrada) return Hacer::Abrir;
-            return LISTA[this->equipo].url || (telefono(this->equipo) && this->sala.estado == Sala::Abierta) ? Hacer::Ampliar : Hacer::Nada;
+            switch (this->estado()) {
+                case Sala::SinServicio: return Hacer::Reiniciar;
+                case Sala::Vieja: return Hacer::Actualizar;
+                case Sala::Cerrada: return Hacer::Abrir;
+                case Sala::Abierta:
+                    if (telefono(this->equipo)) return Hacer::Ampliar;
+                    break;
+                default: break;
+            }
+            return LISTA[this->equipo].url ? Hacer::Ampliar : Hacer::Nada;
         }
 
         std::string textoA() const
         {
             switch (this->hacer()) {
                 case Hacer::Reiniciar: return "menus/common/reboot"_i18n;
+                case Hacer::Actualizar: return t("o_actualizar");
                 case Hacer::Abrir: return t("abrir_sala");
                 case Hacer::Ampliar: return t("c_ampliar");
                 default: return "";
@@ -249,6 +278,7 @@ namespace {
         {
             switch (this->hacer()) {
                 case Hacer::Reiniciar: this->mirador->fuente.reiniciar(); break;
+                case Hacer::Actualizar: this->mirador->fuente.actualizar(); break;
                 case Hacer::Abrir: this->mirador->abrir(); break;
                 case Hacer::Ampliar: this->ampliar(); break;
                 default: break;
@@ -257,14 +287,23 @@ namespace {
 
         void ampliar() { brls::Application::pushView(new Marco(new Ampliado(this->equipo, this->escenas[this->equipo], this->mirador))); }
 
-        void elegir(int i) { this->equipo = std::clamp(i, 0, EQUIPOS - 1); }
+        void elegir(int i)
+        {
+            this->equipo = std::clamp(i, 0, EQUIPOS - 1);
+            this->enBoton = false;
+        }
+        // Lo elegido es el botón, si ahora hay uno (mientras se abre la sala no lo hay).
+        bool conBoton() const { return this->enBoton && this->hacer() != Hacer::Nada; }
 
         void pintarLista(const vista::Pincel& p)
         {
             for (int i = 0; i < EQUIPOS; ++i) {
                 const float y = 92.0f + i * 108.0f;
                 tarjeta(p, 56.0f, y, 366.0f, 98.0f, 16.0f);
-                if (i == this->equipo) elegido(p, 56.0f, y, 366.0f, 98.0f, 16.0f);
+                if (i == this->equipo) {
+                    if (this->conBoton()) p.borde(56.0f, y, 366.0f, 98.0f, 16.0f, vista::Pincel::suave(p.acento, 0.55f), 1.5f);
+                    else elegido(p, 56.0f, y, 366.0f, 98.0f, 16.0f);
+                }
                 // La manzana es blanca: en el tema claro se oscurece para que se vea.
                 imagen(p, std::string("ic_") + LISTA[i].nombre, 80.0f, y + 13.0f, 72.0f, 72.0f, i == Mac && !oqb::oscuro() ? nvgRGB(52, 54, 60) : nvgRGB(255, 255, 255));
                 p.izq(190.0f, y + 37.0f, texto(i, "nombre"), 21.0f, p.texto, 216.0f);
@@ -284,12 +323,15 @@ namespace {
             p.izq(480.0f, 183.0f, texto(this->equipo, "sub"), 18.0f, p.texto, libre);
             for (int i = 0; i < 3; ++i) {
                 const float y = 242.0f + i * 84.0f;
-                const std::string paso = std::to_string(i + 1), sub = texto(this->equipo, (paso + "b").c_str());
-                p.punto(500.0f, y + 10.0f, 20.0f, tono(p, AZUL, 0.22f));
-                p.borde(480.0f, y - 10.0f, 40.0f, 40.0f, 20.0f, vista::Pincel::suave(ce, 0.70f), 1.5f);
-                conLetra(p, vista::letraGrande(p.vg), 0.0f, [&] { p.centro(500.0f, y + 12.0f, paso, 26.0f, ce, 30.0f); });
-                p.izq(536.0f, y, texto(this->equipo, paso.c_str()), 21.0f, p.texto, libre - 56.0f);
-                p.izq(536.0f, y + 27.0f, sub, 16.0f, sub.rfind("github.com", 0) == 0 ? ce : p.tenue, libre - 56.0f);
+                const Paso s = paso(this->equipo, i + 1, this->estado());
+                if (s.hecho) p.visto(500.0f, y + 10.0f, 20.0f);
+                else {
+                    p.punto(500.0f, y + 10.0f, 20.0f, tono(p, AZUL, 0.22f));
+                    p.borde(480.0f, y - 10.0f, 40.0f, 40.0f, 20.0f, vista::Pincel::suave(ce, 0.70f), 1.5f);
+                    conLetra(p, vista::letraGrande(p.vg), 0.0f, [&] { p.centro(500.0f, y + 12.0f, std::to_string(i + 1), 26.0f, ce, 30.0f); });
+                }
+                p.izq(536.0f, y, s.titulo, 21.0f, p.texto, libre - 56.0f);
+                p.izq(536.0f, y + 27.0f, s.sub, 16.0f, s.sub.rfind("github.com", 0) == 0 ? ce : p.tenue, libre - 56.0f);
             }
             if (!qr) {
                 pintarEquipo(p, this->equipo, this->escenas[this->equipo], 926.0f, 170.0f, 274.0f);
@@ -312,8 +354,10 @@ namespace {
             };
             const std::string boton = this->textoA();
             const float ancho = boton.empty() ? 694.0f : 450.0f;
-            switch (this->sala.estado) {
+            const Sala::Estado estado = this->estado();
+            switch (estado) {
                 case Sala::SinServicio: escribir("c_reinicia", "s_reinicia_sub", p.tenue, ancho); break;
+                case Sala::Vieja: escribir("c_vieja", "c_vieja_sub", p.tenue, ancho); break;
                 case Sala::Cerrada: escribir("c_cerrada", "c_cerrada_sub", p.tenue, ancho); break;
                 case Sala::Abriendo: escribir("c_abriendo", "s_abriendo_sub", p.tenue, ancho); break;
                 case Sala::SinRed: escribir("c_abierta", "s_error_sub", p.dorado, ancho); break;
@@ -321,10 +365,11 @@ namespace {
             }
             if (!boton.empty()) {
                 p.rect(960.0f, 525.0f, 220.0f, 56.0f, 28.0f, p.fuerte);
+                if (this->conBoton()) p.borde(954.0f, 519.0f, 232.0f, 68.0f, 34.0f, p.texto, 2.5f);
                 p.centro(1070.0f, 553.0f, boton, 21.0f, p.sobreAcento, 190.0f);
                 this->toque(960.0f, 525.0f, 220.0f, 56.0f, [this] { this->pulsar(); });
             }
-            else if (this->sala.estado == Sala::Abierta) {
+            else if (estado == Sala::Abierta) {
                 const std::string s = t("c_pildora");
                 p.pildora(1070.0f - p.pildora(0, 0, s, p.verde, false) / 2, 553.0f, s, p.verde);
             }
@@ -336,7 +381,7 @@ namespace {
         const Escenas escenas = sortear();
         Sala sala;
         int equipo;
-        bool cerrando = false;
+        bool enBoton = false, cerrando = false;
     };
 }  // namespace
 
