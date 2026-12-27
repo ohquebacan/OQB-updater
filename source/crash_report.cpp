@@ -189,7 +189,7 @@ namespace crash {
            da como probable y con la condicion que la hace probable. */
         if (g.programId == "0100000000001000")
             return "Falló el menú HOME. Lo más probable es un tema o un menú alternativo (HomeNX, Switch U). Para quitarlo, "
-                   "en Hekate toca «More Configs» › «LIMPIAR TEMA», elige «Limpiar tema» con POWER y confirma con VOL+. "
+                   "en Hekate toca «Rescate» › «Quitar el tema». Si no ves «Rescate», tu pack es anterior: usa «Limpiar tema». "
                    "Si no tenías ninguno, la causa es otra: verifica que el HATS PACK esté instalado correctamente y actualizado.";
         if (proceso == "ovlloader")
             return "Falló un overlay de Ultrahand" + (g.module.empty() ? std::string(".") : " (" + g.module + ").") +
