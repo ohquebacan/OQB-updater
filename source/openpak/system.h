@@ -15,6 +15,35 @@ bool openpak_loader_override(char *name, int len);
 // 1 = 1.12.0 (with or without the firmware-23 dns.mitm fix), 1.12.1 or 1.12.2,
 // 0 = neither.
 int openpak_package_outdated(void);
+
+// Preflight check of stock /atmosphere/package3 on the SD card before setup.
+typedef enum {
+    OPENPAK_STOCK_OK = 0,         // Official Atmosphere 1.12.3 (5a18bc2f0) verified
+    OPENPAK_STOCK_MISSING = 1,    // /atmosphere/package3 missing or unreadable
+    OPENPAK_STOCK_WRONG_SIZE = 2, // /atmosphere/package3 wrong file size
+    OPENPAK_STOCK_OUTDATED = 3,   // Known older official Atmosphere (version written if non-NULL)
+    OPENPAK_STOCK_CUSTOM = 4,     // Custom, modified, or unknown /atmosphere/package3
+} openpak_stock_state;
+openpak_stock_state openpak_stock_package_check(char *version, int version_len);
+
+// Preflight detection of custom HOME menu replacements (CardsNX, uLaunch, etc.)
+// and HOME/overlay RomFS themes (2on1 UI, NXThemes) that bypass OpenPak's
+// in-memory qlaunch/overlayDisp branding.
+typedef enum {
+    OPENPAK_HOME_STOCK = 0,       // Stock Nintendo HOME menu (no custom override detected)
+    OPENPAK_HOME_THEME = 1,       // LayeredFS RomFS theme / overhaul (e.g. NXThemes, 2on1 UI)
+    OPENPAK_HOME_REPLACEMENT = 2, // Full qlaunch ExeFS replacement (e.g. CardsNX, uLaunch)
+} openpak_home_kind;
+
+typedef struct {
+    openpak_home_kind kind;
+    char name[48];
+    bool qlaunch_exefs;
+    bool qlaunch_romfs;
+    bool overlay_romfs;
+} openpak_home_info;
+
+void openpak_custom_home_detect(openpak_home_info *out);
 // Pure transformations used by the installer and host-side regression checks.
 // Swaps ams_mitm into the official package3; with loader and fusee (both or neither) also the
 // store-trust Loader KIP and fusee. Without them it is the package builds before store trust wrote.
@@ -43,6 +72,12 @@ bool openpak_fetchd_remove(char *note, int len);
 // Installed, armed and has completed a cycle (log touched) within 12 hours: the hosts block is kept
 // current without the NRO.
 bool openpak_fetchd_active(void);
+
+// Console environment helpers for the setup wizard.
+// Returns 1 if booted on emuMMC, 0 if sysMMC, -1 if undetermined.
+int openpak_running_emummc(void);
+// Returns true if /emuMMC/emummc.ini has enabled=1.
+bool openpak_emummc_configured(void);
 
 // Stage optional HOC changes before network setup. Finish commits or restores
 // the previous HOC files. Recover an interrupted transition at startup.

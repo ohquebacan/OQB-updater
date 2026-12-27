@@ -3,5 +3,5 @@
 // romfs:/openpak/system/openpak-fetchd.nsp whose sha256 is not this one, and tools/test-system.py fails
 // when the two disagree, so a binary swapped without the script cannot ship.
 // SOURCE_SHA256 is over openpak-fetchd's Makefile, main.json and source/*.{c,h}.
-#define OPENPAK_FETCHD_SHA256 "823ed9f7b04ca31cb4b539fb2e78126e822882e2c14cd88038794b9f7778e064"
-#define OPENPAK_FETCHD_SOURCE_SHA256 "342137ec8f21d3080319556989bf2386defa34950589f5a7796ea37825c0d606"
+#define OPENPAK_FETCHD_SHA256 "7056b394f676a6296bf5ed6c6a555b36c9f516394e1ec159d36b551698ad37b9"
+#define OPENPAK_FETCHD_SOURCE_SHA256 "476d9da1c453fa57aed90a425e50ae5119d545333bc50db51ea5ffe7ab7990c5"

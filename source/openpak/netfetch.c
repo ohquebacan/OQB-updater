@@ -2,6 +2,9 @@
 #include "netfetch.h"
 #include "ceiling.h"
 #include "hosts.h"
+#ifndef OQB_UPDATER
+#include "i18n.h"
+#endif
 
 #include <curl/curl.h>
 #include <stdarg.h>
@@ -98,7 +101,11 @@ void openpak_network_refresh(char *note, int notelen) {
 #else
     if (!openpak_connected() || R_FAILED(socketInitializeDefault())) {
 #endif
+#ifdef OQB_UPDATER
         snprintf(note, notelen, "Offline: using the saved OpenPak network rules.");
+#else
+        snprintf(note, notelen, "%s", openpak_tr(STR_NET_OFFLINE));
+#endif
         logline(log, "no network: nothing fetched");
         if (log) fclose(log);
         openpak_policy_reload();
@@ -147,7 +154,11 @@ void openpak_network_refresh(char *note, int notelen) {
         free(profile);
     } else {
         logline(log, "profile not fetched (%s); keeping the saved copy", err);
+#ifdef OQB_UPDATER
         snprintf(note, notelen, "Could not reach openpak.org: using the saved OpenPak network rules.");
+#else
+        snprintf(note, notelen, "%s", openpak_tr(STR_NET_UNREACHABLE));
+#endif
     }
 
 #ifndef OQB_UPDATER

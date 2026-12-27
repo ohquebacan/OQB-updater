@@ -225,6 +225,22 @@ static const char *const hosts_files[] = {
 };
 static const int hosts_files_count = (int)(sizeof(hosts_files) / sizeof(hosts_files[0]));
 #endif
+static openpak_mmc_target g_mmc_target = OPENPAK_MMC_BOTH;
+
+void openpak_set_mmc_target(openpak_mmc_target target) {
+    if (target == OPENPAK_MMC_EMUMMC || target == OPENPAK_MMC_SYSMMC) g_mmc_target = target;
+    else g_mmc_target = OPENPAK_MMC_BOTH;
+}
+
+openpak_mmc_target openpak_get_mmc_target(void) {
+    return g_mmc_target;
+}
+
+static bool hosts_slot_selected(int i, openpak_mmc_target t) {
+    if (t == OPENPAK_MMC_EMUMMC) return i == 1;
+    if (t == OPENPAK_MMC_SYSMMC) return i == 0;
+    return true;
+}
 // The largest hosts file dns_mitm will load; one byte more and ams_mitm aborts at boot.
 #define HOSTS_FILE_MAX 0x8000
 
@@ -252,23 +268,28 @@ static char *slurp(const char *path, long *len_out) {
     return buf;
 }
 
-// dns_mitm's own matcher (wildcardcmp): '*' matches any run of characters, everything else is
-// literal. Used to make sure nothing we write is answered by dns_mitm for the NAT-check names.
+// Glob matcher for dns_mitm host rules: '*' matches any run of characters, everything else
+// is literal. Backtracks pattern to w on mismatch (unlike clibs/wildcardcmp, which turned
+// '*.ea.com' into a subsequence match hitting *.r2.cloudflarestorage.com and *.steamgriddb.com).
 bool openpak_glob(const char *pattern, const char *string) {
+    if (!pattern || !string) return false;
     const char *w = NULL, *s = NULL;
-    for (;;) {
-        if (!*string) {
-            if (!*pattern || *pattern == '*') return true;
-            if (!s || !*s) return false;
-            string = s++; pattern = w; continue;
-        }
-        if (*pattern != *string) {
-            if (*pattern == '*') { w = ++pattern; s = string; if (*pattern) continue; return true; }
-            if (w) { string++; continue; }
+    while (*string) {
+        if (*pattern == '*') {
+            w = ++pattern;
+            s = string;
+        } else if (*pattern == *string) {
+            pattern++;
+            string++;
+        } else if (w) {
+            pattern = w;
+            string = ++s;
+        } else {
             return false;
         }
-        pattern++; string++;
     }
+    while (*pattern == '*') pattern++;
+    return *pattern == '\0';
 }
 
 // The rules as they are written: family wildcards and exact rules first, overrides last.
@@ -382,7 +403,14 @@ static bool is_extra_hosts_name(const char *name, bool backup) {
     return ci_prefix(name, "emummc_") && ci_suffix(name, suf) && nl > 7 + sufl;
 }
 
-static int collect_extra_hosts(char names[][64], int max, bool backup) {
+static bool extra_hosts_selected(const char *name, openpak_mmc_target t) {
+    if (t == OPENPAK_MMC_BOTH) return true;
+    bool is_sys = ci_eq(name, "sysmmc.txt") || ci_eq(name, "sysmmc.txt.bak");
+    if (t == OPENPAK_MMC_EMUMMC) return !is_sys;
+    return is_sys;
+}
+
+static int collect_extra_hosts_for(char names[][64], int max, bool backup, openpak_mmc_target target) {
     char dir[320];
     snprintf(dir, sizeof(dir), "%s/atmosphere/hosts", openpak_root);
     DIR *d = opendir(dir);
@@ -390,11 +418,15 @@ static int collect_extra_hosts(char names[][64], int max, bool backup) {
     int n = 0;
     for (struct dirent *e; n < max && (e = readdir(d));) {
         if (strlen(e->d_name) >= 64) continue;
-        if (is_extra_hosts_name(e->d_name, backup))
+        if (is_extra_hosts_name(e->d_name, backup) && extra_hosts_selected(e->d_name, target))
             snprintf(names[n++], 64, "%.63s", e->d_name);
     }
     closedir(d);
     return n;
+}
+
+static int collect_extra_hosts(char names[][64], int max, bool backup) {
+    return collect_extra_hosts_for(names, max, backup, OPENPAK_MMC_BOTH);
 }
 
 static void ensure_hosts_dir(void) {
@@ -494,6 +526,25 @@ static char *build_block(const char *ip, char *err, int errlen) {
     return out;
 }
 
+openpak_mmc_target openpak_detected_mmc_target(void) {
+#ifdef OQB_UPDATER
+    // OQB: hosts_files ya es solo el de la NAND elegida (oqb_set_lado).
+    return OPENPAK_MMC_BOTH;
+#else
+    bool has[2] = { false, false };
+    for (int i = 0; i < hosts_files_count && i < 2; i++) {
+        long len = 0;
+        char *text = slurp(hosts_path(i), &len);
+        if (!text) continue;
+        has[i] = strstr(text, OPENPAK_BEGIN) != NULL;
+        free(text);
+    }
+    if (has[1] && !has[0]) return OPENPAK_MMC_EMUMMC;
+    if (has[0] && !has[1]) return OPENPAK_MMC_SYSMMC;
+    return OPENPAK_MMC_BOTH;
+#endif
+}
+
 bool openpak_enabled(void) {
     for (int i = 0; i < hosts_files_count; i++) {
         long len = 0;
@@ -506,21 +557,58 @@ bool openpak_enabled(void) {
     return false;
 }
 
+// Restore a single hosts file (and any parked extras for its MMC side) when the user switches
+// from Both -> emuMMC-only or sysMMC-only so the unselected side goes cleanly back to stock.
+static bool clean_unselected_slot(int i, char *err, int errlen) {
+    char path[320], bak[384];
+    snprintf(path, sizeof(path), "%s%s", openpak_root, hosts_files[i]);
+    snprintf(bak, sizeof(bak), "%s.bak", path);
+    if (file_exists(bak)) {
+        return restore_backup(path, bak, err, errlen);
+    }
+    long len = 0;
+    char *text = slurp(path, &len);
+    if (!text) return true;
+    if (!strstr(text, OPENPAK_BEGIN)) { free(text); return true; }
+    char *stripped = strip_block(text);
+    free(text);
+    if (!stripped) { snprintf(err, errlen, "out of memory"); return false; }
+    char *base = restore_conflicts(stripped);
+    free(stripped);
+    if (!base) { snprintf(err, errlen, "out of memory"); return false; }
+    if (only_whitespace(base)) {
+        free(base);
+        remove_file(path);
+        return true;
+    }
+    bool ok = write_atomic(path, base, err, errlen);
+    free(base);
+    return ok;
+}
+
 bool openpak_enable(const char *ip, char *err, int errlen) {
     char *block = build_block(ip, err, errlen);
     if (!block) return false;
 
     ensure_hosts_dir();
 
-    // Back up every pre-existing hosts file before replacing anything, so a failure
-    // never leaves a half-configured SD card or loses the user's original rules.
+    // Clean up any unselected hosts slot if switching from Both -> single MMC target.
     for (int i = 0; i < hosts_files_count; i++) {
+        if (!hosts_slot_selected(i, g_mmc_target)) {
+            if (!clean_unselected_slot(i, err, errlen)) { free(block); return false; }
+        }
+    }
+
+    // Back up every pre-existing hosts file on the selected target before replacing anything,
+    // so a failure never leaves a half-configured SD card or loses the user's original rules.
+    for (int i = 0; i < hosts_files_count; i++) {
+        if (!hosts_slot_selected(i, g_mmc_target)) continue;
         char path[320];
         snprintf(path, sizeof(path), "%s%s", openpak_root, hosts_files[i]);
         if (!backup_original_once(path, err, errlen)) { free(block); return false; }
     }
     char extras[32][64];
-    int nextras = collect_extra_hosts(extras, 32, false);
+    int nextras = collect_extra_hosts_for(extras, 32, false, g_mmc_target);
     for (int i = 0; i < nextras; i++) {
         char path[384];
         snprintf(path, sizeof(path), "%s/atmosphere/hosts/%s", openpak_root, extras[i]);
@@ -528,6 +616,7 @@ bool openpak_enable(const char *ip, char *err, int errlen) {
     }
 
     for (int i = 0; i < hosts_files_count; i++) {
+        if (!hosts_slot_selected(i, g_mmc_target)) continue;
         char path[320];
         snprintf(path, sizeof(path), "%s%s", openpak_root, hosts_files[i]);
         if (!write_atomic(path, block, err, errlen)) { free(block); return false; }
@@ -653,12 +742,14 @@ bool openpak_installed_digest(char out[65]) {
 }
 
 bool openpak_hosts_match(const char *ip) {
+    openpak_mmc_target active_target = openpak_enabled() ? openpak_detected_mmc_target() : g_mmc_target;
     char extra[1][64], err[128];
-    if (collect_extra_hosts(extra, 1, false)) return false;
+    if (collect_extra_hosts_for(extra, 1, false, active_target)) return false;
     char *block = build_block(ip, err, sizeof(err));
     if (!block) return false;
     bool ok = true;
     for (int i = 0; i < hosts_files_count && ok; i++) {
+        if (!hosts_slot_selected(i, active_target)) continue;
         long len = 0;
         char *text = slurp(hosts_path(i), &len);
         ok = text && (size_t)len == strlen(block) && !memcmp(block, text, len);

@@ -19,6 +19,9 @@ extern "C" {
    Si no las trae, se usan las de esta versión de la app. */
 namespace openpakOqb {
 
+    // La versión de OpenPak que trae esta app, como la de su proyecto («0.6.2»).
+    std::string version();
+
     struct Estado
     {
         std::string variante;      // normal, oc, nexus o nexus-oc
@@ -36,7 +39,9 @@ namespace openpakOqb {
         bool aioPendiente = false;   // package3.aio esperando el reinicio
         bool reiniciarRed = false;   // se activó o desactivó en esta sesión
         bool porLado = false;        // nuestro Atmosphère usa sus piezas por NAND
-        int nivelLado = 0;           // 0 sin soporte, 1 solo emuMMC, 2 por NAND
+        int nivelLado = 0;           // 0 sin soporte, 1 solo emuMMC, 2 por NAND, 3 además OpenPak 0.6.2
+        std::string version;         // la de OpenPak que corre, o "" si no hay
+        bool porActualizar = false;  // corre una anterior a la de esta app
         bool sysmmcEnLinea = false;  // sysMMC en línea oficial (hekate): ahí no se activa OpenPak
         bool activoOtra = false;     // activo en la otra NAND (su marca está en la SD)
         bool porMover = false;       // activo, pero sus piezas siguen donde sirven a las dos NAND
@@ -107,8 +112,11 @@ namespace openpakOqb {
     /* Pasos que corren en un WorkerPage (fuera del hilo de la interfaz).
        Dejan el resultado en ultimoError(): vacío si salió bien. */
     void instalarAtmosphere(const std::string& url);  // respalda, descarga y extrae
+    /* Pasa a la versión de OpenPak de esta app: su Atmosphère y, si estaba
+       activado en esta NAND, su red. Un solo reinicio para las dos cosas. */
+    void actualizar(const std::string& url);
     /* Por dónde va instalarAtmosphere: 0 respaldo, 1 descarga, 2 comprobación del
-       zip y 3 copia a la SD. La barra vuelve a cero en cada una. */
+       zip y 3 copia a la SD (4: la red, al actualizar). La barra vuelve a cero en cada una. */
     int faseAtmosphere();
     void empezarAtmosphere();  // antes de mostrar el avance: vuelve la fase a 0
     void quitarAtmosphere();                          // vuelve al respaldo

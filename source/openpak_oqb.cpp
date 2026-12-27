@@ -34,6 +34,7 @@ extern "C" {
 #include "nssettings.h"
 bool openpak_oqb_install(char* err, int errlen);
 bool openpak_oqb_remove(char* err, int errlen);
+bool openpak_oqb_marca_quitar(void);
 int openpak_oqb_on_emummc(void);
 #include "system.h"
 }
@@ -59,7 +60,8 @@ namespace openpakOqb {
                                                0xb69c9057, 0x76aff447, 0x31658c69, 0x4c7c4a21,
                                                0x2b40793f, 0xfce8573d, 0x85f4cbce, 0x05a1e391,
                                                0x28f5f87b, 0x0fc0502e,  // Nexus 1.8.0 y Nexus OC 1.8.0
-                                               0x6480d1ad, 0xfce27c15, 0xe61d1d77, 0xcae289cf};  // con la lista de arranque arreglada
+                                               0x6480d1ad, 0xfce27c15, 0xe61d1d77, 0xcae289cf,  // con la lista de arranque arreglada
+                                               0x4b2151a8, 0xbe959718, 0x96a964dc, 0x5c0c10fa};  // OpenPak 0.6.2
 
         // Para esta versión de prueba. El catálogo manda si trae la clave.
         const nlohmann::ordered_json URLS = {
@@ -163,7 +165,10 @@ namespace openpakOqb {
     }  // namespace
 
     namespace {
-        // La marca de nuestro Atmosphère en curso: 0 sin soporte, 1 solo emuMMC, 2 por NAND.
+        // El nivel del Atmosphère con lo de OpenPak 0.6.2 (sus botones del HOME y el arreglo de las descargas).
+        constexpr int NIVEL_NUEVO = 3;
+
+        // La marca de nuestro Atmosphère en curso: 0 sin soporte, 1 solo emuMMC, 2 por NAND, 3 con la 0.6.2.
         int nivelLado()
         {
             u8 v = 0;
@@ -280,6 +285,12 @@ namespace openpakOqb {
         }
     }  // namespace
 
+    std::string version()
+    {
+        constexpr std::string_view v = OPENPAK_VERSION;
+        return std::string(v.substr(v.rfind('-') + 1));  // «oqb-0.6.2»
+    }
+
     const std::string& ultimoError() { return error; }
     const std::vector<std::string>& ultimasNotas() { return notas; }
 
@@ -308,6 +319,9 @@ namespace openpakOqb {
         e.reiniciarRed = cambiado;
         e.atmosphereEnUso = sdOk && !hayAio && (corre || existe(EXOSPHERE_SD) || revisionEnUso() == sd);
         e.respaldo = existe(RESPALDO_REG);
+        // La 0.5.2 fue la primera por NAND; antes no se distinguían.
+        if (e.atmosphereEnUso) e.version = e.nivelLado >= NIVEL_NUEVO ? version() : "0.5.2";
+        e.porActualizar = e.atmosphereEnUso && e.nivelLado < NIVEL_NUEVO;
         e.activo = openpak_enabled();
         e.sysmmcEnLinea = sysmmcEnLinea();
         e.activoOtra = existe(std::string("/atmosphere/config/openpak/") + (oqb_lado_emummc ? "activo_sysmmc" : "activo_emummc"));
@@ -458,7 +472,8 @@ namespace openpakOqb {
     int faseAtmosphere() { return fase; }
     void empezarAtmosphere() { fase = 0; }
 
-    void instalarAtmosphere(const std::string& url)
+    // `fin`: con false sigue otra parte, y la barra todavía no puede llegar al final.
+    static void ponerAtmosphere(const std::string& url, bool fin)
     {
         fase = 0;
         error.clear();
@@ -503,7 +518,20 @@ namespace openpakOqb {
         std::filesystem::remove(HOC_AJUSTES);
         std::filesystem::remove(CUSTOM_FILENAME);
         estadoPack::anotarInstalado();
-        terminar();
+        if (fin) terminar();
+    }
+
+    void instalarAtmosphere(const std::string& url) { ponerAtmosphere(url, true); }
+
+    void actualizar(const std::string& url)
+    {
+        porLado();
+        const bool red = openpak_enabled();
+        ponerAtmosphere(url, !red);
+        if (!red || !error.empty()) return;
+        ProgressEvent::instance().setStep(0);
+        fase = 4;
+        activar();
     }
 
     Reponer planReponer(const nlohmann::ordered_json& nxlinks, const std::string& atmosphereNuevo)
@@ -779,6 +807,10 @@ namespace openpakOqb {
         {
             std::error_code ec;
             std::filesystem::remove(marcaLado(), ec);
+        }
+        // Los íconos del HOME, como estaban. Son de las dos NAND: se quitan al apagar la última.
+        if (!existe("/atmosphere/config/openpak/activo_emummc") && !existe("/atmosphere/config/openpak/activo_sysmmc")) {
+            openpak_oqb_marca_quitar();
         }
         // fetchd es de emuMMC (en sysMMC no se instala).
         if (oqb_lado_emummc) {

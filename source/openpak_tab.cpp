@@ -1,6 +1,7 @@
 #include "openpak_tab.hpp"
 #include "openpak_vivo.hpp"
 
+#include <optional>
 #include <switch.h>
 
 #include <algorithm>
@@ -55,7 +56,7 @@ namespace {
 
     std::string firmaDe(const openpakOqb::Estado& e)
     {
-        return e.variante + (e.atmosphereSd ? "1" : "0") + (e.atmosphereEnUso ? "1" : "0") + (e.respaldo ? "1" : "0") +
+        return e.variante + e.version + (e.atmosphereSd ? "1" : "0") + (e.atmosphereEnUso ? "1" : "0") + (e.respaldo ? "1" : "0") +
                (e.activo ? "1" : "0") + (e.aioPendiente ? "1" : "0") + (e.reiniciarRed ? "1" : "0") + (e.porMover ? "1" : "0") + (e.activoOtra ? "1" : "0") + std::to_string(e.emummc) +
                (e.activo ? openpakOqb::usuarioVinculado() : std::string());
     }
@@ -131,7 +132,7 @@ namespace {
     }
 
     // Un paso completo: qué se hace, el avance y el final, o el error si no se pudo.
-    void flujoPaso(openpakPasos::Datos antes, openpakPasos::Datos durante, std::function<void()> trabajo, openpakPasos::Durante::Mirar mirar)
+    void flujoPaso(openpakPasos::Datos antes, openpakPasos::Datos durante, std::function<void()> trabajo, openpakPasos::Durante::Mirar mirar, openpakPasos::Datos despues)
     {
         pendiente.clear();
         const int paso = antes.paso;
@@ -144,7 +145,7 @@ namespace {
             for (const auto& n : openpakOqb::ultimasNotas()) brls::Logger::info("OpenPak: {}", n);
         }, std::move(mirar)));
         // El error se dice en el final: al volver a la sección no se repite.
-        frame->addStage(new openpakPasos::Despues(finalPaso(paso), []() {
+        frame->addStage(new openpakPasos::Despues(std::move(despues), []() {
             const std::string e = pendiente;
             pendiente.clear();
             return e;
@@ -699,8 +700,9 @@ namespace {
         else util::showDialogBoxInfo(fmt::format("menus/openpak/bad_firmware"_i18n, firmware));
     }
 
+    // `version`: la que corre, si es anterior a la de la app, y si OpenPak está activado aquí.
     void instalar(const std::string& variante, const std::string& url, int fwFuera = 0, const std::string& firmware = "",
-                  const std::string& packViejo = "")
+                  const std::string& packViejo = "", std::optional<std::pair<std::string, bool>> version = std::nullopt)
     {
         // Sin firmware compatible, el Atmosphère con OpenPak no sirve: no se instala.
         if (fwFuera != 0) { avisoFirmware(fwFuera, firmware); return; }
@@ -722,26 +724,56 @@ namespace {
         durante.titulo = t("pa_instalando");
         durante.sub = t("pa_no_apagues");
         durante.filas = {{t("pa_1a"), t("pa_1a_sub"), Marca::Toca}, {t("pa_1b_va"), t("pa_no_toca")}, {t("pa_rein"), t("pa_rein_1"), Marca::Luego}};
+        // Con uno anterior en uso: el Atmosphère y la red a la vez, con un solo reinicio.
+        openpakPasos::Datos despues = finalPaso(0);
+        if (version) {
+            const std::string de = i18n::getStr("menus/openpak/ve_de", version->first, openpakOqb::version());
+            const Fila red = {t("ve_red"), t("ve_red_sub")}, rein = {t("pa_rein"), t("ve_rein")};
+            antes.titulo = t("ve_titulo");
+            antes.sub = de;
+            antes.filas = {{t("ve_ams"), t("pa_no_toca")}};
+            antes.boton = i18n::getStr("menus/openpak/btn_version", openpakOqb::version());
+            durante.titulo = t("ve_va");
+            durante.filas = {{t("ve_ams"), t("pa_no_toca"), Marca::Toca}};
+            despues.sub = i18n::getStr("menus/openpak/ve_listo", openpakOqb::version());
+            despues.filas = {{t("pa_1b_si"), t("pa_1b_arranque"), Marca::Hecha}};
+            if (version->second) {
+                antes.filas.push_back(red);
+                durante.filas.push_back(red);
+                despues.filas.push_back({red.titulo, red.sub, Marca::Hecha});
+            }
+            antes.filas.push_back(rein);
+            durante.filas.push_back({rein.titulo, rein.sub, Marca::Luego});
+            despues.filas.push_back({rein.titulo, rein.sub, Marca::Toca});
+        }
+        const bool nueva = version.has_value(), conRed = nueva && version->second;
         openpakOqb::empezarAtmosphere();
         flujoPaso(antes, durante,
-              [url, local, hayLocal]() {
+              [url, local, hayLocal, nueva]() {
                   if (hayLocal) {
                       fs::createTree(DOWNLOAD_PATH);
                       fs::copyFile(local, CUSTOM_FILENAME);
-                      openpakOqb::instalarAtmosphere("");
                   }
-                  else
-                      openpakOqb::instalarAtmosphere(url);
+                  const std::string de = hayLocal ? "" : url;
+                  if (nueva) openpakOqb::actualizar(de);
+                  else openpakOqb::instalarAtmosphere(de);
               },
-              [](float barra, std::vector<Fila>& filas) {
+              [nueva, conRed](float barra, std::vector<Fila>& filas) {
                   const int fase = openpakOqb::faseAtmosphere();
+                  if (nueva) {
+                      const float ams = fase == 0 ? 0.0f : fase == 1 ? 0.05f + 0.65f * barra : fase == 2 ? 0.72f : 0.75f + 0.25f * barra;
+                      if (fase < 4) return conRed ? ams * 0.75f : ams;
+                      filas[0].marca = Marca::Hecha;
+                      filas[1].marca = Marca::Toca;
+                      return 0.75f + 0.25f * barra;
+                  }
                   if (fase > 0) {
                       filas[0] = {t("pa_1a_si"), t("pa_1a_sub"), Marca::Hecha};
                       filas[1].marca = Marca::Toca;
                   }
                   // Casi todo es la descarga; el resto, comprobar el zip y copiarlo.
                   return fase == 0 ? 0.0f : fase == 1 ? 0.05f + 0.65f * barra : fase == 2 ? 0.72f : 0.75f + 0.25f * barra;
-              });
+              }, despues);
     }
 
     void elegir(const std::string& pregunta, const std::string& a, std::function<void()> fa, const std::string& b, std::function<void()> fb);
@@ -765,7 +797,7 @@ namespace {
                 filas[1].marca = Marca::Toca;
             }
             return barra;
-        });
+        }, finalPaso(1));
     }
 
     void activar(const openpakOqb::Estado& e)
@@ -899,7 +931,7 @@ void OpenPakTab::armar()
     const bool faltaReaplicar = std::any_of(avisos.begin(), avisos.end(), [](const auto& a) { return a.clave.rfind("aviso_parches", 0) == 0 || a.clave == "aviso_reglas"; });
     const bool caido = e.activo && this->servicio == "down";
     const bool appNueva = e.activo && appUpdate::isAvailable(this->ultimaVersion);
-    algoPendiente = porReiniciar || (e.activo && (e.porMover || !avisos.empty()));
+    algoPendiente = porReiniciar || (e.activo && (e.porMover || e.porActualizar || !avisos.empty()));
     /* Se ve sola: un usuario con cuenta en línea que responde. Solo con OpenPak activo
        en esta NAND: si no, la cuenta que responde es la de Nintendo. */
     const std::string vinculado = e.activo ? openpakOqb::usuarioVinculado() : std::string();
@@ -957,6 +989,12 @@ void OpenPakTab::armar()
         accion = t("reapply");
         toca = 1;
     }
+    else if (e.porActualizar && !(e.activo && e.porMover)) {
+        titular = t("ca_version");
+        estado = i18n::getStr("menus/openpak/hero_version", openpakOqb::version());
+        accion = i18n::getStr("menus/openpak/btn_version", openpakOqb::version());
+        toca = 0;
+    }
     else if (!e.activo && e.emummc == 0 && e.sysmmcEnLinea) {
         // En línea oficial: se puede activar igual, con los dos avisos.
         titular = t("ca_aqui_no");
@@ -1013,8 +1051,9 @@ void OpenPakTab::armar()
     }
 
     std::vector<Carta::Paso> pasos;
-    pasos.push_back({t("p_ams"), t("step_ams_sub"),
-                     e.atmosphereEnUso      ? t("ready")
+    pasos.push_back({t("p_ams"), e.porActualizar ? i18n::getStr("menus/openpak/ve_tienes", e.version) : t("step_ams_sub"),
+                     e.porActualizar        ? i18n::getStr("menus/openpak/ve_hay", openpakOqb::version())
+                     : e.atmosphereEnUso    ? t("ready")
                      : e.aioPendiente       ? "menus/openpak/ams_reboot"_i18n
                      : fwFuera != 0         ? t("fw_not_supported")
                      : !packViejo.empty()   ? t("pack_old")
@@ -1032,7 +1071,9 @@ void OpenPakTab::armar()
     if (toca >= 0) pasos[toca].accion = accion;
     hechos = {e.atmosphereEnUso ? Pieza::Hecha : Pieza::Falta, e.activo && !porReaplicar ? Pieza::Hecha : Pieza::Falta, vinculado.empty() ? Pieza::Falta : Pieza::Hecha};
     donde = nombreVariante(variante) + " · " + (e.emummc == 1 ? "emuMMC" : e.emummc == 0 ? "sysMMC" : "?") + " · " + (e.firmware.empty() ? std::string("?") : e.firmware);
-    std::vector<std::string> chips = {nombreVariante(variante), e.emummc == 1 ? "emuMMC" : e.emummc == 0 ? "sysMMC" : "?",
+    // La versión de OpenPak: la que trae la app y, si corre otra, de cuál se pasa.
+    const std::string deOpenPak = "OpenPak " + (e.porActualizar ? e.version + " › " + openpakOqb::version() : openpakOqb::version());
+    std::vector<std::string> chips = {deOpenPak, nombreVariante(variante), e.emummc == 1 ? "emuMMC" : e.emummc == 0 ? "sysMMC" : "?",
                                       "FW " + (e.firmware.empty() ? std::string("?") : e.firmware)};
     this->addView(new Carta(titular, estado, (bool)hacer, pasos));
     if (hacer) {
@@ -1045,9 +1086,11 @@ void OpenPakTab::armar()
     // Los tres pasos: los dibuja la carta, aquí va lo que hace cada uno.
     {
         PackListItem* item = new PackListItem(t("p_ams"));
-        const bool enUso = e.atmosphereEnUso, pendiente = e.aioPendiente;
-        item->getClickEvent()->subscribe([variante, url, enUso, pendiente, fwFuera, firmware, packViejo](brls::View*) {
+        const bool enUso = e.atmosphereEnUso, pendiente = e.aioPendiente, porActualizar = e.porActualizar, activo = e.activo;
+        const std::string corre = e.version;
+        item->getClickEvent()->subscribe([variante, url, enUso, pendiente, porActualizar, activo, corre, fwFuera, firmware, packViejo](brls::View*) {
             if (pendiente) reiniciar(true);
+            else if (porActualizar) instalar(variante, url, fwFuera, firmware, "", std::make_pair(corre, activo));
             else if (enUso) util::showDialogBoxInfo(t("step_ams_ok"));
             else instalar(variante, url, fwFuera, firmware, packViejo);
         });

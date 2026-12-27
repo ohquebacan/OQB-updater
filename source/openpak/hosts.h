@@ -54,10 +54,21 @@ void openpak_policy_set_fresh(bool fresh);
 void openpak_pending_digest(const char *ip, char out[65]);
 bool openpak_installed_digest(char out[65]);
 
+typedef enum {
+    OPENPAK_MMC_BOTH   = 0, // default.txt + emummc.txt (legacy / both environments)
+    OPENPAK_MMC_EMUMMC = 1, // emummc.txt only (keeps sysMMC untouched for Nintendo)
+    OPENPAK_MMC_SYSMMC = 2, // default.txt only (keeps emuMMC untouched)
+} openpak_mmc_target;
+
+void openpak_set_mmc_target(openpak_mmc_target target);
+openpak_mmc_target openpak_get_mmc_target(void);
+// Inspects existing hosts files to report which target currently holds OpenPak rules.
+openpak_mmc_target openpak_detected_mmc_target(void);
+
 bool openpak_glob(const char *pattern, const char *string);  // dns_mitm's wildcard match
 bool openpak_enabled(void);                 // is our block present in any hosts file?
 bool openpak_enable(const char *ip, char *err, int errlen);
 bool openpak_disable(char *err, int errlen);
 
-// Compare both files with the actual generated rules, including profile-specific overrides.
+// Compare active target hosts files with the actual generated rules, including profile-specific overrides.
 bool openpak_hosts_match(const char *ip);

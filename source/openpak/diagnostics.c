@@ -1,4 +1,7 @@
 #include "diagnostics.h"
+#ifndef OQB_UPDATER
+#include "i18n.h"
+#endif
 #include <arpa/inet.h>
 #include <netdb.h>
 #include <poll.h>
@@ -76,6 +79,84 @@ const char *diag_advice(const diagnostics *d) {
         return "NAT may restrict peer connections. Compare another network or ask your ISP.";
     return "Checks passed. If joining fails, verify your account link and try another network.";
 }
+
+#ifndef OQB_UPDATER  // OQB Updater pone sus propios textos
+const char *diag_label_ui(int row) {
+    static const openpak_str_id ids[DIAG_ROWS] = {
+        STR_DIAG_ROW_HOSTS, STR_DIAG_ROW_CERT, STR_DIAG_ROW_DNS,
+        STR_DIAG_ROW_PROFILE, STR_DIAG_ROW_AUTH, STR_DIAG_ROW_UDP1,
+        STR_DIAG_ROW_UDP2, STR_DIAG_ROW_MAPPING, STR_DIAG_ROW_REBOOT,
+    };
+    return (unsigned)row < DIAG_ROWS ? openpak_tr(ids[row]) : "";
+}
+
+const char *diag_value_ui(const diagnostics *d, int row) {
+    static const openpak_str_id cert[] = {
+        STR_DIAG_VAL_SKIPPED, STR_DIAG_VAL_ACTIVE, STR_DIAG_VAL_NOT_ACTIVE, STR_DIAG_VAL_PROBE_ERROR,
+    };
+    static const openpak_str_id dns[] = {
+        STR_DIAG_VAL_SKIPPED, STR_DIAG_VAL_DNS_FAILED, STR_DIAG_VAL_DNS_SAME,
+        STR_DIAG_VAL_DNS_DISTINCT, STR_DIAG_VAL_DNS_BLOCKED,
+    };
+    static const openpak_str_id ports[] = {
+        STR_DIAG_VAL_NO_REPLY, STR_DIAG_VAL_10025_ONLY, STR_DIAG_VAL_10125_ONLY, STR_DIAG_VAL_BOTH_PORTS,
+    };
+    if (row == 0)
+        return openpak_tr(!d->enabled ? STR_DIAG_VAL_INACTIVE
+                          : d->hosts_ok ? STR_DIAG_VAL_MATCH : STR_DIAG_VAL_CHECK_RULES);
+    if (row == DIAG_ROWS - 1)
+        return openpak_tr(d->reboot ? STR_DIAG_VAL_REQUIRED : STR_DIAG_VAL_NO_CHANGES);
+    if (d->reboot || !d->enabled)
+        return openpak_tr(STR_DIAG_VAL_SKIPPED);
+    if (row == 1) {
+        unsigned c = (unsigned)d->cert <= CERT_PROBE_ERROR ? (unsigned)d->cert : CERT_PROBE_ERROR;
+        return openpak_tr(cert[c]);
+    }
+    if (!d->online)
+        return openpak_tr(STR_DIAG_VAL_NET_UNAVAIL);
+    switch (row) {
+    case 2:
+        return openpak_tr(dns[d->dns]);
+    case 3:
+        return openpak_tr(d->profile ? STR_DIAG_VAL_REACHED : STR_DIAG_VAL_UNAVAILABLE);
+    case 4:
+        return openpak_tr(d->auth ? STR_DIAG_VAL_REACHED : STR_DIAG_VAL_UNAVAILABLE);
+    case 5:
+    case 6:
+        return openpak_tr(d->udp_error ? STR_DIAG_VAL_PROBE_ERROR
+                                       : ports[(d->replies >> (2 * (row - 5))) & 3]);
+    default:
+        return openpak_tr(d->changed ? STR_DIAG_VAL_VARIES
+                          : d->replies == 15 ? STR_DIAG_VAL_STABLE : STR_DIAG_VAL_INCONCLUSIVE);
+    }
+}
+
+const char *diag_advice_ui(const diagnostics *d) {
+    if (!d->enabled)
+        return openpak_tr(STR_DIAG_ADV_INACTIVE);
+    if (d->reboot)
+        return openpak_tr(STR_DIAG_ADV_REBOOT);
+    if (!d->hosts_ok)
+        return openpak_tr(STR_DIAG_ADV_HOSTS);
+    if (d->cert == CERT_INACTIVE)
+        return openpak_tr(STR_DIAG_ADV_CERT_INACTIVE);
+    if (d->cert != CERT_ACTIVE)
+        return openpak_tr(STR_DIAG_ADV_CERT_ERR);
+    if (!d->online)
+        return openpak_tr(STR_DIAG_ADV_OFFLINE);
+    if (d->dns != DNS_DISTINCT)
+        return openpak_tr(STR_DIAG_ADV_DNS);
+    if (!d->profile || !d->auth)
+        return openpak_tr(STR_DIAG_ADV_SERVICES);
+    if (d->udp_error)
+        return openpak_tr(STR_DIAG_ADV_UDP_ERR);
+    if (d->replies != 15)
+        return openpak_tr(STR_DIAG_ADV_UDP_MISS);
+    if (d->changed)
+        return openpak_tr(STR_DIAG_ADV_NAT);
+    return openpak_tr(STR_DIAG_ADV_PASS);
+}
+#endif
 
 // Only fixed labels and categorical results leave the test. No raw errors or addresses.
 void diag_report(const diagnostics *d, char *out, size_t cap) {
