@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -525,6 +526,7 @@ namespace {
             std::string titulo;
             std::function<void()> hacer;
             bool rojo = false, conSala = false;  // conSala: solo con la sala abierta
+            bool nueva = false;                  // hay otra versión: late para que se note
         };
 
         bool compartiendo() const { return this->corriendo && this->codigos.estado != Apagado; }
@@ -581,7 +583,7 @@ namespace {
         {
             this->opciones.clear();
             if (!this->instalado) return;
-            if (this->version != this->paquete.version) this->opciones.push_back({t("o_actualizar"), [this] { this->flujoInstalar(); }});
+            if (this->version != this->paquete.version) this->opciones.push_back({t("o_actualizar"), [this] { this->flujoInstalar(); }, false, false, true});
             if (this->corriendo) {
                 if (pendiente) this->opciones.push_back({"menus/common/reboot"_i18n, [] { ConfirmPage_AmsUpdate::reiniciar(util::isErista()); }});
                 this->opciones.push_back({t("o_codigo"), [this] {
@@ -840,6 +842,15 @@ namespace {
             }
         }
 
+        // Un relleno y un borde del color del tema que suben y bajan despacio, sin apagarse del todo.
+        static void latido(const vista::Pincel& p, float x, float y, float w, float h, float r)
+        {
+            const float t = std::chrono::duration<float>(std::chrono::steady_clock::now().time_since_epoch() % std::chrono::minutes(1)).count();
+            const float pulso = 0.5f + 0.5f * std::sin(t * 2.0f * (float)M_PI / 2.4f);  // 25 latidos justos por minuto: no salta al dar la vuelta
+            p.rect(x, y, w, h, r, vista::Pincel::suave(p.acento, 0.06f + 0.18f * pulso));
+            p.borde(x, y, w, h, r, vista::Pincel::suave(p.acento, 0.40f + 0.60f * pulso), 2.0f);
+        }
+
         void pintarOpciones(const vista::Pincel& p)
         {
             const int n = (int)this->opciones.size();
@@ -849,9 +860,10 @@ namespace {
                 const Opcion& o = this->opciones[i];
                 const float x = 302.0f + i * (w + 14.0f);
                 tarjeta(p, x, 566.0f, w, 56.0f, 14.0f);
+                if (o.nueva) latido(p, x, 566.0f, w, 56.0f, 14.0f);
                 if (this->con(Opciones, i)) elegido(p, x, 566.0f, w, 56.0f, 14.0f);
                 const bool apagada = o.conSala && !this->compartiendo();
-                p.centro(x + w / 2, 594.0f, o.titulo, 18.0f, o.rojo ? p.rojo : apagada ? p.tenue : p.texto, w - 20.0f);
+                p.centro(x + w / 2, 594.0f, o.titulo, 18.0f, o.rojo ? p.rojo : o.nueva ? p.acento : apagada ? p.tenue : p.texto, w - 20.0f);
                 this->toque(x, 566.0f, w, 56.0f, [this, i] {
                     this->elegir(Opciones, i);
                     this->abrir();
