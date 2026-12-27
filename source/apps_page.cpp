@@ -89,6 +89,23 @@ namespace {
         return "";
     }
 
+    /* Quién hizo cada app: un nombre, o {"autor": …, "base": …} si parte del trabajo de otro, o
+       {"autor": …, "version": …} si es la versión que alguien hizo de una suya. La lista viene en la
+       app; "apps_autores" del catálogo la corrige o le suma las que lleguen después. */
+    std::string autorDe(const nlohmann::ordered_json& nxlinks, const std::string& nombre)
+    {
+        static const nlohmann::ordered_json propios = fs::parseJsonFile("romfs:/apps/autores.json");
+        const auto cat = nxlinks.find("apps_autores");
+        const bool enCatalogo = cat != nxlinks.end() && cat->is_object() && cat->contains(nombre);
+        if (!enCatalogo && (!propios.is_object() || !propios.contains(nombre))) return "";
+        const nlohmann::ordered_json& d = enCatalogo ? (*cat)[nombre] : propios[nombre];
+        if (d.is_string()) return d.get<std::string>();
+        const std::string autor = enIdioma(d, "autor"), base = enIdioma(d, "base"), version = enIdioma(d, "version");
+        if (autor.empty()) return "";
+        if (!version.empty()) return fmt::format("menus/apps/autor_version"_i18n, autor, version);
+        return base.empty() ? autor : fmt::format("menus/apps/autor_base"_i18n, autor, base);
+    }
+
     bool contiene(const nlohmann::ordered_json& objeto, const char* campo, const std::string& valor)
     {
         if (!objeto.is_object() || !objeto.contains(campo) || !objeto[campo].is_array()) return false;
@@ -234,6 +251,7 @@ AppsPage::AppsPage(const nlohmann::ordered_json& nxlinks, const nlohmann::ordere
             a.categoria = categoriaDe.count(nombre) ? categoriaDe[nombre] : "";
             if (descs != nxlinks.end() && descs->is_object() && descs->contains(nombre) && (*descs)[nombre].is_string()) a.desc = (*descs)[nombre].get<std::string>();
             if (ordenDe.count(nombre)) a.orden = ordenDe[nombre];
+            a.autor = autorDe(nxlinks, nombre);
             if (fechas.contains(nombre) && fechas[nombre].is_string()) a.agregada = fechas[nombre].get<std::string>();
             this->apps.push_back(a);
         }
@@ -270,6 +288,7 @@ AppsPage::AppsPage(const nlohmann::ordered_json& nxlinks, const nlohmann::ordere
             a.url = url.get<std::string>();
             a.categoria = categoriaDe.count(nombre) ? categoriaDe[nombre] : "";
             a.soloEn = clave;
+            a.autor = autorDe(nxlinks, nombre);
             this->apps.push_back(a);
         }
     }
@@ -284,6 +303,7 @@ AppsPage::AppsPage(const nlohmann::ordered_json& nxlinks, const nlohmann::ordere
         a.categoria = p.tipo;
         a.soloEn = "_pack";
         a.pack = i;
+        a.autor = autorDe(nxlinks, p.nombre);
         this->apps.push_back(a);
     }
     desinstalar::ponerManifiesto(this->manifiestoPack);
@@ -1574,6 +1594,7 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
         float py = y + 30.0f;
         const int img = this->icono(vg, a);
         const float lado = 84.0f;
+        float finTitulo = 0.0f;  // dónde acaba lo que va al lado del ícono
         nvgBeginPath(vg);
         nvgRoundedRect(vg, px, py, lado, lado, 18.0f);
         if (img > 0)
@@ -1605,7 +1626,7 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
             float caja[4];
             nvgTextLineHeight(vg, 1.15f);
             nvgTextBoxBounds(vg, tx, py + 8.0f, tw, nombre.c_str(), nullptr, caja);
-            const float ny = caja[3] - caja[1] > 60.0f ? py : py + 8.0f;
+            const float ny = caja[3] - caja[1] > (a.autor.empty() ? 60.0f : 30.0f) ? py : py + 8.0f;
             nvgBeginPath(vg);
             nvgTextBox(vg, tx, ny, tw, nombre.c_str(), nullptr);
             nvgTextBoxBounds(vg, tx, ny, tw, nombre.c_str(), nullptr, caja);
@@ -1613,9 +1634,49 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
             nvgFillColor(vg, tenue);
             nvgBeginPath(vg);
             nvgText(vg, tx, caja[3] + 4.0f, cortar(vg, a.categoria, tw).c_str(), nullptr);
+            finTitulo = caja[3] + (a.categoria.empty() ? 4.0f : 23.0f);
+            if (!a.autor.empty()) {
+                // Quién la hizo: «por» apagado y el nombre claro, en dos líneas si es largo.
+                const std::string por = "menus/apps/autor_por"_i18n + " ";
+                std::string todo = por + a.autor;
+                // «base: …» y «versión de …» siguen en la misma línea si entran; si no, van enteros a la segunda.
+                if (const size_t salto = todo.find('\n'); salto != std::string::npos) {
+                    nvgFontSize(vg, 15.0f);
+                    todo[salto] = ' ';
+                    if (nvgTextBounds(vg, 0, 0, todo.c_str(), nullptr, nullptr) > tw) todo[salto] = '\n';
+                }
+                NVGtextRow renglon[3];
+                int n = 0;
+                // Entero en dos líneas y sin dejar el «por» solo: si no entra, la letra baja un poco.
+                for (float tam = 15.0f; tam >= 12.0f; tam -= 0.5f) {
+                    nvgFontSize(vg, tam);
+                    n = nvgTextBreakLines(vg, todo.c_str(), nullptr, tw, renglon, 3);
+                    if (n <= 2 && renglon[0].end - renglon[0].start > (long)por.size()) break;
+                }
+                n = std::min(n, 2);
+                for (int i = 0; i < n; ++i) {
+                    float nx = tx;
+                    const char* desde = renglon[i].start;
+                    if (i == 0) {
+                        nvgFillColor(vg, tenue);
+                        nvgBeginPath(vg);
+                        nx = nvgText(vg, tx, finTitulo, por.c_str(), nullptr);
+                        desde = std::min(desde + por.size(), renglon[i].end);
+                    }
+                    std::string t(desde, renglon[i].end);
+                    if (i == 1 && *renglon[i].next) t = cortar(vg, t + " " + renglon[i].next, tw);
+                    nvgFillColor(vg, texto);
+                    nvgBeginPath(vg);
+                    nvgText(vg, nx, finTitulo, t.c_str(), nullptr);
+                    finTitulo += 19.0f;
+                }
+            }
         }
-        py += lado + 18.0f;
+        py = std::max(py + lado, finTitulo) + 18.0f;
         const appsPack::App* p = a.pack >= 0 ? &this->delPack[a.pack] : nullptr;
+        const bool eliminable = !p && this->elegidaEliminable() != nullptr;
+        const bool conAcceso = !p && !this->rutaAcceso().empty();
+        const float topeBotones = y + height - 24.0f - 46.0f - (eliminable ? 56.0f : 0.0f) - (conAcceso ? 56.0f : 0.0f);
         const std::string desc = p ? "menus/apps_pack/desc"_i18n + (p->reinicio ? " " + "menus/apps_pack/desc_reinicio"_i18n : "") : fam ? fam->desc : a.desc;
         if (!desc.empty() && fam) {
             // Con las formas de instalarla debajo, la descripción no pasa de cuatro líneas.
@@ -1632,11 +1693,16 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
             py += n * 21.6f + 10.0f;
         }
         else if (!desc.empty()) {
-            nvgFontSize(vg, 16.0f);
+            // Una descripción larga se achica un poco para no tapar los datos ni los botones.
+            const int datos = p ? 3 : (a.tengo.empty() ? 0 : 1) + (a.estado == 2 ? 1 : 0);
             nvgTextLineHeight(vg, 1.35f);
             nvgFillColor(vg, this->a(ctx->theme->textColor));
             float caja[4];
-            nvgTextBoxBounds(vg, px, py, pw, desc.c_str(), nullptr, caja);
+            for (float tam = 16.0f; tam >= 13.0f; tam -= 0.5f) {
+                nvgFontSize(vg, tam);
+                nvgTextBoxBounds(vg, px, py, pw, desc.c_str(), nullptr, caja);
+                if (caja[3] + 14.0f + datos * 27.0f <= topeBotones) break;
+            }
             nvgBeginPath(vg);
             nvgTextBox(vg, px, py, pw, desc.c_str(), nullptr);
             py = caja[3] + 14.0f;
@@ -1727,9 +1793,6 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
         }
         else if (a.estado == 2 && !fam)
             dato("menus/inicio/apps_nueva"_i18n, a.nueva, this->a(oqb::verdeTexto()));
-        const bool eliminable = !p && this->elegidaEliminable() != nullptr;
-        const bool conAcceso = !p && !this->rutaAcceso().empty();
-        const float topeBotones = y + height - 24.0f - 46.0f - (eliminable ? 56.0f : 0.0f) - (conAcceso ? 56.0f : 0.0f);
         // Aviso: se activa al reiniciar (menú HOME) o reemplaza a otra instalada.
         if (!p) {
             if (a.url != this->avisoUrl || this->avisoGen != this->genInstalaciones) {

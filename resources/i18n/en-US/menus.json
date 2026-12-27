@@ -421,6 +421,9 @@
     "apps": {
         "cat_elegir": "Choose",
         "aviso_reinicio": "Turns on after restarting the console.",
+        "autor_por": "by",
+        "autor_base": "{},\nbased on {}",
+        "autor_version": "{},\nversion by {}",
         "aviso_reemplaza": "Replaces {}.",
         "boton_acceso": "Shortcut",
         "boton_abrir": "Open",

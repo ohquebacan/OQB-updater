@@ -442,6 +442,9 @@
     "apps": {
         "cat_elegir": "Elegir",
         "aviso_reinicio": "Se activa al reiniciar la consola.",
+        "autor_por": "por",
+        "autor_base": "{},\nbase: {}",
+        "autor_version": "{},\nversión de {}",
         "aviso_reemplaza": "Reemplaza a {}.",
         "boton_acceso": "Acceso",
         "boton_abrir": "Abrir",

@@ -1,0 +1,206 @@
+{
+  "Stremio NX (Stremio)": "alonewman",
+  "StremNX (Stremio, con descargas)": "denpingus",
+  "ThugTV (películas y series)": "ThugTVSwitch",
+  "90DNS Setter (OQB)": {
+    "autor": "Such Meme, Many Skill",
+    "version": "OQB"
+  },
+  "Prelude (Nextendo Network)": "Nextendo Network",
+  "Tico installer": "tico",
+  "Tico + Cores/Bios": "tico",
+  "PipenSX": "i3sey",
+  "TorrentShopNX": "Langegen",
+  "Bacán Shop": "OH! QUÉ BACÁN",
+  "FreeShop": "jhon1466",
+  "JKSV BACAN": {
+    "autor": "JK",
+    "version": "OQB"
+  },
+  "Checkpoint": "Bernardo Giordano, FlagBrew",
+  "VITA 3K": {
+    "autor": "NaGaa95",
+    "base": "Vita3K"
+  },
+  "Switch U": "PoloNX",
+  "Akira": "xlanor, streetpea, kkwong",
+  "Chiaki": "H0neyBadger, thestr4ng3r",
+  "SimpleModDownloader": {
+    "autor": "PoloNX",
+    "version": "OQB"
+  },
+  "SimpleModManager": {
+    "autor": "Nadrino",
+    "version": "OQB"
+  },
+  "ARCropolis y Skyline": "Raytwo, skyline-dev",
+  "Ultimate Mod Changer (mods de Smash)": "Jullz-ajv",
+  "SaltyNX": {
+    "autor": "masagrator",
+    "base": "shinyquagsire23"
+  },
+  "ReverseNX-RT (2.2.1+r1)": {
+    "autor": "masagrator",
+    "version": "ppkantorski"
+  },
+  "SaltyNX-Tool": "masagrator",
+  "SysDVR": "exelix",
+  "sys-con (mandos con cable) (2.1.3)": {
+    "autor": "o0Zz",
+    "base": "cathery"
+  },
+  "sys-icon": "eradicatinglove",
+  "IconGrabber OQB": {
+    "autor": "Slluxx",
+    "version": "OQB"
+  },
+  "CyberFoil": "luketanti",
+  "Horizon-OC": "Horizon OC",
+  "Fizeau (2.8.3)": "averne",
+  "Dolphin (GameCube/Wii)": {
+    "autor": "NaGaa95",
+    "base": "Dolphin Emulator"
+  },
+  "Cemu (Wii U)": {
+    "autor": "NaGaa95",
+    "base": "Cemu"
+  },
+  "DraStic (Nintendo DS)": {
+    "autor": "NaGaa95",
+    "base": "DraStic"
+  },
+  "NetherSX2 (PS2)": {
+    "autor": "NaGaa95",
+    "base": "NetherSX2"
+  },
+  "DuckStation (PS1) (1.0.0)": {
+    "autor": "tico",
+    "base": "stenzek"
+  },
+  "PPSSPP (PSP) (0.6.5)": {
+    "autor": "SirSamael",
+    "base": "PPSSPP"
+  },
+  "osu!stream": {
+    "autor": "exelix",
+    "base": "ppy"
+  },
+  "Green (Xbox Cloud Gaming)": "rmrf404",
+  "SpotiBacán (Spotify, con descargas)": {
+    "autor": "OH! QUÉ BACÁN",
+    "base": "NXtify, Switify"
+  },
+  "Autorun (juegos de PC) (test-build-4)": "autorunhq",
+  "ToTK Save Editor": {
+    "autor": "ElectroTamp",
+    "base": "Marc Robledo"
+  },
+  "ACNH Save Editor (1.4.0)": "cbreezy210",
+  "PKHeX-NX (0.9.5 beta)": "cbreezy210",
+  "Scene eShop (5.8.1)": "Luigi Switch Scene",
+  "Tinfoil (20.0)": "blawar",
+  "NXDock (1.0.0)": "DeLFuS77",
+  "SwitchStream (Stremio)": "senkuObito",
+  "XUPER TV SWITCH": "Comunidad XuperTV NX",
+  "CardsNX (nuevo menú HOME)": "ad3333m",
+  "NXToggle (CardsNX)": "ad3333m",
+  "CardsNX (como app)": "ad3333m",
+  "TheLauncherNX (nuevo menú HOME)": {
+    "autor": "noesio582",
+    "base": "CardsNX"
+  },
+  "TheLauncherNX Installer": {
+    "autor": "noesio582",
+    "base": "CardsNX"
+  },
+  "TheLauncherNX (como app)": {
+    "autor": "noesio582",
+    "base": "CardsNX"
+  },
+  "HeliumNX (menú de juegos)": "HolyJoey",
+  "2on1 UI (estilo Switch 2)": "natsumecy",
+  "PlayGuard (control parental)": {
+    "autor": "JigSawFr",
+    "base": "tailiang2008"
+  },
+  "Reset Parental Controls (quitar el control parental)": "TotalJustice, MCMi460",
+  "Porpoise (GameCube/Wii)": {
+    "autor": "PalindromicBreadLoaf",
+    "base": "Dolphin Emulator"
+  },
+  "Switch Frame Tap (jugar en la PC) (0.7.26)": "TomasUribe",
+  "NX-MCP (control con IA)": "CompSciOrBust",
+  "Nexvyn OS (escritorio, como app)": "sonerx7",
+  "LunarNX (Xbox y PlayStation a distancia)": "thinkzhou",
+  "Switube (YouTube Music)": {
+    "autor": "dl3g0",
+    "version": "OQB"
+  },
+  "sLaunch (nuevo menú HOME)": "etonedemid",
+  "noua nx (nuevo menú HOME)": "nouamx",
+  "Brewser (apps y juegos web)": "natureglass",
+  "Chromium NX (navegador)": {
+    "autor": "shodowlo",
+    "base": "Chromium, mnnobre"
+  },
+  "RadioNX (radio por internet)": "Muveeer",
+  "TrophyNX (logros)": "Imp3r1us",
+  "Greeny (logros)": "JhondyDario",
+  "LocalSend (pasar archivos)": "azselim",
+  "HBmenu (acceso en el menú HOME)": "switchbrew",
+  "Ultrahand OQB": {
+    "autor": "ppkantorski",
+    "version": "OQB"
+  },
+  "sphaira": "TotalJustice",
+  "sys-clk": "RetroNX Team",
+  "emuiibo": "XorTroll",
+  "MissionControl": "ndeadly",
+  "sys-patch": {
+    "autor": "TotalJustice",
+    "version": "impeeza"
+  },
+  "Ultrahand": "ppkantorski",
+  "Breezehand": {
+    "autor": "Tomvita",
+    "base": "ppkantorski"
+  },
+  "EdiZon SE": {
+    "autor": "Tomvita",
+    "base": "WerWolv"
+  },
+  "NXThemes Installer": "exelix",
+  "DBI": "duckbill",
+  "Goldleaf": "XorTroll",
+  "QuickNTP": "nedex",
+  "Status Monitor": {
+    "autor": "masagrator",
+    "version": "ppkantorski"
+  },
+  "Sysmodules (overlay)": {
+    "autor": "WerWolv",
+    "version": "ppkantorski"
+  },
+  "JKSV BACÁN": {
+    "autor": "JK",
+    "version": "OQB"
+  },
+  "Linkalho": "rrocha, Impeeza",
+  "Themezer-NX": "Such Meme, Many Skill",
+  "Daybreak": "Atmosphère-NX",
+  "Haze (USB a la PC)": "Atmosphère-NX",
+  "Battery Desync Fix": "CTCaer",
+  "90DNS Setter OQB": {
+    "autor": "Such Meme, Many Skill",
+    "version": "OQB"
+  },
+  "90DNS Tester": "Nexrem",
+  "Reboot to Hekate": "Tomvita",
+  "Reboot to Payload": "Atmosphère-NX",
+  "FPSLocker": "masagrator",
+  "ReverseNX-RT": {
+    "autor": "masagrator",
+    "version": "ppkantorski"
+  },
+  "Benchmark Toolbox": "Horizon OC"
+}

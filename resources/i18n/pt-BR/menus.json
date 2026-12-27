@@ -368,6 +368,9 @@
   "apps": {
     "cat_elegir": "Escolher",
     "aviso_reinicio": "Ativa ao reiniciar o console.",
+    "autor_por": "por",
+    "autor_base": "{},\nbase: {}",
+    "autor_version": "{},\nversão de {}",
     "aviso_reemplaza": "Substitui {}.",
     "boton_acceso": "Atalho",
     "boton_abrir": "Abrir",

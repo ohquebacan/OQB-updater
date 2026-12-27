@@ -43,6 +43,7 @@ private:
         int familia = -1;      // las que son la misma app con varias formas de instalarla: una sola fila
         int orden = 1 << 20;   // su lugar dentro del tema
         std::string agregada;  // cuándo entró al catálogo («2026-12-26T04:37Z»), si se sabe
+        std::string autor;     // quién la hizo, ya en el idioma: «ElectroTamp,\nbase: Marc Robledo»
     };
     struct Opcion {
         int app;
