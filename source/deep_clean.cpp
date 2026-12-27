@@ -1195,6 +1195,21 @@ uint64_t deep_clean::estricta::aBorrar(const Plan& plan, const Opciones& op)
     return total;
 }
 
+namespace {
+/* Bacán Shop se queda con sus descargas, pero su panel de Ultrahand y su módulo
+   se van con la limpieza. En su carpeta queda anotado que el panel ya se puso, y
+   con eso creía que lo había quitado el usuario y no lo reponía. */
+void olvidarPanelBacanShop(bool quitado)
+{
+    std::error_code ec;
+    if (std::filesystem::exists("/switch/.overlays/bacan-shop.ovl", ec)) return;
+    // Si lo quitó el usuario y no esta limpieza, se respeta.
+    if (!quitado && std::filesystem::exists("/atmosphere/contents/420000000000BAC0/exefs.nsp", ec)) return;
+    if (std::filesystem::remove("/switch/Bacan-Shop/segundo-plano/panel.txt", ec))
+        deep_clean::logPaso("Bacán Shop: al abrirla vuelve a poner su panel de Ultrahand");
+}
+}  // namespace
+
 int deep_clean::estricta::ejecutar(const Plan& plan, const Opciones& op)
 {
     static const char* NOMBRES[] = {"resto", "app", "mods", "tema", "raiz", "port", "desconocida"};
@@ -1202,6 +1217,7 @@ int deep_clean::estricta::ejecutar(const Plan& plan, const Opciones& op)
     log << "Instalacion limpia: lo que se quito antes de instalar el pack\n";
     int quitadas = 0;
     std::error_code ec;
+    const bool teniaPanel = std::filesystem::exists("/switch/.overlays/bacan-shop.ovl", ec);
     for (const auto& e : plan.elementos) {
         if (e.cat != RESTOS && op.conservar[e.cat]) continue;
         log << "[" << NOMBRES[e.cat] << "] " << e.ruta << " (" << e.bytes << " B)\n";
@@ -1213,6 +1229,7 @@ int deep_clean::estricta::ejecutar(const Plan& plan, const Opciones& op)
             std::filesystem::remove(e.ruta, ec);
         ++quitadas;
     }
+    olvidarPanelBacanShop(teniaPanel);
     deep_clean::logPaso("instalacion limpia: " + std::to_string(quitadas) + " quitadas");
     return quitadas;
 }

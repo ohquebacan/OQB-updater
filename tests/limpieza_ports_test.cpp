@@ -192,6 +192,28 @@ int main(int argc, char** argv)
     for (const char* r : {"/switch/chico", "/switch/solo.nro", "/switch/omega-xx", "/datosport", "/raizgrande", "/config/chico", "/atmosphere/contents/05C1559E07C62000", "/config/aio-switch-updater/ports_listas"}) hay("sin ports", r, false);
     for (const char* r : {"/Nintendo/Contents/a", "/emuMMC/emummc.ini", "/JKSV/partida", "/switch/prod.keys", "/switch/JKSV.nro", "/atmosphere/package3", "/juego.nsp"}) hay("sin ports", r, true);
 
+    // Bacán Shop: si la limpieza se lleva su panel, también se va la marca; lo demás de su carpeta se queda.
+    const char *PANEL = "/switch/.overlays/bacan-shop.ovl", *MODULO = "/atmosphere/contents/420000000000BAC0/exefs.nsp",
+               *MARCA = "/switch/Bacan-Shop/segundo-plano/panel.txt", *COLA = "/switch/Bacan-Shop/segundo-plano/cola/a.txt";
+    const auto bacan = [&](const char* que, bool cero, bool conPanel, bool conModulo, bool conservarApps, bool marca) {
+        for (const char* r : {PANEL, MODULO}) sfs::remove(r);
+        if (conPanel) archivo(PANEL);
+        if (conModulo) archivo(MODULO);
+        for (const char* r : {MARCA, COLA}) archivo(r);
+        Opciones o;
+        o.conservar[APPS] = conservarApps;
+        ejecutar(cero ? armarDesdeCero(AMS_FILENAME, nx) : armar(AMS_FILENAME, nx), o);
+        hay(que, MARCA, marca);
+        hay(que, COLA, true);
+        if (cero) for (const char* r : {PANEL, MODULO}) hay(que, r, false);
+        else hay(que, PANEL, conPanel && conservarApps);
+    };
+    bacan("bacán, desde cero", true, true, true, true, false);
+    bacan("bacán, desde cero otra vez", true, false, false, true, false);
+    bacan("bacán, a elegir con apps", false, true, true, true, true);
+    bacan("bacán, a elegir sin apps", false, true, true, false, false);
+    bacan("bacán, lo había quitado el usuario", false, false, true, true, true);
+
     std::cout << (fallas ? "FALLAS: " + std::to_string(fallas) : std::string("TODO OK")) << "\n";
     return fallas ? 1 : 0;
 }
