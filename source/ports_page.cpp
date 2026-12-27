@@ -824,10 +824,12 @@ namespace {
             bool algo = false, zips = false, traeNsp = false, medias = false;
             for (const auto& pt : this->port.partes) {
                 const bool nsp = nspInstaller::isNspUrl(pt.url);
-                algo = algo || pt.instalada;
+                /* Una parte con actualizacion pendiente sigue en la SD: el port se
+                   puede eliminar igual (Asura's Wrath, 27-dic-2026). */
+                algo = algo || pt.instalada || (pt.nueva && !nsp);
                 zips = zips || (pt.instalada && !nsp);
                 traeNsp = traeNsp || nsp;
-                if (pt.instalada && !nsp) this->ocupa += pt.descomprimido > 0 ? pt.descomprimido : pt.bytes;
+                if ((pt.instalada || pt.nueva) && !nsp) this->ocupa += pt.descomprimido > 0 ? pt.descomprimido : pt.bytes;
                 medias = medias || pt.deZip > 0;
                 if (!pt.instalada) this->ocupa += pt.enSd;
             }
@@ -1948,7 +1950,7 @@ namespace ports {
             for (const auto& otro : todos) {
                 if (otro.nombre == port.nombre) continue;
                 for (const auto& pt : otro.partes) {
-                    if (!pt.instalada || nspInstaller::isNspUrl(pt.url)) continue;
+                    if (!(pt.instalada || pt.nueva) || nspInstaller::isNspUrl(pt.url)) continue;
                     actividad::paso(fmt::format("menus/ports/revisando_comparte"_i18n, otro.nombre));
                     bool ok = true;
                     for (const auto& f : archivosDe(nxlinks, pt.url, ok)) deOtros.insert(minusculas(f));
