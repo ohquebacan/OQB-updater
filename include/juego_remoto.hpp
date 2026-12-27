@@ -5,9 +5,9 @@
 #include <string>
 #include <vector>
 
-/* Juego remoto: NX Remote Play (electrotamp/NX-Remote-Play, GPL-2.0) transmite
-   la consola a un celular, una PC, un navegador u otra Switch. Es un sysmodule
-   aparte: aquí se baja su paquete oficial, se instala o se quita, y se maneja
+/* Juego remoto: OQB Remote Play (ohquebacan/NX-Remote-Play, basado en el de
+   electrotamp, GPL-2.0) transmite la consola a una PC, un navegador u otra
+   Switch. Es un sysmodule aparte: aquí se baja su paquete, se instala o se quita, y se maneja
    por su servicio «nxremote» (encenderlo, los códigos y quién está conectado).
    Su código no va dentro de esta app.
 
@@ -29,6 +29,9 @@ namespace juegoRemoto {
        lleve (vacío si no está): quedaba el módulo sin sus parches. */
     bool instalado();
     std::vector<std::string> archivos();
+    /* Baja la lista de redes por las que se encuentran la consola y sus invitados,
+       si está instalado. El módulo no puede bajarla solo; la lee al abrir la sala. */
+    void bajarRedes();
     // Con el pack ya puesto: se queda como estaba o, si no se quiso, se quita.
     void trasPack(bool conservar);
 }

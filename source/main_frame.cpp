@@ -199,6 +199,8 @@ namespace {
         std::thread h4([] {
             util::getCheatsVersion();  // queda guardada para la pestana Trucos
             arranque::marca("red: version de trucos lista");
+            juegoRemoto::bajarRedes();  // un archivo de 1 KB, solo si esta instalado
+            arranque::marca("red: redes de Remote Play listas");
         });
         nlohmann::ordered_json packsObtenidos;
         std::thread h7([&] {

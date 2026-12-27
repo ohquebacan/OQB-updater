@@ -20,7 +20,6 @@ namespace {
     using comoConectarse::Sala;
 
     constexpr const char DESCARGAS[] = "https://github.com/ohquebacan/NX-Remote-Play/releases/latest";
-    constexpr const char APK[] = "https://github.com/ohquebacan/NX-Remote-Play/releases/latest/download/NX-Remote-Play.apk";
 
     // La página publicada: con el ID y la clave detrás del «#», que el navegador no manda a ningún sitio.
     constexpr const char PAGINA[] = "https://ohquebacan.github.io/NX-Remote-Play/#s=";
@@ -28,9 +27,12 @@ namespace {
     enum { Android, Windows, Mac, IPhone, Switch, EQUIPOS };
     struct Equipo {
         const char* nombre;  // el de sus imágenes y sus textos (c_<nombre>_...)
-        const char* url;     // lo que abre su código; nullptr si no hay nada que bajar (el de iPhone sale de la sala)
+        const char* url;     // lo que abre su código; nullptr si no hay nada que bajar (el de un teléfono sale de la sala)
     };
-    constexpr Equipo LISTA[EQUIPOS] = {{"android", APK}, {"windows", DESCARGAS}, {"mac", DESCARGAS}, {"iphone", nullptr}, {"switch", nullptr}};
+    constexpr Equipo LISTA[EQUIPOS] = {{"android", nullptr}, {"windows", DESCARGAS}, {"mac", DESCARGAS}, {"iphone", nullptr}, {"switch", nullptr}};
+
+    // Un teléfono no instala nada: entra por la página, con una Mac o PC que le pasa la imagen.
+    bool telefono(int equipo) { return equipo == Android || equipo == IPhone; }
 
     std::string texto(int equipo, const char* cual) { return t(fmt::format("c_{}_{}", LISTA[equipo].nombre, cual)); }
 
@@ -139,7 +141,7 @@ namespace {
 
         const int id = textura(p.vg, fmt::format("esc_{}.jpg", escena), NVG_IMAGE_GENERATE_MIPMAPS);
         if (id <= 0) return;
-        const bool celular = equipo == Android || equipo == IPhone;
+        const bool celular = telefono(equipo);
         // El teléfono es más ancho que el juego: se recorta un poco por arriba y por abajo.
         const float px = x + (celular ? 13.5f : 36.0f) * k, py = y + (celular ? 21.5f : 14.7f) * k;
         const float pw = (celular ? 213.0f : 168.0f) * k, ph = (celular ? 95.0f : 92.5f) * k;
@@ -179,9 +181,9 @@ namespace {
         void pintar(const vista::Pincel& p) override
         {
             const Sala& sala = this->mirador->mirar();
-            if (const vista::Qr* q = this->equipo == IPhone ? this->entrada.de(sala) : &this->qr) q->dibujar(p, 150.0f, 90.0f, 500.0f);
+            if (const vista::Qr* q = telefono(this->equipo) ? this->entrada.de(sala) : &this->qr) q->dibujar(p, 150.0f, 90.0f, 500.0f);
             conLetra(p, vista::letraGrande(p.vg), 1.0f, [&] { p.izq(730.0f, 173.0f, texto(this->equipo, "titulo"), 62.0f, p.texto, 490.0f); });
-            p.izq(730.0f, 222.0f, t(this->equipo == IPhone ? "c_apunta_sala" : this->equipo == Android ? "c_apunta" : "c_apunta_pagina"), 20.0f, p.texto, 490.0f);
+            p.izq(730.0f, 222.0f, t(telefono(this->equipo) ? "c_apunta_sala" : "c_apunta_pagina"), 20.0f, p.texto, 490.0f);
             const bool hay = sala.estado == Sala::Abierta;
             pintarEquipo(p, this->equipo, this->escena, 730.0f, hay ? 262.0f : 300.0f, 360.0f, true);
             if (hay) pintarCodigos(p, sala, 730.0f, 522.0f);
@@ -197,7 +199,7 @@ namespace {
     class Pagina : public vista::Vista
     {
     public:
-        Pagina(Fuente fuente, bool invitar) : Vista(30.0f, 0.0f), mirador(std::make_shared<Mirador>(std::move(fuente))), apk(APK), descargas(DESCARGAS), equipo(invitar ? IPhone : Android)
+        Pagina(Fuente fuente, bool invitar) : Vista(30.0f, 0.0f), mirador(std::make_shared<Mirador>(std::move(fuente))), descargas(DESCARGAS), equipo(invitar ? IPhone : Android)
         {
             this->accion("", brls::Key::A, [this] { this->pulsar(); });
             this->tecla(brls::Key::DUP, [this] { this->elegir(this->equipo - 1); });
@@ -230,7 +232,7 @@ namespace {
         {
             if (this->sala.estado == Sala::SinServicio) return Hacer::Reiniciar;
             if (this->sala.estado == Sala::Cerrada) return Hacer::Abrir;
-            return LISTA[this->equipo].url || (this->equipo == IPhone && this->sala.estado == Sala::Abierta) ? Hacer::Ampliar : Hacer::Nada;
+            return LISTA[this->equipo].url || (telefono(this->equipo) && this->sala.estado == Sala::Abierta) ? Hacer::Ampliar : Hacer::Nada;
         }
 
         std::string textoA() const
@@ -276,7 +278,7 @@ namespace {
             const Equipo& e = LISTA[this->equipo];
             const NVGcolor ce = vista::Pincel::suave(celeste(), p.alfa);
             ficha(p, 446.0f, 92.0f, 778.0f, 530.0f, true, 1080.0f, 240.0f, 220.0f);
-            const vista::Qr* const qr = this->equipo == IPhone ? this->entrada.de(this->sala) : this->equipo == Android ? &this->apk : e.url ? &this->descargas : nullptr;
+            const vista::Qr* const qr = telefono(this->equipo) ? this->entrada.de(this->sala) : e.url ? &this->descargas : nullptr;
             const float libre = (qr ? 950.0f : 915.0f) - 480.0f;  // hasta el código o la imagen
             conLetra(p, vista::letraGrande(p.vg), 1.0f, [&] { p.izq(480.0f, 144.0f, texto(this->equipo, "titulo"), 54.0f, p.texto, libre); });
             p.izq(480.0f, 183.0f, texto(this->equipo, "sub"), 18.0f, p.texto, libre);
@@ -295,7 +297,7 @@ namespace {
             }
             qr->dibujar(p, 970.0f, 126.0f, 220.0f);
             this->toque(970.0f, 126.0f, 220.0f, 220.0f, [this] { this->ampliar(); });
-            p.centro(1080.0f, 370.0f, t(this->equipo == IPhone ? "c_entra" : this->equipo == Android ? "c_baja" : "c_pagina"), 16.0f, p.texto, 230.0f);
+            p.centro(1080.0f, 370.0f, t(telefono(this->equipo) ? "c_entra" : "c_pagina"), 16.0f, p.texto, 230.0f);
             pintarEquipo(p, this->equipo, this->escenas[this->equipo], 999.5f, 392.0f, 161.0f);
         }
 
@@ -329,7 +331,7 @@ namespace {
         }
 
         const std::shared_ptr<Mirador> mirador;
-        const vista::Qr apk, descargas;
+        const vista::Qr descargas;
         QrSala entrada;
         const Escenas escenas = sortear();
         Sala sala;

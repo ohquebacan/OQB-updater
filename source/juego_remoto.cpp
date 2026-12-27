@@ -8,7 +8,9 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <functional>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <set>
@@ -44,6 +46,8 @@ namespace {
     constexpr const char REGISTRO[] = "/config/aio-switch-updater/remoteplay.json";
     constexpr const char AJUSTES[] = "/config/nxremoteplay/";
     constexpr const char ENCENDIDO[] = "/config/nxremoteplay/hosting_enabled.txt";
+    constexpr const char REDES[] = "/config/nxremoteplay/networks.txt";
+    constexpr const char REDES_URL[] = "https://ohquebacan.github.io/NX-Remote-Play/redes.txt";
     constexpr const char PREFIJO[] = "Switch SD Card Files/";  // la carpeta del zip que va a la raíz
     constexpr const char MODULO[] = "/atmosphere/contents/4E5852656D6F7465/exefs.nsp";
     constexpr const char NRO[] = "NX-Remote-Play.nro";
@@ -66,9 +70,9 @@ namespace {
 
     // Nuestra versión: la oficial con el módulo recompilado para 23.6.
     struct Paquete {
-        std::string version = "1.0.0-beta.2-oqb.6";
-        std::string url = "https://github.com/ohquebacan/NX-Remote-Play/releases/download/v1.0.0-beta.2%2Boqb.6/NX-Remote-Play-Switch.zip";
-        std::string sha256 = "e7a356184d9fc49718c84e8f2d759151a8fa15eaf1f30640e02ecc3a61b2cbfb";
+        std::string version = "1.0.0-beta.2-oqb.7";
+        std::string url = "https://github.com/ohquebacan/NX-Remote-Play/releases/download/v1.0.0-beta.2%2Boqb.7/NX-Remote-Play-Switch.zip";
+        std::string sha256 = "9b5645496e4d3ea56e6bf6948227af8dbe904198788db1a4864581a16858ef01";
         std::vector<std::string> firmwares = {"23.0.1", "23.5.0", "23.6.0"};  // en los que arranca
     };
 
@@ -347,6 +351,21 @@ namespace {
         return bien;
     }
 
+    // Entera: con su primera y su última línea. Lo de dentro lo revisa el módulo, que sin una lista buena usa las suyas.
+    bool listaEntera(const std::string& s)
+    {
+        const size_t fin = s.find_last_not_of(" \t\r\n");
+        if (s.size() > 4096 || fin == std::string::npos || s.rfind("OQB-REDES 1", 0) != 0 || (s[11] != '\n' && s[11] != '\r')) return false;
+        const size_t linea = s.rfind('\n', fin);
+        return linea != std::string::npos && s.compare(linea + 1, fin - linea, "fin") == 0;
+    }
+
+    std::string leerTodo(const char* ruta)
+    {
+        std::ifstream f(ruta, std::ios::binary);
+        return {std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>()};
+    }
+
     void instalar(const Paquete& paquete, bool sinMission)
     {
         auto& progreso = ProgressEvent::instance();
@@ -412,6 +431,7 @@ namespace {
         if (tocaApagarPorOverclock(reg)) apagarPorOverclock(reg);
         reg["version"] = paquete.version;
         fs::writeJsonToFile(reg, REGISTRO);
+        juegoRemoto::bajarRedes();
     }
 
     void terminado() { ProgressEvent::instance().setStep(ProgressEvent::instance().getMax()); }
@@ -975,6 +995,14 @@ namespace juegoRemoto {
     NVGcolor color() { return celeste(); }
 
     bool instalado() { return existe(MODULO); }
+
+    void bajarRedes()
+    {
+        std::string texto;
+        if (!instalado() || download::textoCorto(REDES_URL, texto, 4, 4096) != 200 || !listaEntera(texto) || leerTodo(REDES) == texto) return;
+        fs::createTree(AJUSTES);
+        std::ofstream(REDES, std::ios::binary) << texto;
+    }
 
     std::vector<std::string> archivos()
     {
