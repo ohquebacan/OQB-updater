@@ -72,9 +72,9 @@ namespace {
 
     // Nuestra versión: la oficial con el módulo recompilado para 23.6.
     struct Paquete {
-        std::string version = "1.0.0-beta.2-oqb.8";
-        std::string url = "https://github.com/ohquebacan/NX-Remote-Play/releases/download/v1.0.0-beta.2%2Boqb.8/NX-Remote-Play-Switch.zip";
-        std::string sha256 = "06c7b1d747d7e3df105d7ceb2bbb4820cc0f93da5066e3304f612dd3d7c2c0ed";
+        std::string version = "1.0.0-beta.2-oqb.9";
+        std::string url = "https://github.com/ohquebacan/NX-Remote-Play/releases/download/v1.0.0-beta.2%2Boqb.9/NX-Remote-Play-Switch.zip";
+        std::string sha256 = "8b92a8c7b625c495dd8b5beb5fefd09337b817b2afc1b60e5ecbfa9ca41779a4";
         std::vector<std::string> firmwares = {"23.0.1", "23.5.0", "23.6.0"};  // en los que arranca
     };
 
@@ -197,6 +197,13 @@ namespace {
         {
             const u32 v = si;
             return this->conectar() && R_SUCCEEDED(serviceDispatchIn(&this->s, 106, v));
+        }
+        /* El módulo contesta con un error tanto si no pudo como si le faltan hilos a la consola:
+           esto último lo dice en su aviso (PunchWake_RoomRefused, desde la oqb.7). */
+        bool sinEspacio()
+        {
+            Codigos c{};
+            return this->leer(c) && std::string(c.aviso).rfind("The console is too busy", 0) == 0;
         }
         // Cierra su sesión; el módulo no lo deja volver por un minuto.
         bool sacar(u32 lugar) { return this->conectar() && R_SUCCEEDED(serviceDispatchIn(&this->s, 110, lugar)); }
@@ -339,6 +346,28 @@ namespace {
         return !reg.contains("oc_dejar") || !reg["oc_dejar"].is_string() || reg["oc_dejar"].get<std::string>() != packVersion::current();
     }
 
+    /* La sala no abrió. Si es porque a la consola no le quedan hilos, reiniciar no sirve:
+       lo que ayuda es apagar Mission Control (9) y emuiibo (2). */
+    void noAbrio(Servicio& servicio)
+    {
+        if (!servicio.sinEspacio()) {
+            brls::Application::notify(t("no_responde"));
+            return;
+        }
+        const bool mission = existe(MISSION), emuiibo = existe(EMUIIBO);
+        auto* d = new VentanaAviso(t(mission && emuiibo ? "llena" : mission ? "llena_mission" : emuiibo ? "llena_emuiibo" : "llena_nada"));
+        if (mission || emuiibo)
+            d->addButton(t(mission && emuiibo ? "llena_dos" : "oc_apagar"), [d](brls::View*) {
+                auto reg = registro();
+                for (const char* bandera : {MISSION, EMUIIBO}) apagar(reg, bandera);
+                fs::writeJsonToFile(reg, REGISTRO);
+                d->close([] { ConfirmPage_AmsUpdate::reiniciar(util::isErista()); });
+            });
+        d->addButton(t(mission || emuiibo ? "llena_no" : "llena_ok"), [d](brls::View*) { d->close(); });
+        d->setCancelable(true);
+        d->open();
+    }
+
     // Vuelve a encender lo que apagamos, si su módulo sigue en la SD.
     void encender(const std::vector<std::string>& banderas)
     {
@@ -348,6 +377,30 @@ namespace {
             fs::createTree((carpeta / "flags/").string());
             util::saveToFile("", bandera);
         }
+    }
+
+    // De lo que apagamos, lo que de verdad se puede volver a encender: está apagado y su módulo sigue en la SD.
+    std::vector<std::string> porEncender()
+    {
+        const auto reg = registro();
+        std::vector<std::string> salida;
+        for (const char* bandera : {MISSION, EMUIIBO}) {
+            const auto esta = [&](const char* clave) { const auto l = lista(reg, clave); return std::find(l.begin(), l.end(), bandera) != l.end(); };
+            const auto carpeta = std::filesystem::path(bandera).parent_path().parent_path();
+            if ((esta("apagados") || esta("por_oc")) && !existe(bandera) && existe((carpeta / "exefs.nsp").string())) salida.push_back(bandera);
+        }
+        return salida;
+    }
+
+    // «apagados» se queda, aunque vacía: dice que ya se eligió y que actualizar no los apague otra vez.
+    void volverAEncender()
+    {
+        encender(porEncender());
+        auto reg = registro();
+        reg["apagados"] = nlohmann::ordered_json::array();
+        reg["por_oc"] = nlohmann::ordered_json::array();
+        reg["oc_dejar"] = packVersion::current();  // con overclock, no volver a preguntar por lo que acaba de elegir
+        fs::writeJsonToFile(reg, REGISTRO);
     }
 
     bool quitar()
@@ -608,6 +661,8 @@ namespace {
                                               // Con --volver, al salir de esa app se regresa a esta.
                                               util::abrirAppInstalada(this->app, "OQB Remote Play", "--volver \"sdmc:" + util::getAppPath() + "\"");
                                           }});
+            if (!porEncender().empty())
+                this->opciones.push_back({t("o_encender"), [this] { this->flujoEncender(); }});
             this->opciones.push_back({t("o_quitar"), [this] { this->flujoQuitar(); }, true});
         }
 
@@ -692,7 +747,7 @@ namespace {
             else if (!this->corriendo)
                 ConfirmPage_AmsUpdate::reiniciar(util::isErista());
             else {
-                if (!this->servicio.encender(!this->compartiendo())) brls::Application::notify(t("no_responde"));
+                if (!this->servicio.encender(!this->compartiendo())) noAbrio(this->servicio);
                 this->consultar();
             }
         }
@@ -858,10 +913,20 @@ namespace {
         {
             const int n = (int)this->opciones.size();
             if (n == 0) return;
-            const float w = (908.0f - 14.0f * (n - 1)) / n;
-            for (int i = 0; i < n; ++i) {
+            // Todos iguales; si a alguno no le cabe su texto, el espacio se reparte según lo que mide cada uno.
+            const float libre = 908.0f - 14.0f * (n - 1);
+            std::vector<float> anchos;
+            float suma = 0.0f, mayor = 0.0f;
+            for (const Opcion& o : this->opciones) {
+                anchos.push_back(p.mide(o.titulo, 18.0f));
+                suma += anchos.back();
+                mayor = std::max(mayor, anchos.back());
+            }
+            const bool iguales = mayor + 20.0f <= libre / n;
+            float x = 302.0f, w = 0.0f;
+            for (int i = 0; i < n; ++i, x += w + 14.0f) {
                 const Opcion& o = this->opciones[i];
-                const float x = 302.0f + i * (w + 14.0f);
+                w = iguales ? libre / n : anchos[i] + (libre - suma) / n;
                 tarjeta(p, x, 566.0f, w, 56.0f, 14.0f);
                 if (o.nueva) latido(p, x, 566.0f, w, 56.0f, 14.0f);
                 if (this->con(Opciones, i)) elegido(p, x, 566.0f, w, 56.0f, 14.0f);
@@ -895,7 +960,7 @@ namespace {
                                          return sala;
                                      },
                                      [s] {
-                                         if (!s->encender(true)) brls::Application::notify(t("no_responde"));
+                                         if (!s->encender(true)) noAbrio(*s);
                                      },
                                      [] { ConfirmPage_AmsUpdate::reiniciar(util::isErista()); },
                                      [this, s] {
@@ -928,6 +993,20 @@ namespace {
         {
             this->pausa = true;
             this->servicio.cerrar();
+        }
+
+        void flujoEncender()
+        {
+            const auto apagados = porEncender();
+            if (apagados.empty()) return;
+            auto* d = new VentanaAviso(t(apagados.size() > 1 ? "encender" : apagados[0] == MISSION ? "encender_mission" : "encender_emuiibo"));
+            d->addButton(t("encender_si"), [d](brls::View*) {
+                volverAEncender();
+                d->close([] { ConfirmPage_AmsUpdate::reiniciar(util::isErista()); });
+            });
+            d->addButton(t("llena_no"), [d](brls::View*) { d->close(); });
+            d->setCancelable(true);
+            d->open();
         }
 
         void flujoInstalar()
