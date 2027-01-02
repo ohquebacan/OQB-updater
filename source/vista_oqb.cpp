@@ -351,6 +351,18 @@ namespace vista {
         return true;
     }
 
+    Marco::Marco(brls::View* v) : AppletFrame(true, true), vista(v)
+    {
+        this->headerStyle = static_cast<brls::HeaderStyle>(-1);  // ninguno de los dos: no dibuja cabecera
+        this->setContentView(v);
+    }
+
+    void Marco::layout(NVGcontext* vg, brls::Style* style, brls::FontStash* stash)
+    {
+        this->vista->setBoundaries(this->x + this->leftPadding, this->y, this->width - this->leftPadding - this->rightPadding, this->height - style->AppletFrame.footerHeight);
+        AppletFrame::layout(vg, style, stash);
+    }
+
     brls::AppletFrame* abrir(const std::string& titulo, brls::View* v)
     {
         auto* frame = new brls::AppletFrame(true, true);

@@ -21,6 +21,7 @@
 #include "pack_version.hpp"
 #include "nsp_installer.hpp"
 #include "progress_event.hpp"
+#include "textos.hpp"
 #include "trucos_descarga.hpp"
 #include "trucos_juego.hpp"
 #include "utils.hpp"
@@ -151,7 +152,7 @@ void ListDownloadTab::createList(contentType type)
                     continue;
                 for (const auto& nombre : g["apps"]) {
                     if (nombre.is_string())
-                        grupoDe[nombre.get<std::string>()] = g["titulo"].get<std::string>();
+                        grupoDe[nombre.get<std::string>()] = textos::catalogo(g["titulo"].get<std::string>());
                 }
             }
         }
@@ -335,7 +336,7 @@ namespace {
             // se deja acá y lo muestra la página siguiente.
             return R_SUCCEEDED(rc)
                                    ? "menus/common/all_done"_i18n
-                                   : fmt::format("menus/apps/forwarder_error"_i18n, fwd::resultToString(rc));
+                                   : fmt::format("menus/apps/forwarder_error"_i18n, textos::aviso(fwd::resultToString(rc)));
     }
 }
 

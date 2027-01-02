@@ -2127,6 +2127,8 @@
         "status_steps": "Escanea el QR para ver cómo está OpenPak ahora mismo.\n\nSi el servicio está caído, espera un rato: no hace falta reinstalar ni reaplicar nada.",
         "aviso_parches": "Hay parches de OpenPak por copiar",
         "aviso_parches_sub": "En la SD faltan o son de otra versión. Toca Reaplicar y reinicia.",
+        "nota_rewards": "OpenPak quedó listo, pero la estrella del HOME todavía abre GameShare",
+        "nota_rewards_q": "No se pudo quitar OpenPak Rewards: la estrella del HOME lo sigue abriendo",
         "aviso_parches_juego": "Hay parches por copiar para tus juegos",
         "aviso_parches_juego_sub": "Cambió: {}. Toca Reaplicar y reinicia.",
         "aviso_caido": "El servicio de Switch de OpenPak no responde",
@@ -2256,7 +2258,9 @@
         "ve_va": "Actualizando…",
         "ve_listo": "OpenPak {} ya está instalado.",
         "ve_tienes": "Tienes la {}",
-        "ve_hay": "Hay {}"
+        "ve_hay": "Hay {}",
+        "o_marcas": "Marcas del HOME",
+        "o_marcas_sub": "Número, eventos y avisos"
     },
     "openpak_vivo": {
         "ver_todo": "Ver todo",
@@ -2281,6 +2285,39 @@
         "fallo": "No se pudo actualizar. Toca − para reintentar.",
         "actualizar": "Actualizar",
         "titulo": "En línea ahora"
+    },
+    "openpak_marcas": {
+        "titulo": "MARCAS DEL HOME",
+        "al_momento": "Se aplica al momento",
+        "cambiar": "Cambiar",
+        "gente": "Personas jugando",
+        "gente_sub": "Cuántas hay ahora en cada juego",
+        "amigos": "Amigos",
+        "amigos_sub": "El número cambia a una silueta azul si juega un amigo",
+        "evento": "Eventos",
+        "evento_sub": "La E morada: hay un evento en curso",
+        "flecha": "Actualizaciones",
+        "flecha_sub": "La flecha: ese juego tiene una versión nueva",
+        "compat": "Compatibilidad",
+        "compat_sub": "L funciona, B en prueba, A recién empieza",
+        "avisos": "Avisos de eventos",
+        "avisos_sub": "Un aviso arriba cuando empieza uno",
+        "color": "Color de los botones",
+        "color_sub": "Los de OpenPak en la barra. Pide reiniciar",
+        "clasico": "Clásico",
+        "medianoche": "Medianoche",
+        "neon": "Neón",
+        "nintendo": "Nintendo",
+        "color_que": "Cambia los botones de OpenPak en la barra de abajo del menú HOME. Se ve al reiniciar la consola.",
+        "color_listo": "Color guardado",
+        "color_reinicia": "Se verá cuando reinicies la consola. Si tienes un juego abierto, guarda y ciérralo antes.",
+        "color_apaga": "Se verá cuando apagues la consola y la vuelvas a prender. Si tienes un juego abierto, guarda y ciérralo antes.",
+        "tu_juego": "Tu juego",
+        "chat": "Cierra tu juego antes de abrir Chat",
+        "chat_sub": "Con un juego en pausa, el Chat de OpenPak\npuede trabar la consola. Guarda y cierra el juego;\ndespués abre Chat.",
+        "sysicon": "sys-icon no deja poner marcas",
+        "sysicon_sub": "Los dos usan la misma parte de la consola.\nCon sys-icon instalado, tus íconos siguen igual\ny las marcas no aparecen.",
+        "fallo": "No se pudo guardar. Revisa que la SD tenga espacio y prueba otra vez."
     },
     "openpak_juegos": {
         "idioma": "es",
@@ -2330,7 +2367,7 @@
         "aviso": "Al elegir uno, la app se cierra para aplicarlo. Vuelve a abrirla y listo.",
         "auto": "Automático",
         "consola": "El de la consola: {}",
-        "completos": "Español e inglés están completos. En los demás, algunos textos salen en inglés."
+        "completos": "Español, inglés y portugués están completos. En los demás, algunos textos salen en inglés."
     },
     "colores": {
         "gray": "Gris",

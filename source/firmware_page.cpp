@@ -15,6 +15,7 @@
 #include "pack_version.hpp"
 #include "paginas_comunes.hpp"
 #include "progress_event.hpp"
+#include "textos.hpp"
 #include "utils.hpp"
 #include "ventana_aviso.hpp"
 #include "worker_page.hpp"
@@ -55,8 +56,8 @@ namespace {
             f.elTuyo = !actual.empty() && numero.rfind(actual, 0) == 0 && (numero.size() == actual.size() || !(std::isdigit((unsigned char)numero[actual.size()]) || numero[actual.size()] == '.'));
             if (etiquetas != nxlinks.end() && etiquetas->is_object() && etiquetas->contains(nombre) && (*etiquetas)[nombre].is_object()) {
                 const auto& e = (*etiquetas)[nombre];
-                f.etiqueta = texto(e, "etiqueta");
-                f.nota = texto(e, "nota");
+                f.etiqueta = textos::catalogo(texto(e, "etiqueta"));
+                f.nota = textos::catalogo(texto(e, "nota"));
                 f.video = texto(e, "video");
                 const std::string minimo = texto(e, "pack_minimo");
                 if (!minimo.empty()) {

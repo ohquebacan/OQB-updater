@@ -34,6 +34,7 @@
 #include "openpak_tab.hpp"
 #include "oqb_theme.hpp"
 #include "progress_event.hpp"
+#include "textos.hpp"
 #include "utils.hpp"
 #include "vista_oqb.hpp"
 #include "worker_page.hpp"
@@ -3114,7 +3115,7 @@ void PortsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
         // Y a su izquierda, la categoria (− la cambia).
         // Sin etiquetas en el catalogo no hay categorias que elegir.
         const bool hayCats = this->nxlinks.contains("ports_etiquetas");
-        const std::string categoria = hayCats ? fmt::format("menus/ports/categoria"_i18n, this->cat.tipo == 0 ? "menus/ports/cat_todas"_i18n : this->cat.nombre) : "";
+        const std::string categoria = hayCats ? fmt::format("menus/ports/categoria"_i18n, this->cat.tipo == 0 ? "menus/ports/cat_todas"_i18n : textos::catalogo(this->cat.nombre)) : "";
         nvgFontSize(vg, 15.0f);
         const float cw = hayCats ? nvgTextBounds(vg, 0, 0, categoria.c_str(), nullptr, nullptr) : -32.0f;
         const float ow0 = nvgTextBounds(vg, 0, 0, orden.c_str(), nullptr, nullptr);
@@ -3588,7 +3589,7 @@ void PortsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
             nvgFontSize(vg, 17.0f);
             nvgFillColor(vg, actual ? foco : texto);
             nvgBeginPath(vg);
-            const std::string n = c.tipo == 0 ? "menus/ports/cat_todas"_i18n : c.nombre;
+            const std::string n = c.tipo == 0 ? "menus/ports/cat_todas"_i18n : textos::catalogo(c.nombre);
             nvgText(vg, px + 28.0f, ry + filaH / 2, cortar(vg, n, pw - 130.0f).c_str(), nullptr);
             nvgFontSize(vg, 14.0f);
             nvgFillColor(vg, tenue);

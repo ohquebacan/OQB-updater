@@ -4,6 +4,7 @@
 
 #include "paginas_comunes.hpp"
 #include "protection.hpp"
+#include "textos.hpp"
 
 namespace i18n = brls::i18n;
 using namespace i18n::literals;
@@ -33,7 +34,8 @@ namespace {
         }
         for (const auto& c : checks) {
             const bool ok = c.status == protection::Status::Ok, mal = c.status == protection::Status::Fail && !c.byNextendo;
-            d.pruebas.push_back({c.name, c.byNextendo ? fmt::format("menus/protection/nextendo_detail"_i18n, c.detail) : c.detail,
+            const std::string detalle = textos::aviso(c.detail);
+            d.pruebas.push_back({textos::aviso(c.name), c.byNextendo ? fmt::format("menus/protection/nextendo_detail"_i18n, detalle) : detalle,
                                  ok ? "menus/protection/ok"_i18n : mal ? "menus/protection/falla"_i18n : c.byNextendo ? "menus/protection/nextendo"_i18n : "menus/protection/warning"_i18n,
                                  ok ? Estado::Bien : mal ? Estado::Mal : Estado::Revisar});
         }

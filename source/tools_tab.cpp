@@ -30,6 +30,7 @@
 #include "utils.hpp"
 #include "version_inicio.hpp"
 #include "worker_page.hpp"
+#include "textos.hpp"
 
 namespace i18n = brls::i18n;
 using namespace i18n::literals;
@@ -255,7 +256,7 @@ ToolsTab::ToolsTab(const std::string& tag, bool erista, const nlohmann::ordered_
                    [cual, nueva] { appUpdate::pushFlow(cual, nueva); },
                    [cual, nueva] { return nueva ? fmt::format("{} › {}", AppVersion, cual) : cual; }});
     // El negro puro (OLED) se elige dentro de Tema, con X.
-    app.push_back({"menus/tools/tema"_i18n, "menus/tools/tema_sub"_i18n, [] { SelectorTemas::abrir([] {}); }, [] { return oqb::nombreTema(oqb::temaActual()); }});
+    app.push_back({"menus/tools/tema"_i18n, "menus/tools/tema_sub"_i18n, [] { SelectorTemas::abrir([] {}); }, [] { return textos::catalogo(oqb::nombreTema(oqb::temaActual())); }});
     if (visible("language")) app.push_back({"menus/tools/language"_i18n, "menus/tools/d_language"_i18n, idioma::abrir, idioma::actual});
 
     for (auto& [titulo, opciones] : std::vector<std::pair<std::string, std::vector<Opcion>>>{{"menus/inicio/grupo_sd"_i18n, sd},

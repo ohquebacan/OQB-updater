@@ -22,6 +22,7 @@
 //   exefs_patches/openpak_pvz_ca                 — PvZ: Battle for Neighborville trusts OpenPak's CA for EA
 //   exefs_patches/openpak_mcd_key                — Minecraft Dungeons trusts OpenPak's RSA-4096 entitlements key
 //   exefs_patches/openpak_s3_private_xp          — Splatoon 3 v12.0.1 awards normal XP/rewards in Private Battles
+//   exefs_patches/openpak_grounded_friends       — Grounded v1.13 unblocks Switch-only multiplayer lobby creation
 //   (openpak_astro_key was removed again: the pak read recovered Astroneer's
 //   production pair, so unpatched consoles work; remove_superseded deletes it.)
 //
@@ -68,6 +69,15 @@
 // 2-8 player Private Battles award normal XP/Cash/Gear/Catalog progression while Anarchy/X/Fest
 // stats and spectators remain untouched. Pair with NPLN_S3_PRIVATE_XP=false on the server or move
 // openpak_s3_private_xp to superseded removal to switch it off later.
+// The Grounded v1.13 friend user-info patch (title 01006F301AE9C000, update v1.13 / 1.4.7.4815 Rel,
+// build B46B22D9AC7E567BED7F1330B017C107) fixes a deadlock in FPlatformUserBridgeSwitch::QueryUserInfo
+// (0x2265474): the shipped function ignores its completion delegate parameter (x3), calls synchronous
+// FOnlineUserSwitch::QueryUserInfo (0x233ef90), and returns true (`and w0, w19, #0x1` at vaddr
+// 0x226578C / header-included 0x226588C). When Crossplay is disabled and any Switch friend matches in
+// PlayFab, FOnlineAsyncTaskPlayFabReadFriendList State 11 waits forever for the discarded delegate,
+// wedging FOnlineAsyncTaskManagerPlayFab and preventing CreateSession ("Creating Lobby...") and
+// FindSessions from ever starting. Patching that single return instruction to `mov w0, wzr` (false)
+// lets State 11 advance immediately after the synchronous query completes.
 // All are keyed by build id: a console uses whichever file matches the build it is running,
 // so the whole set ships and the console picks. Without the browser one, no certificate we
 // install is ever consulted; without the News pair, News stays silent on OpenPak.
@@ -96,6 +106,8 @@ static const char *const patch_sets[][2] = {
      "/atmosphere/exefs_patches/openpak_mcd_key"},
     {"romfs:/openpak/patches/exefs_patches/openpak_s3_private_xp",
      "/atmosphere/exefs_patches/openpak_s3_private_xp"},
+    {"romfs:/patches/exefs_patches/openpak_grounded_friends",
+     "/atmosphere/exefs_patches/openpak_grounded_friends"},
 };
 static const int patch_set_count = (int)(sizeof(patch_sets) / sizeof(patch_sets[0]));
 

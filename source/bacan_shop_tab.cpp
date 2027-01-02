@@ -22,6 +22,7 @@
 #include "pack_version.hpp"
 #include "partidas_page.hpp"
 #include "protection_page.hpp"
+#include "textos.hpp"
 #include "trucos_page.hpp"
 #include "oqb_theme.hpp"
 #include "utils.hpp"
@@ -555,7 +556,7 @@ namespace {
             if (nxlinks.is_object() && descs != nxlinks.end() && descs->is_object()) {
                 const auto d = descs->find(nombre);
                 if (d != descs->end() && d->is_string())
-                    texto = d->get<std::string>();
+                    texto = textos::catalogo(d->get<std::string>());
             }
             ItemConIcono* item;
             if (duo && (nombre == BAJAR || nombre == ACTIVAR)) {

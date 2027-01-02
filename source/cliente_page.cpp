@@ -12,6 +12,7 @@
 #include "pack_version.hpp"
 #include "paginas_comunes.hpp"
 #include "protection.hpp"
+#include "textos.hpp"
 #include "utils.hpp"
 
 namespace i18n = brls::i18n;
@@ -45,7 +46,7 @@ namespace {
         if (protection::failedOnlyByNextendo(checks)) return "menus/cliente/prot_nextendo"_i18n;
         std::string fallan;
         for (const auto& c : checks)
-            if (c.status == protection::Status::Fail) fallan += (fallan.empty() ? "" : ", ") + c.name;
+            if (c.status == protection::Status::Fail) fallan += (fallan.empty() ? "" : ", ") + textos::aviso(c.name);
         return fmt::format("menus/cliente/prot_fail"_i18n, fallan);
     }
 

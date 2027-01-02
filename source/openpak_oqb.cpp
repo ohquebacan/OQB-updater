@@ -35,6 +35,8 @@ extern "C" {
 bool openpak_oqb_install(char* err, int errlen);
 bool openpak_oqb_remove(char* err, int errlen);
 bool openpak_oqb_marca_quitar(void);
+bool openpak_oqb_rewards_install(void);
+bool openpak_oqb_rewards_remove(void);
 int openpak_oqb_on_emummc(void);
 #include "system.h"
 }
@@ -61,7 +63,8 @@ namespace openpakOqb {
                                                0x2b40793f, 0xfce8573d, 0x85f4cbce, 0x05a1e391,
                                                0x28f5f87b, 0x0fc0502e,  // Nexus 1.8.0 y Nexus OC 1.8.0
                                                0x6480d1ad, 0xfce27c15, 0xe61d1d77, 0xcae289cf,  // con la lista de arranque arreglada
-                                               0x4b2151a8, 0xbe959718, 0x96a964dc, 0x5c0c10fa};  // OpenPak 0.6.2
+                                               0x4b2151a8, 0xbe959718, 0x96a964dc, 0x5c0c10fa,  // OpenPak 0.6.2
+                                               0xc56a2acf, 0x64c4dbc0, 0x974f1fce, 0xe8bdfe03};  // OpenPak 0.8.2
 
         // Para esta versión de prueba. El catálogo manda si trae la clave.
         const nlohmann::ordered_json URLS = {
@@ -165,10 +168,10 @@ namespace openpakOqb {
     }  // namespace
 
     namespace {
-        // El nivel del Atmosphère con lo de OpenPak 0.6.2 (sus botones del HOME y el arreglo de las descargas).
-        constexpr int NIVEL_NUEVO = 3;
+        // El nivel del Atmosphère con lo de OpenPak 0.8.2 (marcas en los juegos del HOME y el menú sin esperas).
+        constexpr int NIVEL_NUEVO = 4;
 
-        // La marca de nuestro Atmosphère en curso: 0 sin soporte, 1 solo emuMMC, 2 por NAND, 3 con la 0.6.2.
+        // La marca de nuestro Atmosphère en curso: 0 sin soporte, 1 solo emuMMC, 2 por NAND, 3 con la 0.6.2, 4 con la 0.8.2.
         int nivelLado()
         {
             u8 v = 0;
@@ -278,6 +281,7 @@ namespace openpakOqb {
             openpak_ca_remove(err, sizeof(err));
             openpak_patches_remove();
             openpak_fetchd_remove(nota, sizeof(nota));
+            openpak_oqb_rewards_remove();
             restaurarDefault();
             borrarCarpetasVacias();
             oqb_por_lado = antes;
@@ -320,7 +324,7 @@ namespace openpakOqb {
         e.atmosphereEnUso = sdOk && !hayAio && (corre || existe(EXOSPHERE_SD) || revisionEnUso() == sd);
         e.respaldo = existe(RESPALDO_REG);
         // La 0.5.2 fue la primera por NAND; antes no se distinguían.
-        if (e.atmosphereEnUso) e.version = e.nivelLado >= NIVEL_NUEVO ? version() : "0.5.2";
+        if (e.atmosphereEnUso) e.version = e.nivelLado >= NIVEL_NUEVO ? version() : e.nivelLado == 3 ? "0.6.2" : "0.5.2";
         e.porActualizar = e.atmosphereEnUso && e.nivelLado < NIVEL_NUEVO;
         e.activo = openpak_enabled();
         e.sysmmcEnLinea = sysmmcEnLinea();
@@ -378,6 +382,7 @@ namespace openpakOqb {
             {"openpak_pvz_ca", {"Plants vs. Zombies", {0x0100C56010FD8000ULL}}},
             {"openpak_mcd_key", {"Minecraft Dungeons", {0x01006C100EC08000ULL}}},
             {"openpak_s3_private_xp", {"Splatoon 3", {0x0100C2500FC20000ULL}}},
+            {"openpak_grounded_friends", {"Grounded", {0x01006F301AE9C000ULL}}},
         };
         std::vector<JuegoConParche> v;
         for (const auto& [set, juego] : TODOS)
@@ -770,6 +775,8 @@ namespace openpakOqb {
             avance(8, "op_fetchd");
             if (!openpak_fetchd_install(nota, sizeof(nota)) && nota[0]) notas.push_back(nota);
         }
+        // La estrella del HOME. Sin esto OpenPak funciona igual: se avisa y se sigue.
+        if (!openpak_oqb_rewards_install()) notas.push_back(brls::i18n::getStr("menus/openpak/nota_rewards"));
         avance(9, "op_listo", nombreNand());
         terminar();
     }
@@ -795,6 +802,7 @@ namespace openpakOqb {
         openpak_ca_remove(err, sizeof(err));
         avance(3, "op_q_parches");
         openpak_patches_remove();
+        if (!openpak_oqb_rewards_remove()) notas.push_back(brls::i18n::getStr("menus/openpak/nota_rewards_q"));
         openpak_news_unsubscribe();
         err[0] = '\0';
         avance(4, "op_q_reglas", oqb_lado_emummc ? "emummc.txt" : "sysmmc.txt");

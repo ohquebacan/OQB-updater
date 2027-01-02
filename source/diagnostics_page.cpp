@@ -9,6 +9,7 @@
 
 #include "constants.hpp"
 #include "crash_report.hpp"
+#include "textos.hpp"
 #include "utils.hpp"
 #include "ventana_aviso.hpp"
 #include "vista_oqb.hpp"
@@ -99,7 +100,7 @@ namespace {
             int total = 0;
             for (const auto& g : grupos) {
                 total += g.count;
-                const std::string causa = crash::hint(g);
+                const std::string causa = textos::aviso(crash::hint(g));
                 this->errores.push_back({crashProgramName(g), g.count == 1 ? "menus/diagnostics/once"_i18n : fmt::format("menus/diagnostics/times"_i18n, g.count),
                                          crash::date(g.lastTimestamp), g.lastResult.empty() ? "?" : g.lastResult, causa.empty() ? "menus/diagnostics/sin_causa"_i18n : causa});
             }

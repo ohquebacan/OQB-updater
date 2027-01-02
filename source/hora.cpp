@@ -9,6 +9,7 @@
 #include "ntp.hpp"
 #include "progress_event.hpp"
 #include "protection.hpp"
+#include "textos.hpp"
 #include "utils.hpp"
 #include "worker_page.hpp"
 #include "ventana_aviso.hpp"
@@ -33,14 +34,14 @@ namespace hora {
             // El dialogo no se puede abrir desde este hilo, asi que el texto se
             // deja aqui y lo muestra la pagina siguiente.
             if (!result.ok) {
-                *message = fmt::format("menus/time/failed"_i18n, result.detail);
+                *message = fmt::format("menus/time/failed"_i18n, textos::aviso(result.detail));
             }
             else {
                 if (result.alreadyInSync) {
-                    *message = fmt::format("menus/time/already"_i18n, result.detail);
+                    *message = fmt::format("menus/time/already"_i18n, textos::aviso(result.detail));
                 }
                 else {
-                    *message = fmt::format("menus/time/done"_i18n, result.detail,
+                    *message = fmt::format("menus/time/done"_i18n, textos::aviso(result.detail),
                                            result.drift > 0 ? result.drift : -result.drift,
                                            result.drift > 0 ? "menus/time/behind"_i18n : "menus/time/ahead"_i18n);
                 }

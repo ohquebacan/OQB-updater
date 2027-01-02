@@ -166,7 +166,9 @@ const char *oqb_lado(const char *p) {
     static const char *const contents[] = {
         "/atmosphere/contents/0100000000000800",  // certificados de confianza
         "/atmosphere/contents/0100000000000803",  // los del navegador
-        "/atmosphere/contents/01FE000000000F00",  // openpak-fetchd
+        "/atmosphere/contents/4200000000000F00",  // openpak-fetchd
+        "/atmosphere/contents/01FE000000000F00",  // openpak-fetchd, con su numero de antes
+        "/atmosphere/contents/0100000000001048",  // OpenPak Rewards (en el lugar de GameShare)
     };
     static char buf[8][512];
     static int next = 0;

@@ -1,4 +1,5 @@
 #include "openpak_tab.hpp"
+#include "openpak_marcas.hpp"
 #include "openpak_vivo.hpp"
 
 #include <optional>
@@ -22,6 +23,7 @@
 #include "paginas_comunes.hpp"
 #include "pack_list_item.hpp"
 #include "progress_event.hpp"
+#include "textos.hpp"
 #include "utils.hpp"
 #include "vista_oqb.hpp"
 #include "worker_page.hpp"
@@ -71,7 +73,7 @@ namespace {
         frame->addStage(explica(frame));
         frame->addStage(new WorkerPage(frame, "menus/openpak/working"_i18n, [trabajo]() {
             trabajo();
-            pendiente = openpakOqb::ultimoError();
+            pendiente = textos::aviso(openpakOqb::ultimoError());
             for (const auto& n : openpakOqb::ultimasNotas()) brls::Logger::info("OpenPak: {}", n);
         }));
         if (reiniciar)
@@ -141,7 +143,7 @@ namespace {
         frame->addStage(new openpakPasos::Antes(frame, std::move(antes)));
         frame->addStage(new openpakPasos::Durante(frame, std::move(durante), [trabajo]() {
             trabajo();
-            pendiente = openpakOqb::ultimoError();
+            pendiente = textos::aviso(openpakOqb::ultimoError());
             for (const auto& n : openpakOqb::ultimasNotas()) brls::Logger::info("OpenPak: {}", n);
         }, std::move(mirar)));
         // El error se dice en el final: al volver a la sección no se repite.
@@ -1143,6 +1145,12 @@ void OpenPakTab::armar()
     if (e.activo) {
         PackListItem* item = new PackListItem(t("reapply"), "", t("o_reaplicar_sub"));
         item->getClickEvent()->subscribe([](brls::View*) { reaplicar(); });
+        this->addView(item);
+    }
+    // Lo que OpenPak dibuja en los íconos del menú HOME: es de la 0.8.2 y vive en la emuNAND.
+    if (e.activo && e.emummc == 1 && e.nivelLado >= 4) {
+        PackListItem* item = new PackListItem(t("o_marcas"), "", t("o_marcas_sub"));
+        item->getClickEvent()->subscribe([](brls::View*) { openpakMarcas::abrir(); });
         this->addView(item);
     }
     // Fecha y hora (antes en Nextendo): mal puesta, rompe la conexión segura.

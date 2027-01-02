@@ -39,7 +39,7 @@ namespace openpakOqb {
         bool aioPendiente = false;   // package3.aio esperando el reinicio
         bool reiniciarRed = false;   // se activó o desactivó en esta sesión
         bool porLado = false;        // nuestro Atmosphère usa sus piezas por NAND
-        int nivelLado = 0;           // 0 sin soporte, 1 solo emuMMC, 2 por NAND, 3 además OpenPak 0.6.2
+        int nivelLado = 0;           // 0 sin soporte, 1 solo emuMMC, 2 por NAND, 3 además OpenPak 0.6.2, 4 la 0.8.2
         std::string version;         // la de OpenPak que corre, o "" si no hay
         bool porActualizar = false;  // corre una anterior a la de esta app
         bool sysmmcEnLinea = false;  // sysMMC en línea oficial (hekate): ahí no se activa OpenPak

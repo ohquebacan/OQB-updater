@@ -30,6 +30,7 @@
 #include "pack_list_item.hpp"
 #include "revisar_consola.hpp"
 #include "pack_version.hpp"
+#include "textos.hpp"
 #include "utils.hpp"
 #include "worker_page.hpp"
 namespace i18n = brls::i18n;
@@ -99,11 +100,11 @@ bool AmsTab::CreateDownloadItems(const nlohmann::ordered_json& cfw_links, bool h
                 if (entrada != detalle.end() && entrada->is_object()) {
                     const auto desc = entrada->find("desc");
                     if (desc != entrada->end() && desc->is_string())
-                        descripcion = desc->get<std::string>();
+                        descripcion = textos::catalogo(desc->get<std::string>());
 
                     const auto grp = entrada->find("grupo");
                     if (grp != entrada->end() && grp->is_string())
-                        grupo = grp->get<std::string>();
+                        grupo = textos::catalogo(grp->get<std::string>());
                 }
             }
 

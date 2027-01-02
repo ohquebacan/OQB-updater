@@ -134,6 +134,20 @@ namespace vista {
         int id = -1;
     };
 
+    // Una ventana sin titulo ni raya arriba: la vista ocupa todo menos la barra de abajo.
+    // La vista se crea con Vista(30, 0).
+    class Marco : public brls::AppletFrame
+    {
+    public:
+        explicit Marco(brls::View* v);
+
+    protected:
+        void layout(NVGcontext* vg, brls::Style* style, brls::FontStash* stash) override;
+
+    private:
+        brls::View* const vista;
+    };
+
     // Abre la vista en una ventana a pantalla completa con ese titulo.
     brls::AppletFrame* abrir(const std::string& titulo, brls::View* v);
 

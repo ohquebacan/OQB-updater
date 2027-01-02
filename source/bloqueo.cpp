@@ -2,6 +2,7 @@
 
 #include <borealis.hpp>
 
+#include "textos.hpp"
 #include "ventana_aviso.hpp"
 
 namespace i18n = brls::i18n;
@@ -9,13 +10,12 @@ using namespace i18n::literals;
 
 namespace {
 
-    // El motivo escrito en el catalogo: un texto suelto o por idioma (si falta el de la consola, en espanol).
+    // El motivo escrito en el catalogo: un texto suelto o por idioma (el de la app; si falta, en ingles y luego en espanol).
     std::string textoPropio(const nlohmann::ordered_json& v)
     {
         if (v.is_string()) return v.get<std::string>();
         if (!v.is_object()) return "";
-        const std::string loc = i18n::getCurrentLocale().substr(0, 2);
-        for (const std::string& idioma : {loc, std::string("es")}) {
+        for (const std::string& idioma : {textos::idioma(), std::string("en"), std::string("es")}) {
             const auto t = v.find(idioma);
             if (t != v.end() && t->is_string() && !t->get<std::string>().empty()) return t->get<std::string>();
         }

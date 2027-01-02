@@ -29,6 +29,7 @@
 #include "download.hpp"
 #include "extract.hpp"
 #include "dialogue_page.hpp"
+#include "textos.hpp"
 #include "ventana_aviso.hpp"
 #include "forwarder.hpp"
 #include "fs.hpp"
@@ -1923,7 +1924,7 @@ void NexusTab::armar()
                 auto mensaje = std::make_shared<std::string>();
                 frame->addStage(new WorkerPage(frame, "menus/apps/forwarder_creating"_i18n, [mensaje]() {
                     const Result rc = crearAcceso();
-                    *mensaje = R_SUCCEEDED(rc) ? "menus/nexus/acceso_listo"_i18n : fmt::format("menus/apps/forwarder_error"_i18n, fwd::resultToString(rc));
+                    *mensaje = R_SUCCEEDED(rc) ? "menus/nexus/acceso_listo"_i18n : fmt::format("menus/apps/forwarder_error"_i18n, textos::aviso(fwd::resultToString(rc)));
                     ProgressEvent::instance().setStep(ProgressEvent::instance().getMax());
                 }));
                 frame->addStage(new ConfirmPage_Deferred(frame, mensaje));

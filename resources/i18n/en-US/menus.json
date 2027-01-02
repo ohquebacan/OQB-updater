@@ -64,7 +64,8 @@
         "cheats_not_found": "Couldn't find cheat codes matching this build ID.",
         "old_cheats_found": "Cheat codes matching BID(s) [ {}] exist.",
         "cheatslips_logout": "Log out",
-        "get_gfx": "Download individual graphics enhancing cheat codes"
+        "get_gfx": "Download individual graphics enhancing cheat codes",
+        "delete_all": "Delete all cheats"
     },
     "common": {
         "no_se_pudo_abrir": "Could not open {} from here: open it from the Homebrew Menu.",
@@ -2106,6 +2107,8 @@
         "status_steps": "Scan the QR code to see how OpenPak is doing right now.\n\nIf the service is down, wait a while: there is no need to reinstall or reapply anything.",
         "aviso_parches": "There are OpenPak patches to copy",
         "aviso_parches_sub": "They are missing from the SD card or from another version. Choose Reapply and reboot.",
+        "nota_rewards": "OpenPak is ready, but the HOME star still opens GameShare",
+        "nota_rewards_q": "OpenPak Rewards could not be removed: the HOME star still opens it",
         "aviso_parches_juego": "There are game patches to copy",
         "aviso_parches_juego_sub": "Changed: {}. Choose Reapply and reboot.",
         "aviso_caido": "OpenPak's Switch service is not responding",
@@ -2235,7 +2238,9 @@
         "ve_va": "Updating…",
         "ve_listo": "OpenPak {} is installed.",
         "ve_tienes": "You have {}",
-        "ve_hay": "{} available"
+        "ve_hay": "{} available",
+        "o_marcas": "HOME badges",
+        "o_marcas_sub": "Players, events and alerts"
     },
     "openpak_vivo": {
         "ver_todo": "Show all",
@@ -2260,6 +2265,39 @@
         "fallo": "Could not update. Press − to retry.",
         "actualizar": "Refresh",
         "titulo": "Online now"
+    },
+    "openpak_marcas": {
+        "titulo": "HOME BADGES",
+        "al_momento": "Applies right away",
+        "cambiar": "Change",
+        "gente": "People playing",
+        "gente_sub": "How many are in each game now",
+        "amigos": "Friends",
+        "amigos_sub": "The number gets a blue figure if a friend is playing",
+        "evento": "Events",
+        "evento_sub": "The purple E: an event is on",
+        "flecha": "Updates",
+        "flecha_sub": "The arrow: that game has a new version",
+        "compat": "Compatibility",
+        "compat_sub": "L works, B in testing, A just starting",
+        "avisos": "Event alerts",
+        "avisos_sub": "A notice at the top when one starts",
+        "color": "Button colour",
+        "color_sub": "OpenPak's buttons in the bar. Needs a restart",
+        "clasico": "Classic",
+        "medianoche": "Midnight",
+        "neon": "Neon",
+        "nintendo": "Nintendo",
+        "color_que": "Changes OpenPak's buttons in the bottom bar of the HOME menu. You will see it after restarting the console.",
+        "color_listo": "Colour saved",
+        "color_reinicia": "You will see it after restarting the console. If a game is open, save and close it first.",
+        "color_apaga": "You will see it after turning the console off and on again. If a game is open, save and close it first.",
+        "tu_juego": "Your game",
+        "chat": "Close your game before opening Chat",
+        "chat_sub": "With a game paused, OpenPak's Chat can\nfreeze the console. Save and close the game,\nthen open Chat.",
+        "sysicon": "sys-icon blocks the badges",
+        "sysicon_sub": "Both use the same part of the console.\nWith sys-icon installed, your icons stay the same\nand the badges do not appear.",
+        "fallo": "Could not save. Check that the SD card has free space and try again."
     },
     "openpak_juegos": {
         "idioma": "en",
@@ -2309,7 +2347,7 @@
         "aviso": "When you choose one, the app closes to apply it. Open it again and that is it.",
         "auto": "Automatic",
         "consola": "The console one: {}",
-        "completos": "Spanish and English are complete. In the others, some texts appear in English."
+        "completos": "Spanish, English and Portuguese are complete. In the others, some texts appear in English."
     },
     "colores": {
         "gray": "Gray",
@@ -2563,5 +2601,26 @@
         "o_quitar": "Remove",
         "o_actualizar": "Update",
         "abre_primero": "Open the room first"
+    },
+    "language": {
+        "system_default": "System default",
+        "en-US": "American English (en-US)",
+        "ja": "日本語 (ja)",
+        "fr": "Français (fr)",
+        "de": "Deutsch (de)",
+        "it": "Italiano (it)",
+        "es": "Español (es)",
+        "zh-CN": "简体中文 (zh-CN)",
+        "ko": "한국어 (ko)",
+        "nl": "Nederlands (nl)",
+        "pt": "Português (pt)",
+        "ru": "Русский (ru)",
+        "pl": "Polski (pl)",
+        "zh-TW": "繁體中文 (zh-TW)",
+        "en-GB": "English (Great Britain) (en-GB)",
+        "fr-CA": "Français (Canada) (fr-CA)",
+        "es-419": "Español (Latinoamérica) (es-419)",
+        "zh-Hant": "Traditional Chinese (zh-Hant)",
+        "zh-Hans": "Simplified Chinese (zh-Hans)"
     }
 }

@@ -13,6 +13,7 @@
 #include "oqb_theme.hpp"
 #include "progress_event.hpp"
 #include "remoto_dibujo.hpp"
+#include "textos.hpp"
 #include "utils.hpp"
 
 namespace i18n = brls::i18n;
@@ -104,7 +105,7 @@ namespace acople {
     void ponerOpenPak(const openpakOqb::Reponer& plan, std::vector<std::string>& fallos)
     {
         actividad::paso(actividad::texto("volviendo", "OpenPak"));
-        const std::string error = openpakOqb::reponer(plan);
+        const std::string error = textos::aviso(openpakOqb::reponer(plan));
         if (!error.empty()) {
             fallos.push_back(i18n::getStr("menus/acople/fallo_openpak", error));
             return;

@@ -10,6 +10,7 @@
 #include "current_cfw.hpp"
 #include "desinstalar_app.hpp"
 #include "dialogue_page.hpp"
+#include "textos.hpp"
 #include "ventana_aviso.hpp"
 #include "download.hpp"
 #include "extract.hpp"
@@ -52,7 +53,7 @@ void instalarAppDelCatalogo(const nlohmann::ordered_json& nxlinks, const std::st
         const auto descs = nxlinks.find("apps_descripciones");
         if (descs != nxlinks.end() && descs->is_object()) {
             const auto d = descs->find(nombre);
-            if (d != descs->end() && d->is_string() && !d->get<std::string>().empty()) sub = d->get<std::string>();
+            if (d != descs->end() && d->is_string() && !d->get<std::string>().empty()) sub = textos::catalogo(d->get<std::string>());
         }
         frame->addStage((new ConfirmPage(frame, ""))->conIcono(ruta, ruta.empty() ? appUpdates::iconoInstalado(nxlinks, url) : std::vector<uint8_t>{},
                                                               fmt::format(pregunta, nombre), sub));

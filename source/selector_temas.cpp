@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "oqb_theme.hpp"
+#include "textos.hpp"
 
 namespace i18n = brls::i18n;
 using namespace i18n::literals;
@@ -125,7 +126,7 @@ void SelectorTemas::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned 
         nvgFontSize(vg, 20);
         nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
         nvgFillColor(vg, a(nvgRGB(240, 242, 238)));
-        nvgText(vg, cx + 14, cy + CARTA_H - 22, oqb::nombreTema(i), nullptr);
+        nvgText(vg, cx + 14, cy + CARTA_H - 22, textos::catalogo(oqb::nombreTema(i)).c_str(), nullptr);
         if (i == this->original) {
             nvgFontSize(vg, 16);
             nvgTextAlign(vg, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);

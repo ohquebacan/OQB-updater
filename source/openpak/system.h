@@ -5,6 +5,32 @@
 
 bool openpak_system_install(char *err, int errlen);
 bool openpak_system_remove(char *err, int errlen);
+// How OpenPak configures Hekate boot entries on enable:
+//   OPENPAK_BOOT_LAUNCH_ONLY:  append a marked OpenPak block to /bootloader/hekate_ipl.ini
+//                              without changing existing entries or Auto Boot.
+//   OPENPAK_BOOT_AUTOBOOT:     append a marked OpenPak block to /bootloader/hekate_ipl.ini
+//                              and set [config] autoboot to it (backing up prior Auto Boot).
+//   OPENPAK_BOOT_MORE_CONFIGS: never read or write /bootloader/hekate_ipl.ini;
+//                              only maintain /bootloader/ini/openpak.ini.
+typedef enum {
+    OPENPAK_BOOT_LAUNCH_ONLY = 0,
+    OPENPAK_BOOT_AUTOBOOT = 1,
+    OPENPAK_BOOT_MORE_CONFIGS = 2,
+} openpak_boot_mode;
+
+void openpak_set_boot_mode(openpak_boot_mode mode);
+openpak_boot_mode openpak_get_boot_mode(void);
+// Target MMC for generated Hekate entries: -1=auto, 0=both, 1=emuMMC only, 2=sysMMC only.
+void openpak_set_boot_mmc(int target);
+// Read-only inspection of /bootloader/hekate_ipl.ini for wizard defaults:
+//   1 = hekate_ipl.ini exists with autoboot > 0
+//   0 = hekate_ipl.ini exists with autoboot = 0 or unset
+//  -1 = hekate_ipl.ini missing or unreadable
+int openpak_hekate_autoboot_status(void);
+// Previously saved boot mode (0/1/2), or -1 if none saved yet.
+int openpak_saved_boot_mode(void);
+// Non-blocking boot summary note from the last install/remove.
+const char *openpak_boot_note(void);
 // What the last install/remove did not do for Save Data Cloud (never a failure of either); "" if nothing.
 // The details are in /switch/openpak/system/save-data-cloud.log.
 const char *openpak_ksp_note(void);
@@ -72,6 +98,33 @@ bool openpak_fetchd_remove(char *note, int len);
 // Installed, armed and has completed a cycle (log touched) within 12 hours: the hosts block is kept
 // current without the NRO.
 bool openpak_fetchd_active(void);
+// Live HOME screen preferences & icon themes.
+typedef enum {
+    OPENPAK_HOME_THEME_CLASSIC  = 0,
+    OPENPAK_HOME_THEME_MIDNIGHT = 1,
+    OPENPAK_HOME_THEME_NEON     = 2,
+    OPENPAK_HOME_THEME_STOCK    = 3,
+} openpak_home_theme;
+
+typedef struct {
+    bool badges;          // Top-left live online player count pill
+    bool friends;         // Blue highlight + friend count when friends are playing
+    bool event_tags;      // Top-right EVENT tag during live events
+    bool update_badges;   // Bottom-right amber arrow when an app update is ready
+    bool supported_marks; // Show Live, Beta or Alpha even without active players
+    bool toasts;          // Top-left HOME notification when a new live event starts
+    int  home_theme;      // openpak_home_theme (0..3)
+} openpak_home_settings;
+
+void openpak_home_settings_defaults(openpak_home_settings *out);
+void openpak_home_settings_load(openpak_home_settings *out);
+bool openpak_home_settings_save(const openpak_home_settings *st);
+// Saves settings, updates the HOME bar theme file, and pushes instant zero-reboot
+// feature flags to the running HOME screen. Sets *theme_changed if theme file changed.
+bool openpak_home_settings_apply_live(const openpak_home_settings *st, bool *theme_changed);
+// Backwards-compatible helpers for the legacy .nobadges toggle.
+bool openpak_online_badges_enabled(void);
+bool openpak_online_badges_set(bool enabled);
 
 // Console environment helpers for the setup wizard.
 // Returns 1 if booted on emuMMC, 0 if sysMMC, -1 if undetermined.

@@ -9,6 +9,7 @@
 
 #include <json.hpp>
 
+#include "textos.hpp"
 #include "vista_oqb.hpp"
 
 namespace i18n = brls::i18n;
@@ -99,7 +100,7 @@ namespace memoria {
             p.agregado = !p.nombre.empty() || (programa >> 56) != 0x01;
             if (p.nombre.empty()) {
                 const auto it = (programa & 0xFFFFFFFFFFFFFF00) == 0x0100000000000000 ? SISTEMA.find(programa & 0xFF) : SISTEMA.end();
-                p.nombre = it != SISTEMA.end() ? it->second : fmt::format("{:016X}", programa);
+                p.nombre = it != SISTEMA.end() ? textos::aviso(it->second) : fmt::format("{:016X}", programa);
             }
             e.procesos.push_back(p);
         }

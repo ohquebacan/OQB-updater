@@ -11,6 +11,7 @@
 #include "iconos_oqb.hpp"
 #include "oqb_theme.hpp"
 #include "protection_page.hpp"
+#include "textos.hpp"
 #include "vista_oqb.hpp"
 
 namespace i18n = brls::i18n;
@@ -291,7 +292,7 @@ void EstadoView::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned hei
             nvgFontSize(vg, 16.0f);
             nvgFillColor(vg, texto);
             nvgBeginPath(vg);
-            nvgText(vg, cx + 22, cy + 2, cortar(vg, c.name, cw - 22).c_str(), nullptr);
+            nvgText(vg, cx + 22, cy + 2, cortar(vg, textos::aviso(c.name), cw - 22).c_str(), nullptr);
         }
         py += bh + 14.0f;
     }

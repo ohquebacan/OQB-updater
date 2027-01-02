@@ -15,6 +15,7 @@
 #include <borealis.hpp>
 #include "actividad.hpp"
 #include "constants.hpp"
+#include "textos.hpp"
 
 namespace cuentasOffline {
 
@@ -241,7 +242,7 @@ namespace cuentasOffline {
         const std::string lengua = idioma(), zona = zonaHoraria();
 
         // 2. Detener cuentas, BCAT y OLSC para poder abrir su partida.
-        actividad::paso("Deteniendo el servicio de cuentas");
+        actividad::paso(textos::aviso("Deteniendo el servicio de cuentas"));
         r.reiniciar = true;
         if (R_SUCCEEDED(pmshellInitialize())) {
             /* Primero los que tienen una sesión abierta con cuentas: en el firmware 23,
@@ -278,7 +279,7 @@ namespace cuentasOffline {
         std::filesystem::create_directories(su + "/baas", ec);
         std::filesystem::create_directories(su + "/nas", ec);
         for (const Perfil& p : aVincular) {
-            actividad::paso("Vinculando " + p.uidTexto);
+            actividad::paso(textos::aviso("Vinculando ") + p.uidTexto);
             // La vinculacion anterior fuera: su baas y sus archivos nas (con y sin ceros delante).
             std::filesystem::remove(su + "/baas/" + p.uidTexto + ".dat", ec);
             if (p.nasAnterior) {

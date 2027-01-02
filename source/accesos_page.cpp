@@ -13,6 +13,7 @@
 #include "constants.hpp"
 #include "forwarder.hpp"
 #include "progress_event.hpp"
+#include "textos.hpp"
 #include "utils.hpp"
 #include "ventana_aviso.hpp"
 #include "vista_oqb.hpp"
@@ -62,7 +63,7 @@ namespace {
                     ProgressEvent::instance().setStep(paso);
                 });
             }
-            *resultado = R_SUCCEEDED(rc) ? "menus/common/all_done"_i18n : fmt::format("menus/apps/forwarder_error"_i18n, fwd::resultToString(rc));
+            *resultado = R_SUCCEEDED(rc) ? "menus/common/all_done"_i18n : fmt::format("menus/apps/forwarder_error"_i18n, textos::aviso(fwd::resultToString(rc)));
             progreso.setStep(progreso.getMax());
         }));
         frame->addStage(new ConfirmPage_Deferred(frame, resultado));
@@ -227,7 +228,7 @@ namespace {
                 d->close([this, id] {
                     const Result rc = nsDeleteApplicationCompletely(id);
                     if (R_FAILED(rc)) {
-                        util::showDialogBoxInfo(fmt::format("menus/forwarders/delete_error"_i18n, fwd::resultToString(rc)));
+                        util::showDialogBoxInfo(fmt::format("menus/forwarders/delete_error"_i18n, textos::aviso(fwd::resultToString(rc))));
                         return;
                     }
                     this->puestos.erase(std::remove_if(this->puestos.begin(), this->puestos.end(), [id](const auto& e) { return e->id == id; }), this->puestos.end());

@@ -98,27 +98,6 @@ namespace {
         std::unique_ptr<vista::Qr> qr;
     };
 
-    // Una ventana sin título ni raya arriba: la vista ocupa todo menos la barra de abajo.
-    class Marco : public brls::AppletFrame
-    {
-    public:
-        explicit Marco(brls::View* v) : AppletFrame(true, true), vista(v)
-        {
-            this->headerStyle = static_cast<brls::HeaderStyle>(-1);  // ninguno de los dos: no dibuja cabecera
-            this->setContentView(v);
-        }
-
-    protected:
-        void layout(NVGcontext* vg, brls::Style* style, brls::FontStash* stash) override
-        {
-            this->vista->setBoundaries(this->x + this->leftPadding, this->y, this->width - this->leftPadding - this->rightPadding, this->height - style->AppletFrame.footerHeight);
-            AppletFrame::layout(vg, style, stash);
-        }
-
-    private:
-        brls::View* const vista;
-    };
-
     // El ID y la clave, en teclas.
     void pintarCodigos(const vista::Pincel& p, const Sala& sala, float x, float y)
     {
@@ -285,7 +264,7 @@ namespace {
             }
         }
 
-        void ampliar() { brls::Application::pushView(new Marco(new Ampliado(this->equipo, this->escenas[this->equipo], this->mirador))); }
+        void ampliar() { brls::Application::pushView(new vista::Marco(new Ampliado(this->equipo, this->escenas[this->equipo], this->mirador))); }
 
         void elegir(int i)
         {
@@ -386,5 +365,5 @@ namespace {
 }  // namespace
 
 namespace comoConectarse {
-    void mostrar(Fuente fuente, bool invitar) { brls::Application::pushView(new Marco(new Pagina(std::move(fuente), invitar))); }
+    void mostrar(Fuente fuente, bool invitar) { brls::Application::pushView(new vista::Marco(new Pagina(std::move(fuente), invitar))); }
 }  // namespace comoConectarse

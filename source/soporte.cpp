@@ -1,6 +1,7 @@
 #include "download.hpp"
 #include "soporte.hpp"
 
+#include "textos.hpp"
 #include "vista_oqb.hpp"
 
 #include <curl/curl.h>
@@ -118,7 +119,7 @@ namespace soporte {
             std::string("X-TSNX-Version: ") + APP_VERSION,
             "X-OQB-Device: " + dispositivo(),
             "X-TSNX-Firmware: " + firmware(),
-            "X-TSNX-Lang: " + i18n::getCurrentLocale(),
+            "X-TSNX-Lang: " + textos::idioma(),
             "X-TSNX-Contact: " + porcentaje(contacto),
             "X-TSNX-Message: " + porcentaje(mensaje.substr(0, 1200)),
             "Expect:",

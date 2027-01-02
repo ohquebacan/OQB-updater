@@ -19,6 +19,7 @@
 #include "oqb_theme.hpp"
 #include "progress_event.hpp"
 #include "ports_page.hpp"
+#include "textos.hpp"
 #include "utils.hpp"
 #include "worker_page.hpp"
 
@@ -83,8 +84,8 @@ namespace {
         const auto& t = objeto[campo];
         if (t.is_string()) return t.get<std::string>();
         if (!t.is_object()) return "";
-        const std::string loc = i18n::getCurrentLocale();
-        for (const char* idioma : {loc.rfind("en", 0) == 0 ? "en" : loc.rfind("pt", 0) == 0 ? "pt" : "es", "es"})
+        const std::string loc = textos::idioma();
+        for (const std::string& idioma : {loc, std::string("en"), std::string("es")})
             if (t.contains(idioma) && t[idioma].is_string()) return t[idioma].get<std::string>();
         return "";
     }
@@ -185,8 +186,8 @@ AppsPage::AppsPage(const nlohmann::ordered_json& nxlinks, const nlohmann::ordere
        catálogo cae sola en el suyo, y una categoría sin tema queda como está. */
     std::map<std::string, int> ordenDe;
     {
-        const std::string loc = i18n::getCurrentLocale();
-        const char* campo = loc.rfind("en", 0) == 0 ? "en" : loc.rfind("pt", 0) == 0 ? "pt" : "nombre";
+        const std::string loc = textos::idioma();
+        const char* campo = loc == "es" ? "nombre" : loc == "pt" ? "pt" : "en";
         const auto cats = nxlinks.find("apps_categorias");
         if (cats != nxlinks.end() && cats->is_array() && !cats->empty()) {
             categoriaDe.clear();
@@ -249,7 +250,7 @@ AppsPage::AppsPage(const nlohmann::ordered_json& nxlinks, const nlohmann::ordere
             a.nombre = nombre;
             a.url = url.get<std::string>();
             a.categoria = categoriaDe.count(nombre) ? categoriaDe[nombre] : "";
-            if (descs != nxlinks.end() && descs->is_object() && descs->contains(nombre) && (*descs)[nombre].is_string()) a.desc = (*descs)[nombre].get<std::string>();
+            if (descs != nxlinks.end() && descs->is_object() && descs->contains(nombre) && (*descs)[nombre].is_string()) a.desc = textos::catalogo((*descs)[nombre].get<std::string>());
             if (ordenDe.count(nombre)) a.orden = ordenDe[nombre];
             a.autor = autorDe(nxlinks, nombre);
             a.bloqueo = bloqueo::de(nxlinks, "apps", nombre);
