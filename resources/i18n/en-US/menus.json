@@ -1,4 +1,14 @@
 {
+    "bloqueo": {
+        "mantenimiento": "Under maintenance",
+        "no_disponible": "Not available",
+        "por_mantenimiento": "Its author says it will be back.",
+        "por_firmware": "It doesn't work on the newest firmware versions yet.",
+        "por_problema": "It has a serious problem and we are looking into it.",
+        "por_general": "We blocked it while we look into it.",
+        "por_ahora": "For now it can't be installed or updated.",
+        "no_abre_sub": "Sends a report"
+    },
     "about": {
         "title": "Oh! Què Bacán Switch Updater",
         "copyright": "AIO-Switch-Updater is licensed under GPL-3.0",

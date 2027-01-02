@@ -20,6 +20,7 @@
 
 #include "actividad.hpp"
 #include "app_updates.hpp"
+#include "bloqueo.hpp"
 #include "cola.hpp"
 #include "cola_page.hpp"
 #include "confirm_page.hpp"
@@ -458,6 +459,7 @@ namespace {
             if (!datos.is_object()) continue;
             ports::Port p;
             p.nombre = nombre;
+            p.bloqueo = bloqueo::de(nxlinks, "ports", nombre);
             const auto act = datos.find("actualizacion");
             p.actualizacion = act != datos.end() && act->is_boolean() && act->get<bool>();
             const auto fijo = datos.find("fijo");
@@ -590,6 +592,11 @@ namespace {
                             parte.soloParche = !nspNuevo;
                             break;
                         }
+                }
+                // Bloqueado: no se ofrece la version nueva; lo que tiene cuenta como instalado.
+                if (p.bloqueo && parte.nueva) {
+                    parte.instalada = true;
+                    parte.nueva = parte.soloParche = false;
                 }
                 if (const auto* e = versionDe(nxlinks, parte.url)) {
                     const auto f = e->find("fecha");
@@ -827,7 +834,7 @@ namespace {
                 /* Una parte con actualizacion pendiente sigue en la SD: el port se
                    puede eliminar igual (Asura's Wrath, 27-dic-2026). */
                 algo = algo || pt.instalada || (pt.nueva && !nsp);
-                zips = zips || (pt.instalada && !nsp);
+                zips = zips || (pt.instalada && !nsp && !this->port.bloqueo);  // revisar vuelve a bajar archivos
                 traeNsp = traeNsp || nsp;
                 if ((pt.instalada || pt.nueva) && !nsp) this->ocupa += pt.descomprimido > 0 ? pt.descomprimido : pt.bytes;
                 medias = medias || pt.deZip > 0;
@@ -862,7 +869,7 @@ namespace {
             if (!this->bajando) {
                 if (algo || medias) this->prepararEliminar();
                 if (algo) this->prepararNoAbre(zips);
-                if (est == 1) this->prepararAcceso(traeNsp);
+                if (est == 1 && !(traeNsp && this->port.bloqueo)) this->prepararAcceso(traeNsp);
             }
 
             this->tecla(brls::Key::DUP, [this] { this->mover(0, -1); });
@@ -911,7 +918,7 @@ namespace {
 
             if (this->opciones.empty()) {
                 const float y = 392.0f + std::min(this->filasContenido(), m.visibles) * (m.alto + m.hueco) + 20.0f;
-                if (y < 632.0f) p.izq(82.0f, y, "menus/ports/cancelar_instala"_i18n, 16.0f, p.tenue, 1120.0f);
+                if (y < 632.0f && !this->parado()) p.izq(82.0f, y, "menus/ports/cancelar_instala"_i18n, 16.0f, p.tenue, 1120.0f);
                 return;
             }
             p.izq(82.0f, m.yOpciones - 18.0f, "menus/ports/opciones"_i18n, 17.0f, p.acento);
@@ -1032,9 +1039,9 @@ namespace {
         {
             const bool boton = this->conBoton();
             this->opciones.clear();
-            if (this->noAbre) this->opciones.push_back({"no_abre", "menus/ports/no_abre"_i18n, "menus/ports/no_abre_sub"_i18n, false, false});
+            if (this->noAbre) this->opciones.push_back({"no_abre", "menus/ports/no_abre"_i18n, this->port.bloqueo ? "menus/bloqueo/no_abre_sub"_i18n : "menus/ports/no_abre_sub"_i18n, false, false});
             if (this->acceso) this->opciones.push_back({"acceso", "menus/ports/acceso_directo"_i18n, "menus/ports/acceso_sub"_i18n, false, false});
-            if (!boton) {
+            if (!boton && !this->port.bloqueo) {
                 const long long nec = this->espacio(), baja = this->pesoBajar();
                 const bool falta = nec > 0 && this->libre >= 0 && nec > this->libre;
                 this->opciones.push_back({"reinstalar", "menus/ports/boton_reinstalar"_i18n,
@@ -1173,14 +1180,15 @@ namespace {
             if (this->port.recienActualizado()) dato("menus/ports/actualizado"_i18n, p.texto);
 
             // "nota" del catalogo: como abrirlo para que corra bien o en que estado esta.
-            const std::string nota = !this->port.nota.empty()    ? this->port.nota
+            const std::string nota = this->port.bloqueo          ? this->port.bloqueo.motivo + " " + "menus/bloqueo/por_ahora"_i18n
+                                     : !this->port.nota.empty()  ? this->port.nota
                                      : this->port.actualizacion ? "menus/ports/explica_actualizacion"_i18n
                                                                  : "";
             if (!nota.empty()) {
                 const float paso = 20.0f;
                 float tam = 15.0f;
                 if (p.parrafo(0, 0, nota, tam, p.texto, der - x, paso, false) > 2.5f * paso) tam = 13.5f;
-                p.parrafo(x, Y + 126.0f, nota, tam, this->coral(p), der - x, paso);
+                p.parrafo(x, Y + 126.0f, nota, tam, this->port.bloqueo ? vista::Pincel::suave(oqb::doradoTexto(), p.alfa) : this->coral(p), der - x, paso);
             }
 
             if (!this->conBoton()) {
@@ -1195,12 +1203,14 @@ namespace {
             // El boton, y si entra en la SD.
             const std::string t = this->textoBoton();
             const float bw = std::max(300.0f, p.mide(t, 21.0f) + 80.0f), by = Y + 174.0f, bh = 52.0f;
-            p.rect(x, by, bw, bh, bh / 2, p.fuerte);
+            const bool parado = this->parado();  // bloqueado: con borde, y al tocarlo dice por que
+            if (parado) p.borde(x, by, bw, bh, bh / 2, vista::Pincel::suave(oqb::velo(110), p.alfa), 1.5f);
+            else p.rect(x, by, bw, bh, bh / 2, p.fuerte);
             if (this->con("boton")) p.borde(x - 6.0f, by - 6.0f, bw + 12.0f, bh + 12.0f, bh / 2 + 6.0f, p.texto, 2.5f);
-            p.centro(x + bw / 2, by + bh / 2 + 1.0f, t, 21.0f, p.sobreAcento, bw - 30.0f);
+            p.centro(x + bw / 2, by + bh / 2 + 1.0f, t, 21.0f, parado ? p.texto : p.sobreAcento, bw - 30.0f);
             this->toque(x, by, bw, bh, [this] { this->tocarZona("boton"); });
             const long long nec = this->espacio();
-            if (nec > 0 && this->libre >= 0 && !this->bajando) {
+            if (nec > 0 && this->libre >= 0 && !this->bajando && !parado) {
                 const bool cabe = nec <= this->libre;
                 const float ex = x + bw + 40.0f, ew = der - ex;
                 const long long de = std::max(nec, this->libre), va = std::min(nec, this->libre);
@@ -1339,6 +1349,10 @@ namespace {
                     frame->addStage((new ConfirmPage_Done(frame, "menus/common/all_done"_i18n))->returnToList());
                     brls::Application::pushView(frame);
                 });
+                return;
+            }
+            if (this->parado()) {
+                bloqueo::avisar(this->port.nombre, this->port.bloqueo);
                 return;
             }
             const std::vector<int> partes = this->seleccion();
@@ -1509,9 +1523,13 @@ namespace {
         // Falta algo de lo elegido: la carta lleva el boton.
         bool conBoton() const { return this->bajando || this->estadoMarcado() != 1; }
 
+        // Bloqueado por el catalogo. Si ya estaba bajando, la ficha sigue llevando a su descarga.
+        bool parado() const { return this->port.bloqueo && !this->bajando; }
+
         std::string textoBoton() const
         {
             if (this->bajando) return "menus/ports/boton_ver_descarga"_i18n;
+            if (this->parado()) return this->port.bloqueo.etiqueta;
             const int e = this->estadoMarcado();
             const long long baja = this->pesoBajar();
             const std::vector<int> elegidas = this->seleccion();
@@ -2363,6 +2381,10 @@ namespace ports {
 
     void instalar(const nlohmann::ordered_json& nxlinks, const Port& port, const std::vector<int>& aInstalar)
     {
+        if (port.bloqueo) {
+            bloqueo::avisar(port.nombre, port.bloqueo);
+            return;
+        }
         /* A la cola (5.0.0): su pantalla de siempre, y con B se sigue usando la
            app. El acceso directo se crea solo al terminar (cola.cpp). */
         brls::StagedAppletFrame* frame = new MarcoEtapas();
@@ -2374,7 +2396,7 @@ namespace ports {
 
     int encolar(const nlohmann::ordered_json& nxlinks, const Port& port, const std::vector<int>& aInstalar)
     {
-        return trabajoDe(nxlinks, port, aInstalar)();
+        return port.bloqueo ? 0 : trabajoDe(nxlinks, port, aInstalar)();
     }
 
     bool ofrecerContinuar(const nlohmann::ordered_json& nxlinks)
@@ -2390,7 +2412,7 @@ namespace ports {
 
         for (const Port& port : leerPorts(nxlinks)) {
             const auto t = trabajos.find(port.nombre);
-            if (t == trabajos.end() || !t->is_object() || t->value("avisado", false)) continue;
+            if (t == trabajos.end() || !t->is_object() || t->value("avisado", false) || port.bloqueo) continue;
             std::vector<int> partes;
             for (const std::string& u : urlsDe(*t, "faltan"))
                 for (int i = 0; i < (int)port.partes.size(); ++i)
@@ -3150,6 +3172,10 @@ void PortsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
     const auto estadoDe = [&](const ports::Port& p, NVGcolor& c) {
         const int e = p.estado();
         const bool nueva = p.versionNueva();
+        if (p.bloqueo && e == 0) {
+            c = this->a(oqb::doradoTexto());
+            return p.bloqueo.etiqueta;
+        }
         c = nueva ? celeste : e == 1 ? this->a(oqb::verdeTexto()) : e == 2 ? coral : tenue;
         return i18n::getStr(nueva ? "menus/ports/estado_nueva" : e == 1 ? "menus/ports/estado_si" : e == 2 ? "menus/ports/estado_medias" : "menus/ports/estado_no");
     };
@@ -3242,7 +3268,7 @@ void PortsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
             nvgFontFaceId(vg, regular);
             float dx = tx;
             const long long pesa = p.partesDe(0) > 1 ? p.totalDe(0) : p.total();
-            for (const auto& [dato, c] : {std::pair<std::string, NVGcolor>{estado, p.estado() == 0 ? texto : color}, {pesa > 0 ? tamano(pesa) : "", texto}}) {
+            for (const auto& [dato, c] : {std::pair<std::string, NVGcolor>{estado, p.estado() == 0 && !p.bloqueo ? texto : color}, {pesa > 0 ? tamano(pesa) : "", texto}}) {
                 if (dato.empty()) continue;
                 nvgFontSize(vg, 14.0f);
                 const float dw = nvgTextBounds(vg, 0, 0, dato.c_str(), nullptr, nullptr) + 24.0f;
@@ -3404,10 +3430,13 @@ void PortsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
         if (p.actualizacion)
             pildora(vg, cx + 7.0f, cy + 17.0f, "menus/ports/actualizacion"_i18n, 11.0f, this->a(nvgRGBA(10, 10, 8, 210)), this->a(nvgRGB(143, 211, 240)), 20.0f);
         if (e == 1 && !nueva && !enCola) check(vg, cx + lado - 20.0f, cy + lado - 20.0f, 13.0f, this->a(oqb::esmeralda()), this->a(oqb::sobreAcento()));
-        if (nueva || e == 2 || enCola) {
+        const bool parado = p.bloqueo && e == 0 && !enCola;
+        if (nueva || e == 2 || enCola || parado) {
             std::string banda;
             if (enCola)
                 banda = "menus/ports/estado_en_cola"_i18n;
+            else if (parado)
+                banda = p.bloqueo.etiqueta;
             else if (nueva) {
                 const long long pesa = p.bytesActualizacion();
                 banda = pesa > 0 ? fmt::format("menus/ports/banda_actualizar_pesa"_i18n, tamano(pesa)) : "menus/ports/banda_actualizar"_i18n;
@@ -3423,7 +3452,7 @@ void PortsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heig
             nvgFill(vg);
             // Sobre fondo oscuro en los dos temas: los colores claros.
             nvgFontSize(vg, 12.5f);
-            nvgFillColor(vg, this->a(nueva || enCola ? nvgRGB(143, 211, 240) : nvgRGB(255, 158, 102)));
+            nvgFillColor(vg, this->a(nueva || enCola ? nvgRGB(143, 211, 240) : parado ? nvgRGB(230, 185, 92) : nvgRGB(255, 158, 102)));
             nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
             nvgBeginPath(vg);
             nvgText(vg, cx + lado / 2, cy + lado - 13.0f, cortar(vg, banda, lado - 8.0f).c_str(), nullptr);

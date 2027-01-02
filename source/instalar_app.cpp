@@ -4,6 +4,7 @@
 #include <memory>
 
 #include "app_updates.hpp"
+#include "bloqueo.hpp"
 #include "cola.hpp"
 #include "confirm_page.hpp"
 #include "current_cfw.hpp"
@@ -35,6 +36,10 @@ bool bloqueadoPorNexus(const std::string& url)
 void instalarAppDelCatalogo(const nlohmann::ordered_json& nxlinks, const std::string& nombre, const std::string& url)
 {
     if (bloqueadoPorNexus(url)) return;
+    if (const auto b = bloqueo::deApp(nxlinks, url)) {
+        bloqueo::avisar(nombre, b);
+        return;
+    }
     const std::string fecha = appUpdates::published(nxlinks, url);
     brls::StagedAppletFrame* frame = new MarcoEtapas();
     frame->setTitle(nombre);
@@ -118,7 +123,7 @@ namespace {
 void encolarActualizaciones(const nlohmann::ordered_json& nxlinks, const std::vector<std::pair<std::string, std::string>>& apps)
 {
     for (const auto& [nombre, url] : apps) {
-        if (cola::idDe(nombre)) continue;
+        if (cola::idDe(nombre) || bloqueo::deApp(nxlinks, url)) continue;
         if (url.find("/sys-icon") != std::string::npos && CurrentCfw::nexusCorriendo()) continue;
         auto nroPath = std::make_shared<std::string>();
         cola::agregar(nombre, pasosDeApp(nxlinks, url, appUpdates::published(nxlinks, url), nroPath));

@@ -252,6 +252,7 @@ AppsPage::AppsPage(const nlohmann::ordered_json& nxlinks, const nlohmann::ordere
             if (descs != nxlinks.end() && descs->is_object() && descs->contains(nombre) && (*descs)[nombre].is_string()) a.desc = (*descs)[nombre].get<std::string>();
             if (ordenDe.count(nombre)) a.orden = ordenDe[nombre];
             a.autor = autorDe(nxlinks, nombre);
+            a.bloqueo = bloqueo::de(nxlinks, "apps", nombre);
             if (fechas.contains(nombre) && fechas[nombre].is_string()) a.agregada = fechas[nombre].get<std::string>();
             this->apps.push_back(a);
         }
@@ -560,6 +561,21 @@ int AppsPage::estadoDe(const Fila& f) const
     return e;
 }
 
+bool AppsPage::parada(const App& a)
+{
+    return a.bloqueo && a.pack < 0 && (a.estado != 1 || this->rutaAcceso().empty());
+}
+
+// El bloqueo de la fila si está entera sin instalar (de una familia, todas sus formas bloqueadas).
+const bloqueo::Bloqueo* AppsPage::paradaFila(const Fila& f) const
+{
+    if (this->estadoDe(f) != 0) return nullptr;
+    const auto suyo = [this](int i) { return this->apps[i].bloqueo ? &this->apps[i].bloqueo : nullptr; };
+    if (f.familia < 0) return suyo(f.app);
+    const auto& o = this->familias[f.familia].opciones;
+    return std::all_of(o.begin(), o.end(), [&](const Opcion& x) { return suyo(x.app); }) ? suyo(o.front().app) : nullptr;
+}
+
 bool AppsPage::pasaFila(const Fila& f, const std::string& clave, const std::string& cat) const
 {
     if (f.familia < 0) return this->pasa(this->apps[f.app], clave, cat);
@@ -835,6 +851,7 @@ void AppsPage::ponerHints()
 
 std::string AppsPage::textoAccion(const App& a)
 {
+    if (this->parada(a)) return a.bloqueo.etiqueta;
     std::string t = a.pack >= 0 && this->delPack[a.pack].estado == appsPack::Incompleta ? "menus/apps_pack/boton_completar"_i18n : a.estado == 2 ? "menus/inicio/apps_boton_actualizar"_i18n
                     : a.estado == 1 ? (a.pack < 0 && !this->rutaAcceso().empty() ? "menus/apps/boton_abrir"_i18n : "menus/inicio/apps_boton_reinstalar"_i18n)
                                     : "menus/inicio/apps_boton_instalar"_i18n;
@@ -1420,6 +1437,7 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
         App& a = this->apps[this->indiceDe(v[idx])];
         const Familia* fam = v[idx].familia >= 0 ? &this->familias[v[idx].familia] : nullptr;
         const int estado = this->estadoDe(v[idx]);
+        const bloqueo::Bloqueo* parada = this->paradaFila(v[idx]);
         const bool sel = idx == this->elegida;
         // Tocar una app la elige; tocarla otra vez (o el botón de la ficha) la instala.
         Desliz::zona(this, lx, fy, lw, fila, corte, ly + alto + 10.0f, [this, idx] {
@@ -1446,7 +1464,7 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
         this->cuadroIcono(vg, a, fam ? fam->nombre : a.nombre, ix, iy, lado, 10.0f);
         // Estado a la derecha.
         const bool incompleta = a.pack >= 0 && this->delPack[a.pack].estado == appsPack::Incompleta;
-        const std::string est = incompleta ? "menus/apps_pack/incompleta"_i18n : estado == 2 ? "menus/apps/new_version"_i18n : estado == 1 ? "menus/apps/installed"_i18n : fam ? fmt::format("menus/inicio/apps_opciones"_i18n, fam->opciones.size()) : "menus/inicio/apps_sin_instalar"_i18n;
+        const std::string est = incompleta ? "menus/apps_pack/incompleta"_i18n : estado == 2 ? "menus/apps/new_version"_i18n : estado == 1 ? "menus/apps/installed"_i18n : parada ? parada->etiqueta : fam ? fmt::format("menus/inicio/apps_opciones"_i18n, fam->opciones.size()) : "menus/inicio/apps_sin_instalar"_i18n;
         nvgFontSize(vg, 13.0f);
         const float ew = nvgTextBounds(vg, 0, 0, est.c_str(), nullptr, nullptr) + 20.0f;
         float ex = lx + lw - 14.0f - ew;
@@ -1467,9 +1485,9 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
         else {
         nvgBeginPath(vg);
         nvgRoundedRect(vg, ex, fy + fila / 2 - 13, ew, 26.0f, 13.0f);
-        nvgFillColor(vg, this->a(estado == 2 ? nvgRGBA(230, 185, 92, oqb::oscuro() ? 46 : 70) : (estado == 1 ? nvgRGBA(52, 213, 131, 46) : oqb::velo(16))));
+        nvgFillColor(vg, this->a(estado == 2 || parada ? nvgRGBA(230, 185, 92, oqb::oscuro() ? 46 : 70) : (estado == 1 ? nvgRGBA(52, 213, 131, 46) : oqb::velo(16))));
         nvgFill(vg);
-        nvgFillColor(vg, this->a(estado == 2 ? oqb::doradoTexto() : (estado == 1 ? oqb::verdeTexto() : oqb::grisTexto())));
+        nvgFillColor(vg, this->a(estado == 2 || parada ? oqb::doradoTexto() : (estado == 1 ? oqb::verdeTexto() : oqb::grisTexto())));
         nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
         nvgBeginPath(vg);
         nvgText(vg, ex + ew / 2, fy + fila / 2 + 1, est.c_str(), nullptr);
@@ -1678,6 +1696,20 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
         const bool conAcceso = !p && !this->rutaAcceso().empty();
         const float topeBotones = y + height - 24.0f - 46.0f - (eliminable ? 56.0f : 0.0f) - (conAcceso ? 56.0f : 0.0f);
         const std::string desc = p ? "menus/apps_pack/desc"_i18n + (p->reinicio ? " " + "menus/apps_pack/desc_reinicio"_i18n : "") : fam ? fam->desc : a.desc;
+        // Por qué está bloqueada, en dorado, si su descripción no empieza diciéndolo.
+        if (a.bloqueo && desc.rfind(a.bloqueo.etiqueta, 0) != 0) {
+            nvgFontSize(vg, 16.0f);
+            nvgFillColor(vg, this->a(oqb::doradoTexto()));
+            NVGtextRow renglon[4];
+            const int n = nvgTextBreakLines(vg, a.bloqueo.motivo.c_str(), nullptr, pw, renglon, 4);
+            for (int i = 0; i < n; ++i) {
+                std::string t(renglon[i].start, renglon[i].end);
+                if (i == 3 && *renglon[i].next) t = cortar(vg, t + " " + renglon[i].next, pw);
+                nvgBeginPath(vg);
+                nvgText(vg, px, py + i * 21.6f, t.c_str(), nullptr);
+            }
+            py += n * 21.6f + 10.0f;
+        }
         if (!desc.empty() && fam) {
             // Con las formas de instalarla debajo, la descripción no pasa de cuatro líneas.
             nvgFontSize(vg, 16.0f);
@@ -1893,7 +1925,8 @@ void AppsPage::draw(NVGcontext* vg, int x, int y, unsigned width, unsigned heigh
                 by -= bh + gap;
             }
         }
-        boton(px, by, pw, "A", this->textoAccion(a), 0, enFicha(GLFW_GAMEPAD_BUTTON_A));
+        // Bloqueada no hay nada que instalar: con borde, y al tocarlo dice por qué.
+        boton(px, by, pw, "A", this->textoAccion(a), this->parada(a) ? 1 : 0, enFicha(GLFW_GAMEPAD_BUTTON_A));
         nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_TOP);
     }
 }

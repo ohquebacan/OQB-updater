@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <vector>
 
+#include "bloqueo.hpp"
 #include "arranque.hpp"
 #include "constants.hpp"
 #include "download.hpp"
@@ -224,7 +225,7 @@ namespace appUpdates {
     bool hasUpdate(const nlohmann::ordered_json& nxlinks, const nlohmann::ordered_json& installed, const std::string& url)
     {
         const nlohmann::ordered_json* app = entry(nxlinks, url);
-        if (!app)
+        if (!app || bloqueo::deApp(nxlinks, url))
             return false;
 
         /* Si en la SD hay un .nro de la app, manda su version interna: sirve

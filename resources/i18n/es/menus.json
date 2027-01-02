@@ -1,4 +1,14 @@
 {
+    "bloqueo": {
+        "mantenimiento": "En mantenimiento",
+        "no_disponible": "No disponible",
+        "por_mantenimiento": "Su autor dice que volverá.",
+        "por_firmware": "Todavía no funciona en los firmwares más nuevos.",
+        "por_problema": "Tiene un problema grave y lo estamos revisando.",
+        "por_general": "Lo bloqueamos mientras lo revisamos.",
+        "por_ahora": "Por ahora no se puede instalar ni actualizar.",
+        "no_abre_sub": "Manda un reporte"
+    },
     "about": {
         "title": "Actualizador Todo-en-Uno de Nintendo Switch",
         "copyright": "AIO-Switch-Updater tiene licencia GPL-3.0",

@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "bloqueo.hpp"
 #include "paginas_comunes.hpp"
 
 /* Pestana Ports (4.6.0): los ports del catalogo como grilla
@@ -57,6 +58,7 @@ namespace ports {
         bool destacado = false;      // en el filtro «Destacados» (5.2.0)
         std::string creditos;        // quien hizo el port (5.2.2), debajo de la portada
         std::string version;         // su version (5.3.0), en la ficha
+        bloqueo::Bloqueo bloqueo;    // el catalogo lo bloquea: se ve, pero no se instala ni se actualiza
         std::string nota;            // como abrirlo bien (5.9.1), debajo de la explicacion
         std::string actualizado;     // AAAA-MM-DD en que se actualizo en el catalogo (5.3.0)
         std::string genero, saga;    // "ports_etiquetas" del catalogo (5.10.0); vacios si no lo trae

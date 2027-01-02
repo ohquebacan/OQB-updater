@@ -1,5 +1,6 @@
 #pragma once
 
+#include "bloqueo.hpp"
 #include "desliz.hpp"
 #include <borealis.hpp>
 #include <switch.h>
@@ -43,6 +44,7 @@ private:
         int familia = -1;      // las que son la misma app con varias formas de instalarla: una sola fila
         int orden = 1 << 20;   // su lugar dentro del tema
         std::string agregada;  // cuándo entró al catálogo («2026-12-26T04:37Z»), si se sabe
+        bloqueo::Bloqueo bloqueo;  // el catálogo la bloquea: se ve, pero no se instala ni se actualiza
         std::string autor;     // quién la hizo, ya en el idioma: «ElectroTamp,\nbase: Marc Robledo»
     };
     struct Opcion {
@@ -131,6 +133,8 @@ private:
     void saltarGrupo(int dir);
     void ponerHints();
     std::string textoAccion(const App& a);
+    bool parada(const App& a);  // bloqueada y sin nada que abrir: el botón solo dice por qué
+    const bloqueo::Bloqueo* paradaFila(const Fila& f) const;
     bool enPanel = false;
     bool enCats = false;  // el panel derecho muestra el selector de categorías
     int catSel = 0;
